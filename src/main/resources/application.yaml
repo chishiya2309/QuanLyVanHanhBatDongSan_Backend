@@ -1,6 +1,19 @@
+server:
+  port: 8080
+
 spring:
   application:
-    name: my-app
-
+    name: backend-service
   profiles:
-    active: dev
+    active: @spring.profiles.active@
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "*"
+
+logging:
+  level:
+    root: INFO
+    web: INFO
