@@ -1,12 +1,13 @@
 spring:
-  application:
-    name: my-app
-
+  config:
+    activate:
+      on-profile: dev
+  devtools:
+    add-properties: true
   datasource:
     url: jdbc:postgresql://localhost:5432/my_app_db
     username: postgres
     password: ${DB_PASSWORD:123456}
-
   jpa:
     hibernate:
       ddl-auto: update
@@ -16,6 +17,3 @@ spring:
         format_sql: true
         jdbc:
           time_zone: Asia/Ho_Chi_Minh
-
-server:
-  port: 8080
