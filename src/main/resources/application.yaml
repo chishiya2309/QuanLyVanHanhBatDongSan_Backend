@@ -3,7 +3,7 @@ server:
 
 spring:
   application:
-    name: backend-service
+    name: quan-ly-van-hanh-bat-dong-san-backend
   profiles:
     active: @spring.profiles.active@
 
