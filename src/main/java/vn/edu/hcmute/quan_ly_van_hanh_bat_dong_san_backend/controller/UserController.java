@@ -10,6 +10,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.Gender;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UserCreationRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UserPasswordRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UserUpdateRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ResponseEntity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.UserResponse;
 
 import java.util.Date;
@@ -21,45 +22,45 @@ import java.util.Map;
 @RequestMapping("/user")
 @Tag(name = "User Controller")
 public class UserController {
-    @Operation(summary = "Get user list", description = "API retrieve user from db")
-    @GetMapping("/list")
-    // Trong SQL thì page tinh tu 0
-    // Sau nay lam cai response ok hon
-    public Map<String, Object> getList(@RequestParam(required = false) String keyword,
-                                      @RequestParam(defaultValue = "0") int page,
-                                      @RequestParam(defaultValue = "20") int size) {
-        UserResponse userResponse1 = new UserResponse();
-        userResponse1.setId(1L);
-        userResponse1.setUsername("admin");
-        userResponse1.setFirstName("Hưng");
-        userResponse1.setLastName("Lê");
-        userResponse1.setGender(Gender.MALE);
-        userResponse1.setDob(new Date(20050923));
-        userResponse1.setUsername("hungover");
-        userResponse1.setPhone("0347983243");
-        userResponse1.setEmail("hunghaohao@gmail.com");
-
-
-        UserResponse userResponse2 = new UserResponse();
-        userResponse2.setId(2L);
-        userResponse2.setUsername("staff");
-        userResponse2.setFirstName("Phú");
-        userResponse2.setLastName("Lê");
-        userResponse2.setGender(Gender.MALE);
-        userResponse2.setDob(new Date(20050923));
-        userResponse2.setUsername("phule123");
-        userResponse2.setPhone("0347983236");
-        userResponse2.setEmail("casiphule@gmail.com");
-
-        List<UserResponse> userList = List.of(userResponse1, userResponse2);
-
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("status", HttpStatus.OK.value());
-        result.put("message", "Get users successfully!");
-        result.put("data", userList);
-
-        return result;
-    }
+//    @Operation(summary = "Get user list", description = "API retrieve user from db")
+//    @GetMapping("/list")
+//    // Trong SQL thì page tinh tu 0
+//    // Sau nay lam cai response ok hon
+//    public ResponseEntity<Long> getList(@RequestParam(required = false) String keyword,
+//                                        @RequestParam(defaultValue = "0") int page,
+//                                        @RequestParam(defaultValue = "20") int size) {
+//        UserResponse userResponse1 = new UserResponse();
+//        userResponse1.setId(1L);
+//        userResponse1.setUsername("admin");
+//        userResponse1.setFirstName("Hưng");
+//        userResponse1.setLastName("Lê");
+//        userResponse1.setGender(Gender.MALE);
+//        userResponse1.setDob(new Date(20050923));
+//        userResponse1.setUsername("hungover");
+//        userResponse1.setPhone("0347983243");
+//        userResponse1.setEmail("hunghaohao@gmail.com");
+//
+//
+//        UserResponse userResponse2 = new UserResponse();
+//        userResponse2.setId(2L);
+//        userResponse2.setUsername("staff");
+//        userResponse2.setFirstName("Phú");
+//        userResponse2.setLastName("Lê");
+//        userResponse2.setGender(Gender.MALE);
+//        userResponse2.setDob(new Date(20050923));
+//        userResponse2.setUsername("phule123");
+//        userResponse2.setPhone("0347983236");
+//        userResponse2.setEmail("casiphule@gmail.com");
+//
+//        List<UserResponse> userList = List.of(userResponse1, userResponse2);
+//
+//        Map<String, Object> result = new LinkedHashMap<>();
+//        result.put("status", HttpStatus.OK.value());
+//        result.put("message", "Get users successfully!");
+//        result.put("data", userList);
+//
+//        return result;
+//    }
 
     @Operation(summary = "Get user detail", description = "API retrieve user detail by ID")
     @GetMapping("/{userId}")
