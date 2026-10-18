@@ -1,0 +1,295 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception;
+
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import jakarta.validation.ConstraintViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+
+import java.util.Date;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Comparator;
+import java.util.Locale;
+import org.springframework.validation.FieldError;
+import lombok.extern.slf4j.Slf4j;
+import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
+
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
+import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
+import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
+
+@RestControllerAdvice
+@Slf4j
+public class GlobalExceptionHandling {
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleInvalidBody(MethodArgumentNotValidException exception, WebRequest request) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        exception.getBindingResult().getFieldErrors().stream()
+                .sorted(Comparator.comparingInt((FieldError error) -> "NotBlank".equals(error.getCode()) ? 0 : 1)
+                        .thenComparing(FieldError::getField)
+                        .thenComparing(error -> String.valueOf(error.getDefaultMessage())))
+                .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+        return fieldError(BAD_REQUEST, INVALID, errors, request);
+    }
+
+    @ExceptionHandler(FieldValidationException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleFieldValidation(FieldValidationException exception, WebRequest request) {
+        return fieldError(BAD_REQUEST, exception.getMessage(), exception.getFieldErrors(), request);
+    }
+
+    @ExceptionHandler(DuplicateResourceException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponse handleDuplicateResource(DuplicateResourceException exception, WebRequest request) {
+        return fieldError(CONFLICT, exception.getMessage(), exception.getFieldErrors(), request);
+    }
+
+    private ErrorResponse fieldError(HttpStatus status, String message, Map<String, String> fields, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(status, request);
+        response.setError(status == BAD_REQUEST ? "Invalid payload" : status.getReasonPhrase());
+        response.setMessage(message);
+        response.setFieldErrors(fields);
+        return response;
+    }
+
+    @ExceptionHandler({ ConstraintViolationException.class, MissingServletRequestParameterException.class,
+            IllegalArgumentException.class, MethodArgumentTypeMismatchException.class })
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "400", description = "Bad Request", content = {
+                    @Content(mediaType = APPLICATION_JSON_VALUE, examples = @ExampleObject(name = "Handle exception when the data invalid. (@RequestBody, @RequestParam)", summary = "Handle Bad Request", value = """
+                            {
+                                "timestamp": "2023-10-19T06:07:35.321+00:00",
+                                "status": 400,
+                                "path": "/api/v1/...",
+                                "error": "Invalid payload",
+                                "message": "{data} must not be blank"
+                            }
+                            """)) })
+    })
+
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ResponseEntity<ErrorResponse> handleValidationException(Exception e, WebRequest request) {
+        if (isRegistration(request)) {
+            log.error("Host registration failed: exceptionType={}", e.getClass().getSimpleName());
+            ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
+            response.setMessage(FAILURE);
+            return ResponseEntity.status(INTERNAL_SERVER_ERROR).body(response);
+        }
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setStatus(BAD_REQUEST.value());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+
+        String message = e.getMessage();
+        errorResponse.setError("Invalid Data");
+        errorResponse.setMessage(message);
+
+        return ResponseEntity.badRequest().body(errorResponse);
+    }
+
+    @ExceptionHandler({ResourceNotFoundException.class, NoResourceFoundException.class, NoHandlerFoundException.class})
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "404", description = "Not Found", content = {
+                    @Content(mediaType = APPLICATION_JSON_VALUE, examples = @ExampleObject(name = "404 Response", summary = "Handle exception when resource not found", value = """
+                            {
+                                "timestamp": "2023-10-19T06:07:35.321+00:00",
+                                "status": 404,
+                                "path": "/api/v1/...",
+                                "error": "Not Found",
+                                "message": "{data} not found"
+                            }
+                            """)) })
+    })
+
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorResponse handleResourceNotFoundException(Exception e, WebRequest request) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(NOT_FOUND.value());
+        errorResponse.setError(NOT_FOUND.getReasonPhrase());
+        errorResponse.setMessage(e.getMessage());
+
+        return errorResponse;
+    }
+
+    @ExceptionHandler(HttpServerErrorException.InternalServerError.class)
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "500", description = "Internal Server Error", content = {
+                    @Content(mediaType = APPLICATION_JSON_VALUE, examples = @ExampleObject(name = "500 Response", summary = "Handle exception when server error", value = """
+                            {
+                                "timestamp": "2023-10-19T06:07:35.321+00:00",
+                                "status": 500,
+                                "path": "/api/v1/...",
+                                "error": "Internal Server Error",
+                                "message": "Connection timeout, please try again"
+                            }
+                            """)) })
+    })
+
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    public ErrorResponse handleInternalServerErrorException(HttpServerErrorException.InternalServerError e,
+            WebRequest request) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(INTERNAL_SERVER_ERROR.value());
+        errorResponse.setError(INTERNAL_SERVER_ERROR.getReasonPhrase());
+        errorResponse.setMessage(isRegistration(request) ? FAILURE : e.getMessage());
+
+        return errorResponse;
+    }
+
+    @ExceptionHandler(InvalidDataException.class)
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "409", description = "Conflict", content = {
+                    @Content(mediaType = APPLICATION_JSON_VALUE, examples = @ExampleObject(name = "409 Response", summary = "Handle exception when input data is conflicted", value = """
+                            {
+                                "timestamp": "2023-10-19T06:07:35.321+00:00",
+                                "status": 409,
+                                "path": "/api/v1/...",
+                                "error": "Conflict",
+                                "message": "{data} exists. Please try again"
+                            }
+                            """)) })
+    })
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponse handleDuplicateKeyException(InvalidDataException e, WebRequest request) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(CONFLICT.value());
+        errorResponse.setError(CONFLICT.getReasonPhrase());
+        errorResponse.setMessage(e.getMessage());
+
+        return errorResponse;
+    }
+
+
+    @ExceptionHandler({ AccessDeniedException.class })
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "403", description = "Forbidden", content = {
+                    @Content(mediaType = APPLICATION_JSON_VALUE, examples = @ExampleObject(name = "403 Response", summary = "Handle exception when access forbidden", value = """
+                            {
+                                "timestamp": "2023-10-19T06:07:35.321+00:00",
+                                "status": 403,
+                                "path": "/api/v1/...",
+                                "error": "Forbidden",
+                                "message": "Access denied! {reason}"
+                            }
+                            """)) })
+    })
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ErrorResponse handleAccessDeniedException(AccessDeniedException e, WebRequest req) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(req.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(FORBIDDEN.value());
+        errorResponse.setError(FORBIDDEN.getReasonPhrase());
+        errorResponse.setMessage(e.getMessage());
+
+        return errorResponse;
+    }
+
+    @ExceptionHandler({ InternalAuthenticationServiceException.class,
+            org.springframework.security.authentication.BadCredentialsException.class })
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = {
+                    @Content(mediaType = APPLICATION_JSON_VALUE, examples = @ExampleObject(name = "401 Response", summary = "Handle exception when user not authenticated", value = """
+                            {
+                                "timestamp": "2023-10-19T06:07:35.321+00:00",
+                                "status": 401,
+                                "path": "/api/v1/...",
+                                "error": "Unauthorized",
+                                "message": "Username or password is incorrect"
+                            }
+                            """)) })
+    })
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public ErrorResponse handleAuthenticationException(WebRequest req) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(req.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(UNAUTHORIZED.value());
+        errorResponse.setError(UNAUTHORIZED.getReasonPhrase());
+        errorResponse.setMessage("Username or password is incorrect");
+
+        return errorResponse;
+    }
+
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
+        if (isRegistration(request)) {
+            Map<String, String> errors = duplicateFields(e);
+            if (!errors.isEmpty()) {
+                return ResponseEntity.status(CONFLICT).body(fieldError(CONFLICT, errors.values().iterator().next(), errors, request));
+            }
+            log.error("Host registration persistence failed: exceptionType={}", e.getClass().getSimpleName());
+            ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
+            response.setMessage(FAILURE);
+            return ResponseEntity.status(INTERNAL_SERVER_ERROR).body(response);
+        }
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage("Dữ liệu không hợp lệ hoặc đã tồn tại. Vui lòng kiểm tra lại.");
+        return ResponseEntity.badRequest().body(errorResponse);
+    }
+
+    @ExceptionHandler(Exception.class)
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    public ErrorResponse handleGenericException(Exception e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
+        log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
+        errorResponse.setMessage(isRegistration(request) ? FAILURE : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
+        return errorResponse;
+    }
+
+    private boolean isRegistration(WebRequest request) {
+        return request.getDescription(false).equals("uri=/api/v1/auth/register-host");
+    }
+
+    private Map<String, String> duplicateFields(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                    && "23505".equals(violation.getSQLState()) && violation.getConstraintName() != null) {
+                String name = violation.getConstraintName().toLowerCase(Locale.ROOT);
+                if (name.contains("uk_hosts_business_email") || name.contains("uk_accounts_login_name_norm")) {
+                    return Map.of("email", DUPLICATE_EMAIL);
+                }
+                if (name.contains("uk_hosts_business_phone")) {
+                    return Map.of("phoneNumber", DUPLICATE_PHONE);
+                }
+            }
+        }
+        return Map.of();
+    }
+
+    private ErrorResponse baseErrorResponse(HttpStatus status, WebRequest request) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(status.value());
+        errorResponse.setError(status.getReasonPhrase());
+        return errorResponse;
+    }
+}

@@ -43,6 +43,8 @@ class ModelMappingTest {
     void bootsAllMappingsAndExportsUniquenessConstraintsWithoutDatabase() {
         assertEquals(4, sessionFactory.getMetamodel().getEntities().size());
         assertTrue(schema.toString().contains("uk_accounts_login_name_norm"));
+        assertTrue(schema.toString().contains("uk_hosts_business_email"));
+        assertTrue(schema.toString().contains("uk_hosts_business_phone"));
         assertTrue(schema.toString().contains("uk_customers_host_identity"));
         assertFalse(schema.toString().toLowerCase().contains("on delete cascade"));
     }

@@ -7,7 +7,13 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Transient;
+import org.springframework.data.domain.Persistable;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,13 +26,31 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Locale;
 import java.util.UUID;
 
 @Entity
-@Table(name = "hosts")
+@Table(name = "hosts", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_hosts_business_email", columnNames = "business_email"),
+        @UniqueConstraint(name = "uk_hosts_business_phone", columnNames = "business_phone")})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Host {
+public class Host implements Persistable<UUID> {
+    @Transient
+    private boolean newEntity = true;
+
+    @Override
+    @JsonIgnore
+    public boolean isNew() {
+        return newEntity;
+    }
+
+    @PostLoad
+    @PostPersist
+    private void markPersisted() {
+        newEntity = false;
+    }
+
     @Id
     @Column(nullable = false, updatable = false)
     private UUID id = UUID.randomUUID();
@@ -38,11 +62,13 @@ public class Host {
     @Column(name = "office_address", columnDefinition = "text")
     private String officeAddress;
 
-    @Column(name = "business_phone")
+    @NotBlank
+    @Column(name = "business_phone", nullable = false, length = 16)
     private String businessPhone;
 
     @Email
-    @Column(name = "business_email")
+    @NotBlank
+    @Column(name = "business_email", nullable = false, length = 254)
     private String businessEmail;
 
     @Column(name = "logo_url", columnDefinition = "text")
@@ -69,6 +95,9 @@ public class Host {
         officeAddress = ModelValues.optionalText(info.officeAddress());
         businessPhone = ModelValues.optionalText(info.phone());
         businessEmail = ModelValues.optionalText(info.email());
+        if (businessEmail != null) {
+            businessEmail = businessEmail.toLowerCase(Locale.ROOT);
+        }
         logoUrl = ModelValues.optionalText(info.logoUrl());
     }
 
@@ -77,10 +106,10 @@ public class Host {
     }
 
     void addCustomer(Customer customer) {
-        if (!customer.getHost().getId().equals(getId())) {
+        if (!Objects.equals(customer.getHost().getId(), getId())) {
             throw new IllegalArgumentException("Customer belongs to another Host");
         }
-        if (customers.stream().noneMatch(existing -> existing.getId().equals(customer.getId()))) {
+        if (customers.stream().noneMatch(existing -> Objects.equals(existing.getId(), customer.getId()))) {
             customers.add(customer);
         }
     }
