@@ -22,3 +22,5 @@ logging:
   level:
     root: INFO
     web: INFO
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"

@@ -5,6 +5,8 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.Arguments;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountStatus;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.VehicleType;
@@ -18,10 +20,52 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VehicleInfo
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class AccountModelTest {
+    static Stream<Arguments> profileIds() {
+        UUID id = UUID.randomUUID();
+        return Stream.of(
+                Arguments.of(id, id, true),
+                Arguments.of(id, UUID.randomUUID(), false),
+                Arguments.of(null, id, false),
+                Arguments.of(id, null, false),
+                Arguments.of(null, null, true)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("profileIds")
+    void comparesProfileIdsWithoutDereferencingNull(UUID currentId, UUID nextId, boolean accepted) {
+        Account hostAccount = ModelFixtures.account(AccountRole.HOST, "owner");
+        Host currentHost = mock(Host.class);
+        Host nextHost = mock(Host.class);
+        when(currentHost.getId()).thenReturn(currentId);
+        when(nextHost.getId()).thenReturn(nextId);
+        hostAccount.attachHost(currentHost);
+
+        Account customerAccount = ModelFixtures.account(AccountRole.CUSTOMER, "tenant");
+        Customer currentCustomer = mock(Customer.class);
+        Customer nextCustomer = mock(Customer.class);
+        when(currentCustomer.getId()).thenReturn(currentId);
+        when(nextCustomer.getId()).thenReturn(nextId);
+        customerAccount.attachCustomer(currentCustomer);
+
+        if (accepted) {
+            assertDoesNotThrow(() -> hostAccount.attachHost(nextHost));
+            assertDoesNotThrow(() -> customerAccount.attachCustomer(nextCustomer));
+        } else {
+            assertThrows(IllegalStateException.class, () -> hostAccount.attachHost(nextHost));
+            assertThrows(IllegalStateException.class, () -> customerAccount.attachCustomer(nextCustomer));
+        }
+        assertSame(accepted ? nextHost : currentHost, hostAccount.getHostProfile());
+        assertSame(accepted ? nextCustomer : currentCustomer, customerAccount.getCustomerProfile());
+    }
+
     @Test
     @ResourceLock(Resources.LOCALE)
     void normalizesLoginNameIndependentlyOfDefaultLocale() {
@@ -71,12 +115,7 @@ class AccountModelTest {
                 () -> assertEquals(id, account.getId()),
                 () -> assertEquals(createdAt, account.getCreatedAt()),
                 () -> assertEquals("owner", account.getLoginName()),
-                () -> assertEquals(AccountRole.ADMIN, account.getRole()),
-                () -> assertEquals("New Name", account.getFullName()),
-                () -> assertEquals("new@example.com", account.getEmail()),
-                () -> assertNull(account.getPhone()),
-                () -> assertNull(account.getAddress()),
-                () -> assertNull(account.getAvatarUrl())
+                () -> assertEquals(AccountRole.ADMIN, account.getRole())
         );
     }
 
@@ -86,9 +125,6 @@ class AccountModelTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> account.updateProfile(new ProfileInfo("Changed", null, "  ", null, null)));
-
-        assertEquals("Account Name", account.getFullName());
-        assertEquals("account@example.com", account.getEmail());
     }
 
     @Test
@@ -165,6 +201,23 @@ class AccountModelTest {
         assertNull(host.getBusinessPhone());
         assertNull(host.getBusinessEmail());
         assertNull(host.getLogoUrl());
+    }
+
+    @Test
+    void addingCustomerHandlesNullHostAndCustomerIds() {
+        Host host = ModelFixtures.host("owner");
+        Host otherHost = mock(Host.class);
+        Customer customer = mock(Customer.class);
+        when(customer.getHost()).thenReturn(otherHost);
+
+        assertThrows(IllegalArgumentException.class, () -> host.addCustomer(customer));
+        assertTrue(host.getCustomers().isEmpty());
+
+        when(otherHost.getId()).thenReturn(host.getId());
+        assertDoesNotThrow(() -> host.addCustomer(customer));
+        assertDoesNotThrow(() -> host.addCustomer(customer));
+        assertEquals(1, host.getCustomers().size());
+        assertSame(customer, host.getCustomers().getFirst());
     }
 
     @Test

@@ -1,0 +1,9 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Account;
+import java.util.UUID;
+
+public interface AccountRepository extends JpaRepository<Account, UUID> {
+    boolean existsByLoginNameNorm(String loginNameNorm);
+}
