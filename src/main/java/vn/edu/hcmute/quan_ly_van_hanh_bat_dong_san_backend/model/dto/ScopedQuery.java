@@ -7,7 +7,7 @@ import java.util.UUID;
 
 /** Scope comes from the authenticated account; page is zero-based. */
 public record ScopedQuery(
-        @NotNull UUID hostId,
+        UUID hostId,
         UUID customerId,
         String filter,
         @NotNull @Min(0) Integer page,

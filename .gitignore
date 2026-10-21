@@ -32,3 +32,6 @@ build/
 ### VS Code ###
 .vscode/
 .env
+*.pem
+*.key
+**/resources/keys/"*.pem" 

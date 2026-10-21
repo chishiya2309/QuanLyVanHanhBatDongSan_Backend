@@ -1,0 +1,113 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
+import java.time.Clock;
+import java.util.*;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
+import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
+
+@Service
+@RequiredArgsConstructor
+public class SessionService {
+    private final AuthSessionRepository sessions;
+    private final RefreshTokenHistoryRepository history;
+    private final RefreshTokens tokens;
+    private final JwtService jwt;
+    private final AuthorizationService authorization;
+    private final Clock clock;
+
+    @Transactional
+    public SessionGrant create(Account account) {
+        requireActive(account);
+        authorization.principal(account);
+        String raw = tokens.generate();
+        AuthSession session = sessions.saveAndFlush(new AuthSession(account, tokens.hash(raw), clock.instant()));
+        return grant(session, raw);
+    }
+
+    @Transactional
+    public RefreshResult rotate(String raw) {
+        UUID id = locate(raw).orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
+        AuthSession session = sessions.lockById(id).orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
+        if (!session.isValid(clock.instant())) return new RefreshResult(null, new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
+        String hash = tokens.hash(raw);
+        if (!session.getTokenHash().equals(hash)) {
+            session.revoke(clock.instant());
+            return new RefreshResult(null, new AuthFailure(UNAUTHORIZED, TOKEN_REUSED));
+        }
+        try { requireActive(session.getAccount()); authorization.principal(session.getAccount()); }
+        catch (AuthFailure failure) {
+            session.revoke(clock.instant());
+            return new RefreshResult(null, failure);
+        }
+        String replacement = tokens.generate();
+        history.save(new RefreshTokenHistory(hash, session, clock.instant()));
+        session.rotate(tokens.hash(replacement));
+        sessions.flush();
+        return new RefreshResult(grant(session, replacement), null);
+    }
+
+    @Transactional(readOnly = true)
+    public SessionIdentity authenticate(Jwt token) {
+        UUID accountId;
+        UUID sessionId;
+        try {
+            accountId = UUID.fromString(token.getSubject());
+            sessionId = UUID.fromString(token.getClaimAsString("sid"));
+        } catch (RuntimeException e) { throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID); }
+        AuthSession session = sessions.findById(sessionId)
+                .orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
+        if (!session.isValid(clock.instant()) || !session.getAccount().getId().equals(accountId))
+            throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);
+        Account account = session.getAccount();
+        requireActive(account);
+        if (!account.getRole().name().equals(token.getClaimAsString("role")))
+            throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);
+        return new SessionIdentity(sessionId, authorization.principal(account), account.getLoginName());
+    }
+
+    @Transactional
+    public void logout(String refreshToken, UUID accessSessionId, UUID accessAccountId) {
+        var refreshId = locate(refreshToken);
+        var ids = new TreeSet<UUID>();
+        refreshId.ifPresent(ids::add);
+        if (accessSessionId != null) ids.add(accessSessionId);
+        for (UUID id : ids) sessions.lockById(id).filter(s -> refreshId.filter(id::equals).isPresent()
+                || s.getAccount().getId().equals(accessAccountId)).ifPresent(s -> s.revoke(clock.instant()));
+    }
+
+    @Transactional
+    public void recordActivity(UUID id) {
+        sessions.lockById(id).filter(s -> s.getAccount().canLogin()).ifPresent(s -> s.recordActivity(clock.instant()));
+    }
+
+    public static void requireActive(Account account) {
+        if (account.getStatus() != vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountStatus.ACTIVE
+                || !account.canLogin()) throw new AuthFailure(FORBIDDEN, LOCKED);
+    }
+
+    private Optional<UUID> locate(String raw) {
+        if (!tokens.isWellFormed(raw)) return Optional.empty();
+        String hash = tokens.hash(raw);
+        return sessions.findIdByTokenHash(hash).or(() -> history.findSessionIdByTokenHash(hash));
+    }
+
+    private SessionGrant grant(AuthSession session, String raw) {
+        var principal = authorization.principal(session.getAccount());
+        Jwt access = jwt.issue(session);
+        return new SessionGrant(access.getTokenValue(), raw, access.getExpiresAt(), session.getExpiresAt(),
+                new SessionIdentity(session.getId(), principal, session.getAccount().getLoginName()).user());
+    }
+
+    public record RefreshResult(SessionGrant grant, AuthFailure failure) {
+        @Override public String toString() { return "RefreshResult[redacted]"; }
+    }
+}

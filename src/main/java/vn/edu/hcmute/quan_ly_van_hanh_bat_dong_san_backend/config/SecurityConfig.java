@@ -1,40 +1,100 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config;
 
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.context.annotation.*;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.http.HttpMethod;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.*;
+import org.springframework.security.web.*;
+import org.springframework.security.web.context.NullSecurityContextRepository;
+import org.springframework.security.web.csrf.*;
+import org.springframework.security.web.savedrequest.NullRequestCache;
+import org.springframework.web.cors.*;
+import org.springframework.web.servlet.config.annotation.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionService;
+import java.time.Clock;
+import java.util.*;
 
 @Configuration
 public class SecurityConfig {
+    private static final Set<String> AUTH_ROUTES = Set.of("/api/v1/auth/login", "/api/v1/auth/refresh",
+            "/api/v1/auth/logout", "/api/v1/auth/csrf", "/api/v1/auth/register-host", "/api/v1/auth/google",
+            "/api/v1/auth/google/callback", "/api/v1/auth/google/link");
 
-    private static final String[] SWAGGER_WHITELIST = {
-            "/swagger-ui/**",
-            "/v3/api-docs/**",
-            "/swagger-resources/**",
-            "/swagger-ui.html",
-            "/webjars/**"
-    };
+    @Bean public PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
 
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(12);
+    @Bean public CsrfTokenRepository csrfTokenRepository(AuthProperties properties) {
+        var repository = new CookieCsrfTokenRepository();
+        repository.setCookieName("crm_csrf");
+        repository.setHeaderName("X-CSRF-TOKEN");
+        repository.setCookieCustomizer(cookie -> cookie.path("/api").httpOnly(true)
+                .secure(properties.secureCookies()).sameSite("Lax"));
+        return repository;
     }
 
-    @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        http
-                .csrf(AbstractHttpConfigurer::disable)
+    @Bean public CorsConfigurationSource corsConfigurationSource(AuthProperties properties) {
+        var cors = new CorsConfiguration();
+        cors.setAllowedOrigins(List.of(properties.frontendOrigin()));
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
+        cors.setAllowCredentials(true);
+        var source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", cors);
+        return source;
+    }
+
+    @Bean public SecurityFilterChain securityFilterChain(HttpSecurity http, AuthProperties properties, AuthCookies cookies,
+            CsrfTokenRepository csrf, SecurityErrors errors, SessionService sessions, Clock clock,
+            ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers google) throws Exception {
+        http.cors(cors -> {}).csrf(config -> config.csrfTokenRepository(csrf)
+                        .ignoringRequestMatchers(request -> "POST".equals(request.getMethod())
+                                && "/api/v1/auth/register-host".equals(route(request))))
+                .formLogin(AbstractHttpConfigurer::disable).httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(config -> config.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                .securityContext(config -> config.securityContextRepository(new NullSecurityContextRepository()))
+                .requestCache(config -> config.requestCache(new NullRequestCache()))
+                .exceptionHandling(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(SWAGGER_WHITELIST).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-host").permitAll()
-                        .requestMatchers("/user/add").permitAll()
-                        .anyRequest().authenticated()
-                );
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                        .requestMatchers(AUTH_ROUTES.toArray(String[]::new)).permitAll()
+                        .requestMatchers("/oauth2/authorization/google").permitAll()
+                        .anyRequest().authenticated())
+                .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
+                        .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))
+                                || !route(request).startsWith("/api/") ? null : cookies.read(request, AuthCookies.ACCESS))
+                        .jwt(configurer -> configurer.jwtAuthenticationConverter(token -> {
+                            var identity = sessions.authenticate(token);
+                            return UsernamePasswordAuthenticationToken.authenticated(identity, null,
+                                    List.of(new SimpleGrantedAuthority("ROLE_" + identity.principal().role().name())));
+                        })));
+        if (properties.googleEnabled()) {
+            var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations.getObject(), "/oauth2/authorization");
+            resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
+            http.oauth2Login(config -> config
+                    .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(resolver)
+                            .authorizationRequestRepository(new ExpiringAuthorizationRequests(clock)))
+                    .redirectionEndpoint(endpoint -> endpoint.baseUri("/api/v1/auth/google/callback"))
+                    .successHandler(google).failureHandler(google));
+        }
         return http.build();
+    }
+
+    private static String route(HttpServletRequest request) {
+        return request.getRequestURI().substring(request.getContextPath().length());
+    }
+
+    @Bean public WebMvcConfigurer activityTracking(SessionActivityInterceptor interceptor) {
+        return new WebMvcConfigurer() {
+            @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(interceptor); }
+        };
     }
 }

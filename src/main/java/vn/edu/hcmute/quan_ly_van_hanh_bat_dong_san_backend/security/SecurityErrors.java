@@ -1,0 +1,57 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security;
+
+import jakarta.servlet.http.*;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
+import org.springframework.http.*;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.*;
+import java.io.IOException;
+import java.time.Clock;
+import java.util.Date;
+import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
+
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHandler {
+    private final ObjectMapper json;
+    private final Clock clock;
+
+    @Override public void commence(HttpServletRequest request, HttpServletResponse response,
+                                   @NonNull AuthenticationException exception) throws IOException {
+        AuthFailure failure = exception instanceof AuthFailure f ? f : null;
+        boolean legacy = !request.getRequestURI().substring(request.getContextPath().length()).startsWith("/api/");
+        write(request, response, failure == null ? legacy ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED : failure.getStatus(),
+                failure == null ? legacy ? ACCESS_DENIED : SESSION_INVALID : failure.getMessage());
+    }
+
+    @Override public void handle(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
+                                 org.springframework.security.access.@NonNull AccessDeniedException exception) throws IOException {
+        log.warn("Security rejected {} {}: status=403 reason={}", request.getMethod(), request.getRequestURI(),
+                exception.getClass().getSimpleName());
+        write(request, response, HttpStatus.FORBIDDEN,
+                exception instanceof CsrfException ? CSRF_INVALID : ACCESS_DENIED);
+    }
+
+    private void write(HttpServletRequest request, HttpServletResponse response, HttpStatus status, String message) throws IOException {
+        ErrorResponse body = new ErrorResponse();
+        body.setTimestamp(Date.from(clock.instant()));
+        body.setStatus(status.value());
+        body.setPath(request.getRequestURI());
+        body.setError(status.getReasonPhrase());
+        body.setMessage(message);
+        response.setStatus(status.value());
+        if (status == HttpStatus.UNAUTHORIZED) response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        json.writeValue(response.getOutputStream(), body);
+    }
+}
