@@ -1,0 +1,64 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.auth;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config.SwaggerCsrfTransformer;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+        "spring.profiles.active=dev,isolated-test",
+        "spring.datasource.url=jdbc:h2:mem:swagger-csrf;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa", "spring.datasource.password=",
+        "spring.jpa.hibernate.ddl-auto=create-drop", "spring.jpa.show-sql=false", "spring.flyway.enabled=false",
+        "app.auth.private-key-location=classpath:keys/test-private.pem",
+        "app.auth.public-key-location=classpath:keys/test-public.pem",
+        "app.auth.secure-cookies=false", "app.auth.google-enabled=false"
+})
+@AutoConfigureMockMvc
+class SwaggerCsrfTest {
+    @Autowired MockMvc mvc;
+
+    @Test void swaggerInitializerInstallsInterceptorAndPreservesSpringdocConfiguration() throws Exception {
+        mvc.perform(get("/swagger-ui/swagger-initializer.js")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("requestInterceptor: crmCsrfRequestInterceptor")))
+                .andExpect(content().string(containsString("async function crmCsrfRequestInterceptor")))
+                .andExpect(content().string(containsString("/v3/api-docs/swagger-config")));
+        mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security[0].csrfHeader").isArray());
+    }
+
+    @Test void swaggerCookieHandshakeReachesLoginWhileMissingCsrfRemainsForbidden() throws Exception {
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/login"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.loginName").exists())
+                .andExpect(jsonPath("$.fieldErrors.password").exists());
+    }
+
+    @Test void disablingSwaggerDoesNotRequireSwaggerBeansAtStartup() {
+        for (String property : List.of("springdoc.api-docs.enabled", "springdoc.swagger-ui.enabled")) {
+            try (var context = new AnnotationConfigApplicationContext()) {
+                context.getEnvironment().setActiveProfiles("dev");
+                context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test", Map.of(property, false)));
+                context.register(SwaggerCsrfTransformer.class);
+                context.refresh();
+                assertEquals(0, context.getBeanNamesForType(SwaggerCsrfTransformer.class).length);
+            }
+        }
+    }
+}

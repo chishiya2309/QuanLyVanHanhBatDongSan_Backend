@@ -19,11 +19,21 @@ import java.util.List;
 @Profile("dev")
 public class OpenApiConfig {
     @Bean
-    public GroupedOpenApi publicApi(@org.springframework.beans.factory.annotation.Value("${openapi.service.api-docs}") String apiDocs) {
+    public GroupedOpenApi publicApi(@org.springframework.beans.factory.annotation.Value("${openapi.service.api-docs}") String apiDocs,
+                                    org.springdoc.core.customizers.OpenApiCustomizer authenticationSecurity) {
         return GroupedOpenApi.builder()
                 .group(apiDocs)
                 .packagesToScan("vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller")
+                .addOpenApiCustomizer(authenticationSecurity)
                 .build();
+    }
+
+    @Bean public org.springdoc.core.customizers.OpenApiCustomizer authenticationSecurity() {
+        return api -> {
+            var refresh = api.getPaths() == null ? null : api.getPaths().get("/api/v1/auth/refresh");
+            if (refresh != null && refresh.getPost() != null) refresh.getPost().setSecurity(List.of(
+                    new SecurityRequirement().addList("refreshCookie").addList("csrfHeader")));
+        };
     }
 
     @Bean
@@ -31,7 +41,7 @@ public class OpenApiConfig {
             @Value("${openapi.service.title}") String title,
             @Value("${openapi.service.version}") String version,
             @Value("${openapi.service.server}") String serverUrl) {
-                final String securitySchemeName = "bearerAuth";
+                final String securitySchemeName = "accessCookie";
                 return new OpenAPI()
                         .servers(List.of(new Server().url(serverUrl)))
                         .components(
@@ -39,10 +49,16 @@ public class OpenApiConfig {
                                         .addSecuritySchemes(
                                                 securitySchemeName,
                                                 new SecurityScheme()
-                                                        .type(SecurityScheme.Type.HTTP)
-                                                        .scheme("bearer")
-                                                        .bearerFormat("JWT")
+                                                        .type(SecurityScheme.Type.APIKEY)
+                                                        .in(SecurityScheme.In.COOKIE)
+                                                        .name("crm_access")
+                                                        .description("JWT HttpOnly được Backend cấp sau đăng nhập")
                                         )
+                                        .addSecuritySchemes("refreshCookie", new SecurityScheme().type(SecurityScheme.Type.APIKEY)
+                                                .in(SecurityScheme.In.COOKIE).name("crm_refresh"))
+                                        .addSecuritySchemes("csrfHeader", new SecurityScheme().type(SecurityScheme.Type.APIKEY)
+                                                .in(SecurityScheme.In.HEADER).name("X-CSRF-TOKEN")
+                                                .description("Swagger dev tự lấy token khi Execute. Client khác lấy data.token từ GET /api/v1/auth/csrf, lấy lại sau login/logout/OAuth callback"))
                         )
                         .security(List.of(new SecurityRequirement().addList(securitySchemeName)))
                         .info(new Info().title(title)

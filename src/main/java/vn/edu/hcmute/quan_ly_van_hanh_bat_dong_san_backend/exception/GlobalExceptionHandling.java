@@ -50,7 +50,22 @@ public class GlobalExceptionHandling {
                         .thenComparing(FieldError::getField)
                         .thenComparing(error -> String.valueOf(error.getDefaultMessage())))
                 .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
-        return fieldError(BAD_REQUEST, INVALID, errors, request);
+        return fieldError(BAD_REQUEST, isUc02(request)
+                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD : INVALID, errors, request);
+    }
+
+    @ExceptionHandler(AuthFailure.class)
+    public ResponseEntity<ErrorResponse> handleAuthFailure(AuthFailure failure, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(failure.getStatus(), request);
+        response.setMessage(failure.getMessage());
+        return ResponseEntity.status(failure.getStatus()).body(response);
+    }
+
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleMalformedJson(WebRequest request) {
+        return fieldError(BAD_REQUEST, isUc02(request)
+                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD : INVALID, Map.of(), request);
     }
 
     @ExceptionHandler(FieldValidationException.class)
@@ -90,6 +105,10 @@ public class GlobalExceptionHandling {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ResponseEntity<ErrorResponse> handleValidationException(Exception e, WebRequest request) {
+        if (isUc02(request)) {
+            return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST,
+                    vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD, Map.of(), request));
+        }
         if (isRegistration(request)) {
             log.error("Host registration failed: exceptionType={}", e.getClass().getSimpleName());
             ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
@@ -240,6 +259,20 @@ public class GlobalExceptionHandling {
 
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
+        if (isUc02(request)) {
+            boolean conflict = false;
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                        && "23505".equals(violation.getSQLState())
+                        && ("uk_external_provider_subject".equals(violation.getConstraintName())
+                        || "uk_external_account_provider".equals(violation.getConstraintName()))) conflict = true;
+            }
+            ErrorResponse response = baseErrorResponse(conflict ? CONFLICT : INTERNAL_SERVER_ERROR, request);
+            response.setMessage(conflict
+                    ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.GOOGLE_CONFLICT
+                    : vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        }
         if (isRegistration(request)) {
             Map<String, String> errors = duplicateFields(e);
             if (!errors.isEmpty()) {
@@ -260,12 +293,18 @@ public class GlobalExceptionHandling {
     public ErrorResponse handleGenericException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
         log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
-        errorResponse.setMessage(isRegistration(request) ? FAILURE : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
+        errorResponse.setMessage(isRegistration(request) ? FAILURE : isUc02(request)
+                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE
+                : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
         return errorResponse;
     }
 
     private boolean isRegistration(WebRequest request) {
         return request.getDescription(false).equals("uri=/api/v1/auth/register-host");
+    }
+
+    private boolean isUc02(WebRequest request) {
+        return !isRegistration(request) && request.getDescription(false).startsWith("uri=/api/v1/auth/");
     }
 
     private Map<String, String> duplicateFields(Throwable exception) {

@@ -1,0 +1,20 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
+
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.AuthSession;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> {
+    @Override
+    @EntityGraph(attributePaths = {"account", "account.hostProfile", "account.customerProfile", "account.customerProfile.host"})
+    Optional<AuthSession> findById(UUID id);
+
+    @Query("select s.id from AuthSession s where s.tokenHash = :hash")
+    Optional<UUID> findIdByTokenHash(String hash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from AuthSession s where s.id = :id")
+    Optional<AuthSession> lockById(UUID id);
+}

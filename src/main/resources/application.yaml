@@ -1,5 +1,23 @@
 server:
   port: 8080
+  servlet:
+    session:
+      timeout: 5m
+      cookie:
+        http-only: true
+        secure: ${AUTH_COOKIE_SECURE:true}
+        same-site: lax
+
+app:
+  auth:
+    issuer: ${AUTH_JWT_ISSUER:crm-backend}
+    audience: ${AUTH_JWT_AUDIENCE:crm-web}
+    private-key-location: ${AUTH_JWT_PRIVATE_KEY_LOCATION:classpath:keys/crm-private.pem}
+    public-key-location: ${AUTH_JWT_PUBLIC_KEY_LOCATION:classpath:keys/crm-public.pem}
+    frontend-origin: ${AUTH_FRONTEND_ORIGIN:http://localhost:3000}
+    frontend-callback-url: ${AUTH_FRONTEND_CALLBACK_URL:http://localhost:3000/auth/callback}
+    secure-cookies: ${AUTH_COOKIE_SECURE:true}
+    google-enabled: ${AUTH_GOOGLE_ENABLED:false}
 
 spring:
   application:
@@ -24,3 +42,5 @@ logging:
     web: INFO
     org.hibernate.orm.jdbc.error: "OFF"
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+    org.hibernate.orm.jdbc.bind: "OFF"
+    org.springframework.web.client: WARN
