@@ -24,7 +24,7 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
     private final ObjectMapper json;
     private final Clock clock;
 
-    @Override public void commence(HttpServletRequest request, HttpServletResponse response,
+    @Override public void commence(HttpServletRequest request, @NonNull HttpServletResponse response,
                                    @NonNull AuthenticationException exception) throws IOException {
         AuthFailure failure = exception instanceof AuthFailure f ? f : null;
         boolean legacy = !request.getRequestURI().substring(request.getContextPath().length()).startsWith("/api/");

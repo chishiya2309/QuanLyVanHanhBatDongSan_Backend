@@ -61,6 +61,15 @@ public class GlobalExceptionHandling {
         return ResponseEntity.status(failure.getStatus()).body(response);
     }
 
+    @ExceptionHandler(LogoutFailure.class)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    public ErrorResponse handleLogoutFailure(LogoutFailure failure, WebRequest request) {
+        log.error("Logout failed: exceptionType={}", failure.getCause().getClass().getSimpleName());
+        ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
+        response.setMessage(vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE);
+        return response;
+    }
+
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleMalformedJson(WebRequest request) {
@@ -293,7 +302,9 @@ public class GlobalExceptionHandling {
     public ErrorResponse handleGenericException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
         log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
-        errorResponse.setMessage(isRegistration(request) ? FAILURE : isUc02(request)
+        errorResponse.setMessage(isLogout(request)
+                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE
+                : isRegistration(request) ? FAILURE : isUc02(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE
                 : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
         return errorResponse;
@@ -304,7 +315,12 @@ public class GlobalExceptionHandling {
     }
 
     private boolean isUc02(WebRequest request) {
-        return !isRegistration(request) && request.getDescription(false).startsWith("uri=/api/v1/auth/");
+        return !isRegistration(request) && !isLogout(request)
+                && request.getDescription(false).startsWith("uri=/api/v1/auth/");
+    }
+
+    private boolean isLogout(WebRequest request) {
+        return request.getDescription(false).equals("uri=/api/v1/auth/logout");
     }
 
     private Map<String, String> duplicateFields(Throwable exception) {

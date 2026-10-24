@@ -2,6 +2,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -10,7 +11,7 @@ import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.CsrfToken;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import lombok.RequiredArgsConstructor;
@@ -30,8 +31,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Lo
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AuthenticatedUserResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.LogoutFailure;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
 
@@ -45,7 +46,6 @@ public class AuthController {
     private final SessionService sessions;
     private final AuthCookies cookies;
     private final AuthProperties properties;
-    private final JwtDecoder decoder;
 
     @GetMapping("/csrf")
     @SecurityRequirements
@@ -111,21 +111,36 @@ public class AuthController {
 
     @PostMapping("/logout")
     @SecurityRequirement(name = "csrfHeader")
-    @Operation(summary = "Đăng xuất phiên hiện tại", description = "Dùng refresh cookie hoặc JWT còn hợp lệ. Idempotent, yêu cầu CSRF; thu hồi phiên ngay và xóa cookie.")
+    @Operation(summary = "Đăng xuất phiên hiện tại", description = "UC03 / FC-01-03. Không có body; yêu cầu CSRF. "
+            + "Ưu tiên crm_refresh (kể cả lịch sử rotation), sau đó crm_access còn hợp lệ. Chỉ thu hồi một phiên; "
+            + "phiên hết hạn/đã thu hồi hoặc không còn cookie trả 200 idempotent. Xóa cookie sau khi commit; "
+            + "không ảnh hưởng phiên khác hoặc đăng xuất Google. Lấy lại CSRF sau logout.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = LOGOUT_SUCCESS,
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"status":200,"message":"Đăng xuất thành công","data":null}
+                    """)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = CSRF_INVALID,
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class), examples = @ExampleObject(value = """
+                    {"timestamp":"2026-10-24T00:00:00.000Z","status":403,"path":"/api/v1/auth/logout",
+                    "error":"Forbidden","message":"CSRF token bị thiếu hoặc không hợp lệ. Vui lòng lấy token mới và thử lại","fieldErrors":{}}
+                    """)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = LOGOUT_FAILURE,
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class), examples = @ExampleObject(value = """
+                    {"timestamp":"2026-10-24T00:00:00.000Z","status":500,"path":"/api/v1/auth/logout",
+                    "error":"Internal Server Error","message":"Đăng xuất không thành công. Vui lòng thử lại sau","fieldErrors":{}}
+                    """)))
     public ApiResponse<Void> logout(
             HttpServletRequest request, HttpServletResponse response) {
-        UUID sessionId = null, accountId = null;
-        String access = cookies.read(request, AuthCookies.ACCESS);
-        if (access != null) try {
-            var token = decoder.decode(access);
-            sessionId = UUID.fromString(token.getClaimAsString("sid"));
-            accountId = UUID.fromString(Objects.requireNonNull(token.getSubject()));
-        } catch (org.springframework.security.oauth2.jwt.JwtException | IllegalArgumentException ignored) { }
-        sessions.logout(cookies.read(request, AuthCookies.REFRESH), sessionId, accountId);
+        response.setHeader("Cache-Control", "no-store");
+        try {
+            sessions.logout(cookies.read(request, AuthCookies.REFRESH), cookies.read(request, AuthCookies.ACCESS));
+        } catch (RuntimeException failure) {
+            throw new LogoutFailure(failure);
+        }
+        SecurityContextHolder.clearContext();
         cookies.clear(response);
         cookies.resetCsrf(request, response);
         if (request.getSession(false) != null) request.getSession(false).invalidate();
-        response.setHeader("Cache-Control", "no-store");
         return new ApiResponse<>(200, LOGOUT_SUCCESS, null);
     }
 

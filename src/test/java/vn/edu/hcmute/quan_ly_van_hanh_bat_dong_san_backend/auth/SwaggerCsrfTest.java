@@ -32,6 +32,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void logoutDocumentsCsrfIdempotencyAndUc03ResponsesWithoutARequestBody() throws Exception {
+        mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.description").value(containsString("UC03 / FC-01-03")))
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.security[0].csrfHeader").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.requestBody").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.responses['200'].description").value("Đăng xuất thành công"))
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.responses['403']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.responses['500'].description")
+                        .value("Đăng xuất không thành công. Vui lòng thử lại sau"))
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.responses['500'].content['application/json']").exists());
+    }
+
     @Test void swaggerInitializerInstallsInterceptorAndPreservesSpringdocConfiguration() throws Exception {
         mvc.perform(get("/swagger-ui/swagger-initializer.js")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("requestInterceptor: crmCsrfRequestInterceptor")))
