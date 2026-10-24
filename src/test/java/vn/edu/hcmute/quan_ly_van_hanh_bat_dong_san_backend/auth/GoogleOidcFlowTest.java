@@ -62,6 +62,23 @@ class GoogleOidcFlowTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.role").value("ADMIN"));
     }
 
+    @Test void googleLogoutKeepsIdentityAndOtherDevicesAndAllowsAnotherGoogleLogin() throws Exception {
+        identities.saveAndFlush(new ExternalIdentity(account, "google-subject-123", clock.instant()));
+        var first = callback(begin()).andReturn();
+        var other = callback(begin()).andReturn();
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/logout"))
+                        .cookie(AuthApiTest.cookie(first, "crm_refresh"), AuthApiTest.cookie(first, "crm_access")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.message").value("Đăng xuất thành công"));
+        mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(first, "crm_access"))).andExpect(status().isUnauthorized());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/refresh"))
+                        .cookie(AuthApiTest.cookie(first, "crm_refresh"))).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(other, "crm_access"))).andExpect(status().isOk());
+        assertEquals(1, identities.count());
+        assertEquals(1, accounts.count());
+        var next = callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=success")).andReturn();
+        mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(next, "crm_access"))).andExpect(status().isOk());
+    }
+
     @Test void firstGoogleLoginRequiresCrmOwnershipAndDoesNotAuthenticateViaHttpSession() throws Exception {
         Flow flow = begin();
         callback(flow).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=link_required"));

@@ -34,8 +34,7 @@ public class JwtConfig {
              var publicInput = resources.getResource(properties.publicKeyLocation()).getInputStream()) {
             RSAPrivateKey privateKey = RsaKeyConverters.pkcs8().convert(privateInput);
             RSAPublicKey publicKey = RsaKeyConverters.x509().convert(publicInput);
-            if (privateKey == null || publicKey == null || publicKey.getModulus().bitLength() < 2048
-                    || !privateKey.getModulus().equals(publicKey.getModulus()))
+            if (publicKey.getModulus().bitLength() < 2048 || !privateKey.getModulus().equals(publicKey.getModulus()))
                 throw new IllegalArgumentException("A matching RSA key pair of at least 2048 bits is required");
             return new RSAKey.Builder(publicKey).privateKey(privateKey).keyID("crm").build();
         }

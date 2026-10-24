@@ -3,6 +3,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security;
 import jakarta.servlet.http.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
@@ -16,8 +17,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionServic
 public class SessionActivityInterceptor implements HandlerInterceptor {
     private final SessionService sessions;
 
-    @Override public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
-                                          Object handler, Exception exception) {
+    @Override public void afterCompletion(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
+                                          @NonNull Object handler, Exception exception) {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (exception != null || response.getStatus() < 200 || response.getStatus() >= 300
                 || !(handler instanceof HandlerMethod method) || !method.hasMethodAnnotation(UserActivity.class)

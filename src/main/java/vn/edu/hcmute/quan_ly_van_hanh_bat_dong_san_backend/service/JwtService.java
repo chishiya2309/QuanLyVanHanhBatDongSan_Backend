@@ -20,6 +20,7 @@ public class JwtService {
         Instant now = clock.instant();
         Instant maximum = now.plus(Duration.ofMinutes(15));
         Instant expires = maximum.isBefore(session.getExpiresAt()) ? maximum : session.getExpiresAt();
+        assert session.getAccount().getId() != null;
         var claims = JwtClaimsSet.builder().issuer(properties.issuer()).audience(List.of(properties.audience()))
                 .subject(session.getAccount().getId().toString()).claim("sid", session.getId().toString())
                 .claim("role", session.getAccount().getRole().name()).issuedAt(now).expiresAt(expires).build();

@@ -6,6 +6,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
@@ -20,6 +22,7 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE;
 
 @SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
         "spring.datasource.driver-class-name=org.postgresql.Driver", "uc02.postgres-tests=true"})
@@ -143,6 +146,60 @@ class PostgresAuthIT extends AuthApiTest {
         assertEquals(0, jdbc.queryForObject("select count(*) from refresh_token_history", Integer.class));
         removeFaults();
         mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/refresh")).cookie(refresh)).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void failedLogoutFlushOrDeferredCommitRollsBackAndPreservesCookiesForRetry(boolean deferred) throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var login = mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/login"))
+                .contentType(MediaType.APPLICATION_JSON).content(payload())).andExpect(status().isOk()).andReturn();
+        var before = jdbc.queryForMap("select revoked_at, last_activity_at, expires_at from auth_sessions");
+        if (deferred) {
+            jdbc.execute("CREATE FUNCTION uc02_test_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'uc03 injected commit failure' USING ERRCODE = '23514'; END; $$");
+            jdbc.execute("CREATE CONSTRAINT TRIGGER uc02_test_failure AFTER UPDATE ON auth_sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION uc02_test_failure()");
+        } else failWrites("auth_sessions", "UPDATE");
+        var local = new MockHttpSession();
+        var failed = mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/logout").session(local))
+                        .cookie(cookie(login, "crm_refresh"), cookie(login, "crm_access")))
+                .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.message").value(LOGOUT_FAILURE))
+                .andExpect(jsonPath("$.status").value(500)).andExpect(jsonPath("$.error").value("Internal Server Error"))
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        assertTrue(failed.getResponse().getHeaders("Set-Cookie").isEmpty());
+        assertFalse(local.isInvalid());
+        assertEquals(before, jdbc.queryForMap("select revoked_at, last_activity_at, expires_at from auth_sessions"));
+        mvc.perform(get("/api/v1/auth/me").cookie(cookie(login, "crm_access"))).andExpect(status().isOk());
+        removeFaults();
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/logout").session(local))
+                        .cookie(cookie(login, "crm_refresh"), cookie(login, "crm_access")))
+                .andExpect(status().isOk());
+        assertTrue(local.isInvalid());
+        mvc.perform(get("/api/v1/auth/me").cookie(cookie(login, "crm_access"))).andExpect(status().isUnauthorized());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/refresh"))
+                .cookie(cookie(login, "crm_refresh"))).andExpect(status().isUnauthorized());
+    }
+
+    @RepeatedTest(3) void concurrentLogoutAndRefreshLeaveNoUsableTokens() throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var login = mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/login"))
+                .contentType(MediaType.APPLICATION_JSON).content(payload())).andExpect(status().isOk()).andReturn();
+        var counter = new java.util.concurrent.atomic.AtomicInteger();
+        var results = race(() -> {
+            String route = counter.getAndIncrement() == 0 ? "logout" : "refresh";
+            return mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/" + route))
+                    .cookie(cookie(login, "crm_refresh"), cookie(login, "crm_access"))).andReturn();
+        });
+        var logout = results.stream().filter(r -> r.getRequest().getRequestURI().endsWith("/logout")).findFirst().orElseThrow();
+        var refresh = results.stream().filter(r -> r.getRequest().getRequestURI().endsWith("/refresh")).findFirst().orElseThrow();
+        assertEquals(200, logout.getResponse().getStatus());
+        assertTrue(Set.of(200, 401).contains(refresh.getResponse().getStatus()));
+        assertNotNull(jdbc.queryForObject("select revoked_at from auth_sessions", Object.class));
+        var grants = new ArrayList<MvcResult>(); grants.add(login);
+        if (refresh.getResponse().getStatus() == 200) grants.add(refresh);
+        for (var grant : grants) {
+            mvc.perform(get("/api/v1/auth/me").cookie(cookie(grant, "crm_access"))).andExpect(status().isUnauthorized());
+            mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/refresh"))
+                    .cookie(cookie(grant, "crm_refresh"))).andExpect(status().isUnauthorized());
+        }
     }
 
     @Test void cleanupRetainsReplayHistoryUntilAbsoluteExpiry() throws Exception {
