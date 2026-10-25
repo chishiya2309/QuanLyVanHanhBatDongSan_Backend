@@ -80,6 +80,23 @@ public class GlobalExceptionHandling {
         return fieldError(CONFLICT, exception.getMessage(), exception.getFieldErrors(), request);
     }
 
+    @ExceptionHandler(ConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponse handleConflictException(ConflictException exception, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(CONFLICT, request);
+        response.setMessage(exception.getMessage());
+        return response;
+    }
+
+    @ExceptionHandler(AreaOperationException.class)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    public ErrorResponse handleAreaOperationException(AreaOperationException exception, WebRequest request) {
+        log.error("Area operation failed: {}", exception.getMessage(), exception.getCause());
+        ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
+        response.setMessage(exception.getMessage());
+        return response;
+    }
+
     private ErrorResponse fieldError(HttpStatus status, String message, Map<String, String> fields, WebRequest request) {
         ErrorResponse response = baseErrorResponse(status, request);
         response.setError(status == BAD_REQUEST ? "Invalid payload" : status.getReasonPhrase());

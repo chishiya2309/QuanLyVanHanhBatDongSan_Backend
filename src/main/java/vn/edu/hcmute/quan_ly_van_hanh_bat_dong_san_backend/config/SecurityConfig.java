@@ -23,7 +23,10 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionServic
 import java.time.Clock;
 import java.util.*;
 
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
     private static final Set<String> AUTH_ROUTES = Set.of("/api/v1/auth/login", "/api/v1/auth/refresh",
             "/api/v1/auth/logout", "/api/v1/auth/csrf", "/api/v1/auth/register-host", "/api/v1/auth/google",
