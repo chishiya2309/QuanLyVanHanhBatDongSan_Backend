@@ -32,6 +32,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void personalProfileDocumentsBothPatchFormatsAndRequiresCookieAndCsrfTogether() throws Exception {
+        mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/profile'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/profile'].patch.requestBody.content['application/json']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/profile'].patch.requestBody.content['multipart/form-data']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/profile'].patch.security[0].accessCookie").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/profile'].patch.security[0].csrfHeader").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/profile'].patch.responses['404'].description").value("Không tìm thấy thông tin hồ sơ"));
+    }
+
     @Test void logoutDocumentsCsrfIdempotencyAndUc03ResponsesWithoutARequestBody() throws Exception {
         mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.description").value(containsString("UC03 / FC-01-03")))

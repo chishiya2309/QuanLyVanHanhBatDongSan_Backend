@@ -57,7 +57,7 @@ class PostgresAuthIT extends AuthApiTest {
     }
 
     @Test void migrationsAndMappingsWorkOnPostgres() {
-        assertEquals(List.of("1", "2"), jdbc.queryForList(
+        assertEquals(List.of("1", "2", "3"), jdbc.queryForList(
                 "select version from flyway_schema_history where success order by installed_rank", String.class));
     }
 

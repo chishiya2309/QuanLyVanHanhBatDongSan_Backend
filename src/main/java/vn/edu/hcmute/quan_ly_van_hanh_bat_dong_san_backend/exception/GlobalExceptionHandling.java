@@ -27,6 +27,7 @@ import java.util.Comparator;
 import java.util.Locale;
 import org.springframework.validation.FieldError;
 import lombok.extern.slf4j.Slf4j;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -40,6 +41,25 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandling {
+
+    @ExceptionHandler(ProfileFailure.class)
+    public ResponseEntity<ErrorResponse> handleProfileFailure(ProfileFailure failure, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(failure.getStatus(), request);
+        response.setMessage(failure.getMessage());
+        response.setFieldErrors(failure.getFieldErrors());
+        return ResponseEntity.status(failure.getStatus()).header("Cache-Control", "no-store").body(response);
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<ErrorResponse> handleMultipartFailure(WebRequest request) {
+        return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.IMAGE_FAILURE,
+                Map.of("logo", ProfileMessages.IMAGE_FAILURE)), request);
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+    public ResponseEntity<ErrorResponse> handleMissingPart(WebRequest request) {
+        return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED), request);
+    }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
@@ -73,6 +93,7 @@ public class GlobalExceptionHandling {
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleMalformedJson(WebRequest request) {
+        if (isProfile(request)) return fieldError(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED, Map.of(), request);
         return fieldError(BAD_REQUEST, isUc02(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD : INVALID, Map.of(), request);
     }
@@ -114,6 +135,7 @@ public class GlobalExceptionHandling {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ResponseEntity<ErrorResponse> handleValidationException(Exception e, WebRequest request) {
+        if (isProfile(request)) return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED), request);
         if (isUc02(request)) {
             return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST,
                     vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD, Map.of(), request));
@@ -268,6 +290,7 @@ public class GlobalExceptionHandling {
 
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
+        if (isProfile(request)) return handleProfileFailure(new ProfileFailure(INTERNAL_SERVER_ERROR, ProfileMessages.SAVE_FAILURE), request);
         if (isUc02(request)) {
             boolean conflict = false;
             for (Throwable cause = e; cause != null; cause = cause.getCause()) {
@@ -302,7 +325,7 @@ public class GlobalExceptionHandling {
     public ErrorResponse handleGenericException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
         log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
-        errorResponse.setMessage(isLogout(request)
+        errorResponse.setMessage(isProfile(request) ? ProfileMessages.SAVE_FAILURE : isLogout(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE
                 : isRegistration(request) ? FAILURE : isUc02(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE
@@ -321,6 +344,10 @@ public class GlobalExceptionHandling {
 
     private boolean isLogout(WebRequest request) {
         return request.getDescription(false).equals("uri=/api/v1/auth/logout");
+    }
+
+    private boolean isProfile(WebRequest request) {
+        return request.getDescription(false).equals("uri=/api/v1/profile");
     }
 
     private Map<String, String> duplicateFields(Throwable exception) {

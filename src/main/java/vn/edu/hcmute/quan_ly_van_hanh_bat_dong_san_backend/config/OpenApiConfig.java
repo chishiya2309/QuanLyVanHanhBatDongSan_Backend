@@ -33,6 +33,17 @@ public class OpenApiConfig {
             var refresh = api.getPaths() == null ? null : api.getPaths().get("/api/v1/auth/refresh");
             if (refresh != null && refresh.getPost() != null) refresh.getPost().setSecurity(List.of(
                     new SecurityRequirement().addList("refreshCookie").addList("csrfHeader")));
+            var profile = api.getPaths() == null ? null : api.getPaths().get("/api/v1/profile");
+            if (profile != null && profile.getPatch() != null) {
+                profile.getPatch().setSecurity(List.of(new SecurityRequirement().addList("accessCookie").addList("csrfHeader")));
+                var form = new io.swagger.v3.oas.models.media.ObjectSchema();
+                form.addProperty("profile", new io.swagger.v3.oas.models.media.Schema<>().$ref("#/components/schemas/ProfileUpdateRequest"));
+                form.addProperty("logo", new io.swagger.v3.oas.models.media.StringSchema().format("binary"));
+                form.addRequiredItem("profile");
+                profile.getPatch().getRequestBody().getContent().addMediaType("multipart/form-data",
+                        new io.swagger.v3.oas.models.media.MediaType().schema(form).addEncoding("profile",
+                                new io.swagger.v3.oas.models.media.Encoding().contentType("application/json")));
+            }
         };
     }
 
