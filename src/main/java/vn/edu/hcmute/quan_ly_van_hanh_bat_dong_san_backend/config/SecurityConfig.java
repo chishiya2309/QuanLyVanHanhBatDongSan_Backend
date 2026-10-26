@@ -67,6 +67,7 @@ public class SecurityConfig {
         var profileAuthentication = new JwtAuthenticationProvider(decoder);
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
         http.addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
+                .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
                 .cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
                         .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
                             @Override public <O extends CsrfFilter> O postProcess(O filter) {
@@ -86,6 +87,7 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers(AUTH_ROUTES.toArray(String[]::new)).permitAll()
                         .requestMatchers("/oauth2/authorization/google").permitAll()
+                        .requestMatchers("/api/v1/admin/host-accounts", "/api/v1/admin/host-accounts/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))

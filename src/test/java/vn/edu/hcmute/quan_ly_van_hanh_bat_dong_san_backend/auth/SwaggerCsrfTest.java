@@ -32,6 +32,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void hostAccountDocumentsFourSecuredEndpointsWithoutRequestBodies() throws Exception {
+        String base = "/api/v1/admin/host-accounts";
+        var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
+        for (String endpoint : List.of(base + ".get", base + "/{accountId}.get",
+                base + "/{accountId}/lock.patch", base + "/{accountId}/unlock.patch")) {
+            int split = endpoint.lastIndexOf('.');
+            String path = endpoint.substring(0, split), method = endpoint.substring(split + 1);
+            docs.andExpect(jsonPath("$.paths['" + path + "']." + method + ".security[0].accessCookie").isArray())
+                    .andExpect(jsonPath("$.paths['" + path + "']." + method + ".requestBody").doesNotExist())
+                    .andExpect(jsonPath("$.paths['" + path + "']." + method + ".responses['200']").exists())
+                    .andExpect(jsonPath("$.paths['" + path + "']." + method + ".responses['401']").exists())
+                    .andExpect(jsonPath("$.paths['" + path + "']." + method + ".responses['403']").exists())
+                    .andExpect(jsonPath("$.paths['" + path + "']." + method + ".responses['500']").exists());
+            if (method.equals("patch"))
+                docs.andExpect(jsonPath("$.paths['" + path + "'].patch.security[0].csrfHeader").isArray());
+            else docs.andExpect(jsonPath("$.paths['" + path + "'].get.security[0].csrfHeader").doesNotExist());
+        }
+        docs.andExpect(jsonPath("$.components.schemas.HostAccountDetailResponse.properties.businessEmail.description")
+                .value(containsString("Host.businessEmail")));
+    }
+
     @Test void personalProfileDocumentsBothPatchFormatsAndRequiresCookieAndCsrfTogether() throws Exception {
         mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/v1/profile'].get").exists())

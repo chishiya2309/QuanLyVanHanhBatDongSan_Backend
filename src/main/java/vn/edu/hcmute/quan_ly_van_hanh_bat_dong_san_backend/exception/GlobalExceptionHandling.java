@@ -30,6 +30,8 @@ import lombok.extern.slf4j.Slf4j;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePasswordMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PasswordResetMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -43,6 +45,12 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandling {
+
+    @ExceptionHandler(HostAccountFailure.class)
+    public ResponseEntity<ErrorResponse> handleHostAccountFailure(HostAccountFailure failure, WebRequest request) {
+        return ResponseEntity.status(failure.getStatus()).header("Cache-Control", "no-store")
+                .body(hostAccountError(failure.getStatus(), failure.getMessage(), request));
+    }
 
     @ExceptionHandler(PasswordResetFailure.class)
     public ResponseEntity<ErrorResponse> handlePasswordResetFailure(PasswordResetFailure failure, WebRequest request) {
@@ -192,6 +200,13 @@ public class GlobalExceptionHandling {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ResponseEntity<ErrorResponse> handleValidationException(Exception e, WebRequest request) {
+        if (isHostAccount(request)) {
+            boolean invalidInput = e instanceof MethodArgumentTypeMismatchException
+                    || e instanceof ConstraintViolationException || e instanceof MissingServletRequestParameterException;
+            HttpStatus status = invalidInput ? BAD_REQUEST : INTERNAL_SERVER_ERROR;
+            return ResponseEntity.status(status).body(hostAccountError(status, invalidInput
+                    ? HostAccountMessages.INVALID_DATA : HostAccountRoutes.failureMessage(requestPath(request)), request));
+        }
         if (isPasswordReset(request)) return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request));
         if (isProfile(request)) return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED), request);
         if (isChangePassword(request)) return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request));
@@ -260,6 +275,8 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ErrorResponse handleInternalServerErrorException(HttpServerErrorException.InternalServerError e,
             WebRequest request) {
+        if (isHostAccount(request)) return hostAccountError(INTERNAL_SERVER_ERROR,
+                HostAccountRoutes.failureMessage(requestPath(request)), request);
         if (isPasswordReset(request)) return fieldError(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of(), request);
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
@@ -312,6 +329,7 @@ public class GlobalExceptionHandling {
     })
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public ErrorResponse handleAccessDeniedException(AccessDeniedException e, WebRequest req) {
+        if (isHostAccount(req)) return hostAccountError(FORBIDDEN, HostAccountMessages.FORBIDDEN, req);
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
         errorResponse.setPath(req.getDescription(false).replace("uri=", ""));
@@ -350,6 +368,8 @@ public class GlobalExceptionHandling {
 
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
+        if (isHostAccount(request)) return ResponseEntity.internalServerError().body(hostAccountError(INTERNAL_SERVER_ERROR,
+                HostAccountRoutes.failureMessage(requestPath(request)), request));
         if (isPasswordReset(request)) return handlePasswordResetFailure(new PasswordResetFailure(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of()), request);
         if (isProfile(request)) return handleProfileFailure(new ProfileFailure(INTERNAL_SERVER_ERROR, ProfileMessages.SAVE_FAILURE), request);
         if (isChangePassword(request)) {
@@ -389,6 +409,10 @@ public class GlobalExceptionHandling {
     @ExceptionHandler(Exception.class)
     @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ErrorResponse handleGenericException(Exception e, WebRequest request) {
+        if (isHostAccount(request)) {
+            log.error("Host account operation failed: exceptionType={}", e.getClass().getSimpleName());
+            return hostAccountError(INTERNAL_SERVER_ERROR, HostAccountRoutes.failureMessage(requestPath(request)), request);
+        }
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
         log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
         errorResponse.setMessage(isPasswordReset(request) ? PasswordResetMessages.FAILURE : isProfile(request) ? ProfileMessages.SAVE_FAILURE : isLogout(request)
@@ -398,6 +422,24 @@ public class GlobalExceptionHandling {
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE
                 : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
         return errorResponse;
+    }
+
+    private ErrorResponse hostAccountError(HttpStatus status, String message, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(status, request);
+        response.setMessage(message);
+        return response;
+    }
+
+    private boolean isHostAccount(WebRequest request) {
+        return HostAccountRoutes.matches(requestPath(request));
+    }
+
+    private String requestPath(WebRequest request) {
+        if (request instanceof org.springframework.web.context.request.ServletWebRequest servlet) {
+            var http = servlet.getRequest();
+            return http.getRequestURI().substring(http.getContextPath().length());
+        }
+        return request.getDescription(false).replace("uri=", "");
     }
 
     private boolean isRegistration(WebRequest request) {

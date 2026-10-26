@@ -20,6 +20,7 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMes
 @Service
 @RequiredArgsConstructor
 public class SessionService {
+    private final AccountRepository accounts;
     private final AuthSessionRepository sessions;
     private final RefreshTokenHistoryRepository history;
     private final RefreshTokens tokens;
@@ -29,7 +30,8 @@ public class SessionService {
     private final Clock clock;
 
     @Transactional
-    public SessionGrant create(Account account) {
+    public SessionGrant create(UUID accountId) {
+        Account account = accounts.lockById(accountId).orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
         requireActive(account);
         authorization.principal(account);
         String raw = tokens.generate();
@@ -40,14 +42,17 @@ public class SessionService {
     @Transactional
     public RefreshResult rotate(String raw) {
         UUID id = locate(raw).orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
+        UUID accountId = sessions.findAccountIdById(id).orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
+        Account account = accounts.lockById(accountId).orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
         AuthSession session = sessions.lockById(id).orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
+        if (!accountId.equals(session.getAccount().getId())) throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);
         if (!session.isValid(clock.instant())) return new RefreshResult(null, new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
         String hash = tokens.hash(raw);
         if (!session.getTokenHash().equals(hash)) {
             session.revoke(clock.instant());
             return new RefreshResult(null, new AuthFailure(UNAUTHORIZED, TOKEN_REUSED));
         }
-        try { requireActive(session.getAccount()); authorization.principal(session.getAccount()); }
+        try { requireActive(account); authorization.principal(account); }
         catch (AuthFailure failure) {
             session.revoke(clock.instant());
             return new RefreshResult(null, failure);

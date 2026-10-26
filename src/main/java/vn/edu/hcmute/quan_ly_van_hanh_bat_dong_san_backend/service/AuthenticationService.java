@@ -36,7 +36,7 @@ public class AuthenticationService {
     }
 
     @Transactional
-    public SessionGrant login(LoginRequest request) { return sessions.create(credentials(request)); }
+    public SessionGrant login(LoginRequest request) { return sessions.create(credentials(request).getId()); }
 
     public SessionGrant refresh(String raw) {
         var result = sessions.rotate(raw);
@@ -47,7 +47,7 @@ public class AuthenticationService {
     @Transactional
     public GoogleResult google(String verifiedSubject) {
         var existing = identities.findByProviderAndProviderSubject(GOOGLE, verifiedSubject);
-        if (existing.isPresent()) return new GoogleResult(sessions.create(existing.get().getAccount()), null);
+        if (existing.isPresent()) return new GoogleResult(sessions.create(existing.get().getAccount().getId()), null);
         var challenge = pending.saveAndFlush(new PendingExternalLogin(verifiedSubject, clock.instant()));
         return new GoogleResult(null, challenge.getId());
     }
@@ -62,7 +62,7 @@ public class AuthenticationService {
                 || identities.existsByAccountIdAndProvider(account.getId(), GOOGLE))
             throw new AuthFailure(CONFLICT, GOOGLE_CONFLICT);
         identities.saveAndFlush(new ExternalIdentity(account, challenge.getProviderSubject(), clock.instant()));
-        SessionGrant grant = sessions.create(account);
+        SessionGrant grant = sessions.create(account.getId());
         challenge.consume(clock.instant());
         return grant;
     }
