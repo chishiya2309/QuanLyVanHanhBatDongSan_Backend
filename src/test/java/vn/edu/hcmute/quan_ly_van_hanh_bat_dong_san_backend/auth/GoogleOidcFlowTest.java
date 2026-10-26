@@ -46,7 +46,7 @@ class GoogleOidcFlowTest {
     @AfterAll static void stopProvider() { provider.stop(); }
     @BeforeEach void reset() {
         provider.reset(); clock.reset();
-        for (String table : List.of("admin_profiles", "refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
+        for (String table : List.of("password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
             jdbc.update("delete from " + table);
         account = accounts.saveAndFlush(new Account("admin", hash, AccountRole.ADMIN));
     }

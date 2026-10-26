@@ -68,7 +68,7 @@ public class AuthenticationService {
     }
 
     private Account credentials(LoginRequest request) {
-        var account = accounts.findByLoginNameNorm(request.loginName());
+        var account = accounts.lockByLoginNameNorm(request.loginName());
         boolean matches;
         try { matches = encoder.matches(request.password(), account.map(Account::getPasswordHash).orElse(dummyHash)); }
         catch (IllegalArgumentException e) { matches = false; }

@@ -29,6 +29,7 @@ import org.springframework.validation.FieldError;
 import lombok.extern.slf4j.Slf4j;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePasswordMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PasswordResetMessages;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -42,6 +43,14 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandling {
+
+    @ExceptionHandler(PasswordResetFailure.class)
+    public ResponseEntity<ErrorResponse> handlePasswordResetFailure(PasswordResetFailure failure, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(failure.getStatus(), request);
+        response.setMessage(failure.getMessage());
+        response.setFieldErrors(failure.getFieldErrors());
+        return ResponseEntity.status(failure.getStatus()).header("Cache-Control", "no-store").body(response);
+    }
 
     @ExceptionHandler(ProfileFailure.class)
     public ResponseEntity<ErrorResponse> handleProfileFailure(ProfileFailure failure, WebRequest request) {
@@ -74,6 +83,15 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleInvalidBody(MethodArgumentNotValidException exception, WebRequest request) {
         Map<String, String> errors = new LinkedHashMap<>();
+        if (isPasswordReset(request)) {
+            var order = java.util.List.of("email", "token", "newPassword", "confirmPassword");
+            exception.getBindingResult().getFieldErrors().stream()
+                    .sorted(Comparator.comparingInt((FieldError error) -> order.indexOf(error.getField()))
+                            .thenComparingInt(error -> "NotBlank".equals(error.getCode()) ? 0 : 1))
+                    .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+            return fieldError(BAD_REQUEST, errors.isEmpty() ? PasswordResetMessages.INVALID_DATA
+                    : errors.values().iterator().next(), errors, request);
+        }
         if (isChangePassword(request)) {
             java.util.List<String> order = java.util.List.of("currentPassword", "newPassword", "confirmPassword");
             exception.getBindingResult().getFieldErrors().stream()
@@ -113,6 +131,7 @@ public class GlobalExceptionHandling {
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleMalformedJson(WebRequest request) {
+        if (isPasswordReset(request)) return fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request);
         if (isProfile(request)) return fieldError(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED, Map.of(), request);
         if (isChangePassword(request)) return fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request);
         return fieldError(BAD_REQUEST, isUc02(request)
@@ -150,7 +169,7 @@ public class GlobalExceptionHandling {
 
     private ErrorResponse fieldError(HttpStatus status, String message, Map<String, String> fields, WebRequest request) {
         ErrorResponse response = baseErrorResponse(status, request);
-        response.setError(status == BAD_REQUEST ? "Invalid payload" : status.getReasonPhrase());
+        response.setError(status == BAD_REQUEST && !isPasswordReset(request) ? "Invalid payload" : status.getReasonPhrase());
         response.setMessage(message);
         response.setFieldErrors(fields);
         return response;
@@ -173,6 +192,7 @@ public class GlobalExceptionHandling {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ResponseEntity<ErrorResponse> handleValidationException(Exception e, WebRequest request) {
+        if (isPasswordReset(request)) return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request));
         if (isProfile(request)) return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED), request);
         if (isChangePassword(request)) return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request));
         if (isUc02(request)) {
@@ -240,6 +260,7 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ErrorResponse handleInternalServerErrorException(HttpServerErrorException.InternalServerError e,
             WebRequest request) {
+        if (isPasswordReset(request)) return fieldError(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of(), request);
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
         errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
@@ -329,6 +350,7 @@ public class GlobalExceptionHandling {
 
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
+        if (isPasswordReset(request)) return handlePasswordResetFailure(new PasswordResetFailure(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of()), request);
         if (isProfile(request)) return handleProfileFailure(new ProfileFailure(INTERNAL_SERVER_ERROR, ProfileMessages.SAVE_FAILURE), request);
         if (isChangePassword(request)) {
             ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
@@ -369,7 +391,7 @@ public class GlobalExceptionHandling {
     public ErrorResponse handleGenericException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
         log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
-        errorResponse.setMessage(isProfile(request) ? ProfileMessages.SAVE_FAILURE : isLogout(request)
+        errorResponse.setMessage(isPasswordReset(request) ? PasswordResetMessages.FAILURE : isProfile(request) ? ProfileMessages.SAVE_FAILURE : isLogout(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE
                 : isChangePassword(request) ? ChangePasswordMessages.CHANGE_PASSWORD_FAILURE
                 : isRegistration(request) ? FAILURE : isUc02(request)
@@ -383,7 +405,7 @@ public class GlobalExceptionHandling {
     }
 
     private boolean isUc02(WebRequest request) {
-        return !isRegistration(request) && !isLogout(request) && !isChangePassword(request)
+        return !isPasswordReset(request) && !isRegistration(request) && !isLogout(request) && !isChangePassword(request)
                 && request.getDescription(false).startsWith("uri=/api/v1/auth/");
     }
 
@@ -397,6 +419,12 @@ public class GlobalExceptionHandling {
 
     private boolean isProfile(WebRequest request) {
         return request.getDescription(false).equals("uri=/api/v1/profile");
+    }
+
+    private boolean isPasswordReset(WebRequest request) {
+        String path = request.getDescription(false);
+        return path.equals("uri=/api/v1/auth/forgot-password") || path.equals("uri=/api/v1/auth/reset-password")
+                || path.equals("uri=/api/v1/auth/reset-password/validate");
     }
 
     private Map<String, String> duplicateFields(Throwable exception) {
