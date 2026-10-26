@@ -85,6 +85,13 @@ public class Host implements Persistable<UUID> {
     @OneToMany(mappedBy = "host", fetch = FetchType.LAZY)
     private List<Customer> customers = new ArrayList<>();
 
+    @OneToMany(mappedBy = "host", fetch = FetchType.LAZY)
+    private List<Area> areas = new ArrayList<>();
+
+    public List<Area> getAreas() {
+        return Collections.unmodifiableList(areas);
+    }
+
     public Host(Account account, BrandInfo info) {
         Objects.requireNonNull(account, "account");
         updateBrand(info);
