@@ -34,7 +34,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 public class SecurityConfig {
     private static final Set<String> AUTH_ROUTES = Set.of("/api/v1/auth/login", "/api/v1/auth/refresh",
             "/api/v1/auth/logout", "/api/v1/auth/csrf", "/api/v1/auth/register-host", "/api/v1/auth/google",
-            "/api/v1/auth/google/callback", "/api/v1/auth/google/link");
+            "/api/v1/auth/google/callback", "/api/v1/auth/google/link", "/api/v1/auth/forgot-password",
+            "/api/v1/auth/reset-password/validate", "/api/v1/auth/reset-password");
 
     @Bean public PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
 
@@ -65,7 +66,8 @@ public class SecurityConfig {
         regularAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticate(token)));
         var profileAuthentication = new JwtAuthenticationProvider(decoder);
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
-        http.cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
+        http.addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
+                .cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
                         .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
                             @Override public <O extends CsrfFilter> O postProcess(O filter) {
                                 // Cookie JWT requests need CSRF even though Resource Server adds a bearer-token exemption.

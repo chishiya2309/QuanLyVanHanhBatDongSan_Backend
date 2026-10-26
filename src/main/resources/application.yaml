@@ -9,6 +9,15 @@ server:
         same-site: lax
 
 app:
+  password-reset:
+    frontend-url: ${PASSWORD_RESET_FRONTEND_URL:}
+    brevo:
+      api-key: ${BREVO_API_KEY:}
+      sender-email: ${BREVO_SENDER_EMAIL:}
+      sender-name: ${BREVO_SENDER_NAME:CRM}
+      base-url: ${BREVO_BASE_URL:https://api.brevo.com}
+      connect-timeout: ${BREVO_CONNECT_TIMEOUT:3s}
+      read-timeout: ${BREVO_READ_TIMEOUT:5s}
   profile:
     s3:
       enabled: ${PROFILE_S3_ENABLED:false}

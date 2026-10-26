@@ -37,7 +37,7 @@ public class ChangePasswordServiceImpl implements ChangePasswordService {
             throw new ChangePasswordFailure(HttpStatus.UNAUTHORIZED, ChangePasswordMessages.SESSION_INVALID);
         }
 
-        Account account = accounts.findById(accountId)
+        Account account = accounts.lockById(accountId)
                 .orElseThrow(() -> new ChangePasswordFailure(HttpStatus.UNAUTHORIZED, ChangePasswordMessages.SESSION_INVALID));
 
         if (account.getStatus() != AccountStatus.ACTIVE || !account.canLogin()) {
