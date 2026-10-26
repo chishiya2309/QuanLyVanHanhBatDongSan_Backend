@@ -17,4 +17,9 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from AuthSession s where s.id = :id")
     Optional<AuthSession> lockById(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from AuthSession s where s.account.id = :accountId and s.revokedAt is null")
+    java.util.List<AuthSession> lockActiveByAccountId(@org.springframework.data.repository.query.Param("accountId") UUID accountId);
 }
+

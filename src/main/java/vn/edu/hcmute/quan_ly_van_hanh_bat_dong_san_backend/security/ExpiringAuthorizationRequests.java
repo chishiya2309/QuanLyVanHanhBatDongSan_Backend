@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security;
 
 import jakarta.servlet.http.*;
+import org.jspecify.annotations.NonNull;
 import org.springframework.security.oauth2.client.web.*;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import java.time.*;
@@ -19,8 +20,8 @@ public class ExpiringAuthorizationRequests implements AuthorizationRequestReposi
         return delegate.loadAuthorizationRequest(request);
     }
 
-    @Override public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorization, HttpServletRequest request,
-                                                    HttpServletResponse response) {
+    @Override public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorization, @NonNull HttpServletRequest request,
+                                                   @NonNull HttpServletResponse response) {
         delegate.saveAuthorizationRequest(authorization, request, response);
         if (authorization != null) {
             request.getSession().setMaxInactiveInterval(300);
@@ -29,7 +30,7 @@ public class ExpiringAuthorizationRequests implements AuthorizationRequestReposi
         }
     }
 
-    @Override public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request, HttpServletResponse response) {
+    @Override public OAuth2AuthorizationRequest removeAuthorizationRequest(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response) {
         OAuth2AuthorizationRequest authorization = loadAuthorizationRequest(request);
         delegate.removeAuthorizationRequest(request, response);
         if (request.getSession(false) != null) request.getSession(false).removeAttribute(CREATED);

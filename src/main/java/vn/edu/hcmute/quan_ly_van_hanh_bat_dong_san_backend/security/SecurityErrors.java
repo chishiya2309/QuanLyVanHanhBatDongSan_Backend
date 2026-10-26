@@ -33,6 +33,16 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                     vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages.SESSION_INVALID);
             return;
         }
+        if (route.equals("/api/v1/auth/change-password")) {
+            if (failure != null && failure.getStatus() == HttpStatus.FORBIDDEN) {
+                write(request, response, HttpStatus.FORBIDDEN,
+                        vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePasswordMessages.ACCOUNT_NOT_ALLOWED);
+                return;
+            }
+            write(request, response, HttpStatus.UNAUTHORIZED,
+                    vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePasswordMessages.SESSION_INVALID);
+            return;
+        }
         boolean legacy = !route.startsWith("/api/");
         write(request, response, failure == null ? legacy ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED : failure.getStatus(),
                 failure == null ? legacy ? ACCESS_DENIED : SESSION_INVALID : failure.getMessage());

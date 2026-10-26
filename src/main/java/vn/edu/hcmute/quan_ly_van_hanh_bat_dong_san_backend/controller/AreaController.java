@@ -72,7 +72,7 @@ public class AreaController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<AreaResponse>> updateArea(
-            @PathVariable("id") UUID id,
+            @PathVariable UUID id,
             @Valid @RequestBody UpdateAreaRequest request) {
         AreaResponse updated = areaService.updateArea(id, request);
         return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(), AreaMessages.UPDATE_SUCCESS, updated));
@@ -89,7 +89,7 @@ public class AreaController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Lỗi hệ thống khi ngừng hoạt động",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<Void>> deactivateArea(@PathVariable("id") UUID id) {
+    public ResponseEntity<ApiResponse<Void>> deactivateArea(@PathVariable UUID id) {
         areaService.deactivateArea(id);
         return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(), AreaMessages.DEACTIVATE_SUCCESS, null));
     }
@@ -105,7 +105,7 @@ public class AreaController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Lỗi hệ thống khi kích hoạt lại",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<Void>> reactivateArea(@PathVariable("id") UUID id) {
+    public ResponseEntity<ApiResponse<Void>> reactivateArea(@PathVariable UUID id) {
         areaService.reactivateArea(id);
         return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(), AreaMessages.REACTIVATE_SUCCESS, null));
     }

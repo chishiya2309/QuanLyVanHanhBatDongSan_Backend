@@ -57,7 +57,7 @@ public class ProfilePatchValidator {
         if (node == null) return new PatchField<>(false, null);
         if (node.isNull()) return new PatchField<>(true, null);
         if (!node.isString()) throw new ProfileFailure(HttpStatus.BAD_REQUEST, FIELD_PROTECTED, Map.of(name, FIELD_PROTECTED));
-        String value = node.asText().trim();
+        String value = node.asString().trim();
         if ((name.equals("fullName") || name.equals("businessName")) && value.length() > 255)
             throw new ProfileFailure(HttpStatus.BAD_REQUEST, FIELD_PROTECTED, Map.of(name, FIELD_PROTECTED));
         return new PatchField<>(true, value);
