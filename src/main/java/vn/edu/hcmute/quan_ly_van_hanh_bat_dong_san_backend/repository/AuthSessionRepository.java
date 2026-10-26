@@ -14,6 +14,9 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
     @Query("select s.id from AuthSession s where s.tokenHash = :hash")
     Optional<UUID> findIdByTokenHash(String hash);
 
+    @Query("select s.account.id from AuthSession s where s.id = :id")
+    Optional<UUID> findAccountIdById(UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from AuthSession s where s.id = :id")
     Optional<AuthSession> lockById(UUID id);

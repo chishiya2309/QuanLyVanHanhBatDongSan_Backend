@@ -15,6 +15,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.*;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.Date;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
 
 @Component
@@ -28,6 +30,10 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                                    @NonNull AuthenticationException exception) throws IOException {
         AuthFailure failure = exception instanceof AuthFailure f ? f : null;
         String route = request.getRequestURI().substring(request.getContextPath().length());
+        if (HostAccountRoutes.matches(route)) {
+            write(request, response, HttpStatus.UNAUTHORIZED, HostAccountMessages.SESSION_INVALID);
+            return;
+        }
         if (route.equals("/api/v1/profile")) {
             write(request, response, HttpStatus.UNAUTHORIZED,
                     vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages.SESSION_INVALID);
@@ -52,8 +58,9 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                                  org.springframework.security.access.@NonNull AccessDeniedException exception) throws IOException {
         log.warn("Security rejected {} {}: status=403 reason={}", request.getMethod(), request.getRequestURI(),
                 exception.getClass().getSimpleName());
-        write(request, response, HttpStatus.FORBIDDEN,
-                exception instanceof CsrfException ? CSRF_INVALID : ACCESS_DENIED);
+        String route = request.getRequestURI().substring(request.getContextPath().length());
+        write(request, response, HttpStatus.FORBIDDEN, exception instanceof CsrfException ? CSRF_INVALID
+                : HostAccountRoutes.matches(route) ? HostAccountMessages.FORBIDDEN : ACCESS_DENIED);
     }
 
     private void write(HttpServletRequest request, HttpServletResponse response, HttpStatus status, String message) throws IOException {

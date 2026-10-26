@@ -87,7 +87,7 @@ class LogoutFailureTest {
         when(tokens.hash(PRIVATE_DETAIL)).thenReturn("hash");
         when(sessions.findIdByTokenHash("hash")).thenReturn(Optional.empty());
         when(history.findSessionIdByTokenHash("hash")).thenThrow(new DataAccessResourceFailureException(PRIVATE_DETAIL));
-        var service = new SessionService(sessions, history, tokens, mock(JwtService.class), mock(JwtDecoder.class),
+        var service = new SessionService(mock(AccountRepository.class), sessions, history, tokens, mock(JwtService.class), mock(JwtDecoder.class),
                 mock(AuthorizationService.class), Clock.systemUTC());
         var result = api(service).perform(post("/api/v1/auth/logout").cookie(new Cookie("crm_refresh", PRIVATE_DETAIL)))
                 .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.message").value(LOGOUT_FAILURE)).andReturn();
