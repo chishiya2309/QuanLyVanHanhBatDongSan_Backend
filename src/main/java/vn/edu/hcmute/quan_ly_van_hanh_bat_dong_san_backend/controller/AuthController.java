@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
+import org.springframework.beans.factory.annotation.Autowired;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -32,13 +33,15 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.A
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.LogoutFailure;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ChangePasswordService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ChangePasswordRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePasswordMessages;
 import java.util.Map;
 import java.util.UUID;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@RequiredArgsConstructor
 @Tag(name = "Authentication", description = "Đăng ký và xác thực tài khoản")
 public class AuthController {
     private final HostRegistrationService registration;
@@ -46,6 +49,24 @@ public class AuthController {
     private final SessionService sessions;
     private final AuthCookies cookies;
     private final AuthProperties properties;
+    private final ChangePasswordService changePasswordService;
+
+    @Autowired
+    public AuthController(HostRegistrationService registration, AuthenticationService authentication,
+            SessionService sessions, AuthCookies cookies, AuthProperties properties,
+            ChangePasswordService changePasswordService) {
+        this.registration = registration;
+        this.authentication = authentication;
+        this.sessions = sessions;
+        this.cookies = cookies;
+        this.properties = properties;
+        this.changePasswordService = changePasswordService;
+    }
+
+    public AuthController(HostRegistrationService registration, AuthenticationService authentication,
+            SessionService sessions, AuthCookies cookies, AuthProperties properties) {
+        this(registration, authentication, sessions, cookies, properties, null);
+    }
 
     @GetMapping("/csrf")
     @SecurityRequirements
@@ -142,6 +163,35 @@ public class AuthController {
         cookies.resetCsrf(request, response);
         if (request.getSession(false) != null) request.getSession(false).invalidate();
         return new ApiResponse<>(200, LOGOUT_SUCCESS, null);
+    }
+
+    @PostMapping("/change-password")
+    @SecurityRequirement(name = "accessCookie")
+    @SecurityRequirement(name = "csrfHeader")
+    @Operation(summary = "Đổi mật khẩu tài khoản", description = "UC05 / FC-01-06. Đổi mật khẩu tài khoản đang sử dụng, xác thực mật khẩu hiện tại, băm mật khẩu mới bằng BCrypt và thu hồi toàn bộ phiên đăng nhập của tài khoản.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = ChangePasswordMessages.SUCCESS,
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"status":200,"message":"Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới","data":null}
+                    """)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Dữ liệu không hợp lệ hoặc mật khẩu hiện tại không chính xác",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = ChangePasswordMessages.SESSION_INVALID,
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Tài khoản không được phép hoặc CSRF không hợp lệ",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = ChangePasswordMessages.CHANGE_PASSWORD_FAILURE,
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    public ApiResponse<Void> changePassword(
+            @Valid @RequestBody ChangePasswordRequest body,
+            @AuthenticationPrincipal SessionIdentity identity,
+            HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        changePasswordService.changePassword(identity.principal().accountId(), body);
+        SecurityContextHolder.clearContext();
+        cookies.clear(response);
+        cookies.resetCsrf(request, response);
+        if (request.getSession(false) != null) request.getSession(false).invalidate();
+        return new ApiResponse<>(200, ChangePasswordMessages.SUCCESS, null);
     }
 
     @GetMapping("/me")

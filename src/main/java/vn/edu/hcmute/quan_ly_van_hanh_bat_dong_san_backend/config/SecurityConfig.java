@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.NonNull;
 import org.springframework.context.annotation.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -59,12 +60,12 @@ public class SecurityConfig {
 
     @Bean public SecurityFilterChain securityFilterChain(HttpSecurity http, AuthProperties properties, AuthCookies cookies,
             CsrfTokenRepository csrf, SecurityErrors errors, SessionService sessions, Clock clock,
-            ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers google, JwtDecoder decoder) throws Exception {
+            ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers google, JwtDecoder decoder) {
         var regularAuthentication = new JwtAuthenticationProvider(decoder);
         regularAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticate(token)));
         var profileAuthentication = new JwtAuthenticationProvider(decoder);
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
-        http.cors(cors -> {}).csrf(config -> config.csrfTokenRepository(csrf)
+        http.cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
                         .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
                             @Override public <O extends CsrfFilter> O postProcess(O filter) {
                                 // Cookie JWT requests need CSRF even though Resource Server adds a bearer-token exemption.
@@ -88,6 +89,7 @@ public class SecurityConfig {
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))
                                 || !route(request).startsWith("/api/") ? null : cookies.read(request, AuthCookies.ACCESS))
                         .authenticationManagerResolver(request -> "/api/v1/profile".equals(route(request))
+                                || "/api/v1/auth/change-password".equals(route(request))
                                 ? profileAuthentication::authenticate : regularAuthentication::authenticate));
         if (properties.googleEnabled()) {
             var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations.getObject(), "/oauth2/authorization");
@@ -113,7 +115,7 @@ public class SecurityConfig {
 
     @Bean public WebMvcConfigurer activityTracking(SessionActivityInterceptor interceptor) {
         return new WebMvcConfigurer() {
-            @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(interceptor); }
+            @Override public void addInterceptors(@NonNull InterceptorRegistry registry) { registry.addInterceptor(interceptor); }
         };
     }
 }

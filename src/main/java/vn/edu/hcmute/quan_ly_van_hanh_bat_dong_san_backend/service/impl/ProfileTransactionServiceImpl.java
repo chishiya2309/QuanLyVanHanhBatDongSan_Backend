@@ -34,20 +34,25 @@ public class ProfileTransactionServiceImpl implements ProfileTransactionService 
 
     @Override @Transactional(rollbackFor = Exception.class)
     public ProfileSnapshot update(Principal principal, PersonalProfilePatch patch, String newLogoKey) {
-        if (principal.role() == ADMIN && patch instanceof AdminProfileUpdateRequest update) {
+        if (principal.role() == ADMIN && patch instanceof AdminProfileUpdateRequest(
+                PatchField<String> fullName, PatchField<String> phoneNumber
+        )) {
             var profile = admins.lockByAccountId(principal.accountId()).orElseThrow(this::missing);
-            profile.updatePersonalDetails(update.fullName().orElse(profile.getFullName()), update.phoneNumber().orElse(profile.getPhoneNumber()));
+            profile.updatePersonalDetails(fullName.orElse(profile.getFullName()), phoneNumber.orElse(profile.getPhoneNumber()));
             return snapshot(profile);
         }
-        if (principal.role() == HOST && patch instanceof HostProfileUpdateRequest update) {
+        if (principal.role() == HOST && patch instanceof HostProfileUpdateRequest(
+                PatchField<String> businessName, PatchField<String> phoneNumber, PatchField<String> officeAddress,
+                boolean removeLogo
+        )) {
             var profile = hosts.lockByAccountId(principal.accountId()).orElseThrow(this::missing);
-            String phone = update.phoneNumber().orElse(profile.getBusinessPhone());
+            String phone = phoneNumber.orElse(profile.getBusinessPhone());
             if (hosts.existsByBusinessPhoneAndIdNot(phone, profile.getId()))
                 throw new ProfileFailure(HttpStatus.CONFLICT, PHONE_DUPLICATE, java.util.Map.of("phoneNumber", PHONE_DUPLICATE));
-            profile.updatePersonalDetails(update.businessName().orElse(profile.getBusinessName()), phone,
-                    update.officeAddress().orElse(profile.getOfficeAddress()));
+            profile.updatePersonalDetails(businessName.orElse(profile.getBusinessName()), phone,
+                    officeAddress.orElse(profile.getOfficeAddress()));
             if (newLogoKey != null) profile.replaceLogo(newLogoKey);
-            else if (update.removeLogo()) profile.removeLogo();
+            else if (removeLogo) profile.removeLogo();
             var result = snapshot(profile);
             return result.logoObjectKey() == null ? result : new ProfileSnapshot(result.profileId(),
                     ((HostProfileResponse) result.data()).withLogoUrl(images.presign(result.logoObjectKey())), result.logoObjectKey());

@@ -28,6 +28,7 @@ import java.util.Locale;
 import org.springframework.validation.FieldError;
 import lombok.extern.slf4j.Slf4j;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePasswordMessages;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -50,6 +51,14 @@ public class GlobalExceptionHandling {
         return ResponseEntity.status(failure.getStatus()).header("Cache-Control", "no-store").body(response);
     }
 
+    @ExceptionHandler(ChangePasswordFailure.class)
+    public ResponseEntity<ErrorResponse> handleChangePasswordFailure(ChangePasswordFailure failure, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(failure.getStatus(), request);
+        response.setMessage(failure.getMessage());
+        response.setFieldErrors(failure.getFieldErrors());
+        return ResponseEntity.status(failure.getStatus()).header("Cache-Control", "no-store").body(response);
+    }
+
     @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
     public ResponseEntity<ErrorResponse> handleMultipartFailure(WebRequest request) {
         return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.IMAGE_FAILURE,
@@ -65,6 +74,17 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleInvalidBody(MethodArgumentNotValidException exception, WebRequest request) {
         Map<String, String> errors = new LinkedHashMap<>();
+        if (isChangePassword(request)) {
+            java.util.List<String> order = java.util.List.of("currentPassword", "newPassword", "confirmPassword");
+            exception.getBindingResult().getFieldErrors().stream()
+                    .sorted(Comparator.comparingInt((FieldError error) -> {
+                        int idx = order.indexOf(error.getField());
+                        return idx >= 0 ? idx : 99;
+                    }).thenComparing(FieldError::getDefaultMessage))
+                    .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+            String firstMessage = errors.isEmpty() ? ChangePasswordMessages.INVALID_DATA : errors.values().iterator().next();
+            return fieldError(BAD_REQUEST, firstMessage, errors, request);
+        }
         exception.getBindingResult().getFieldErrors().stream()
                 .sorted(Comparator.comparingInt((FieldError error) -> "NotBlank".equals(error.getCode()) ? 0 : 1)
                         .thenComparing(FieldError::getField)
@@ -94,6 +114,7 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleMalformedJson(WebRequest request) {
         if (isProfile(request)) return fieldError(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED, Map.of(), request);
+        if (isChangePassword(request)) return fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request);
         return fieldError(BAD_REQUEST, isUc02(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD : INVALID, Map.of(), request);
     }
@@ -153,6 +174,7 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ResponseEntity<ErrorResponse> handleValidationException(Exception e, WebRequest request) {
         if (isProfile(request)) return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED), request);
+        if (isChangePassword(request)) return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request));
         if (isUc02(request)) {
             return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST,
                     vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD, Map.of(), request));
@@ -308,6 +330,11 @@ public class GlobalExceptionHandling {
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
         if (isProfile(request)) return handleProfileFailure(new ProfileFailure(INTERNAL_SERVER_ERROR, ProfileMessages.SAVE_FAILURE), request);
+        if (isChangePassword(request)) {
+            ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
+            response.setMessage(ChangePasswordMessages.CHANGE_PASSWORD_FAILURE);
+            return ResponseEntity.status(INTERNAL_SERVER_ERROR).body(response);
+        }
         if (isUc02(request)) {
             boolean conflict = false;
             for (Throwable cause = e; cause != null; cause = cause.getCause()) {
@@ -344,6 +371,7 @@ public class GlobalExceptionHandling {
         log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
         errorResponse.setMessage(isProfile(request) ? ProfileMessages.SAVE_FAILURE : isLogout(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE
+                : isChangePassword(request) ? ChangePasswordMessages.CHANGE_PASSWORD_FAILURE
                 : isRegistration(request) ? FAILURE : isUc02(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE
                 : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
@@ -355,12 +383,16 @@ public class GlobalExceptionHandling {
     }
 
     private boolean isUc02(WebRequest request) {
-        return !isRegistration(request) && !isLogout(request)
+        return !isRegistration(request) && !isLogout(request) && !isChangePassword(request)
                 && request.getDescription(false).startsWith("uri=/api/v1/auth/");
     }
 
     private boolean isLogout(WebRequest request) {
         return request.getDescription(false).equals("uri=/api/v1/auth/logout");
+    }
+
+    private boolean isChangePassword(WebRequest request) {
+        return request.getDescription(false).equals("uri=/api/v1/auth/change-password");
     }
 
     private boolean isProfile(WebRequest request) {
