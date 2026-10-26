@@ -9,6 +9,15 @@ server:
         same-site: lax
 
 app:
+  profile:
+    s3:
+      enabled: ${PROFILE_S3_ENABLED:false}
+      bucket: ${PROFILE_S3_BUCKET:}
+      region: ${PROFILE_S3_REGION:}
+      url-ttl: ${PROFILE_S3_URL_TTL:10m}
+      max-bytes: ${PROFILE_IMAGE_MAX_BYTES:5242880}
+      max-pixels: ${PROFILE_IMAGE_MAX_PIXELS:25000000}
+      allowed-formats: [JPEG, PNG]
   auth:
     issuer: ${AUTH_JWT_ISSUER:crm-backend}
     audience: ${AUTH_JWT_AUDIENCE:crm-web}
@@ -20,6 +29,19 @@ app:
     google-enabled: ${AUTH_GOOGLE_ENABLED:false}
 
 spring:
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:3}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:60000}
+      data-source-properties:
+        ApplicationName: ${DB_APPLICATION_NAME:crm-backend-${spring.profiles.active:default}}
+  jpa:
+    open-in-view: false
+  servlet:
+    multipart:
+      max-file-size: ${PROFILE_IMAGE_MAX_BYTES:5242880}B
+      max-request-size: ${PROFILE_MAX_REQUEST_SIZE:6MB}
   application:
     name: quan-ly-van-hanh-bat-dong-san-backend
   profiles:

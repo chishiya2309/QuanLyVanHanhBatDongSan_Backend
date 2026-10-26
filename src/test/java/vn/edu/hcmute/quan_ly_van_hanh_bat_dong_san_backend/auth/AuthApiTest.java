@@ -4,6 +4,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -13,6 +14,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
@@ -52,7 +54,7 @@ class AuthApiTest {
     @BeforeAll void hashPassword() { passwordHash = encoder.encode(password); }
     @BeforeEach void reset() {
         clock.reset();
-        for (String table : List.of("refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
+        for (String table : List.of("admin_profiles", "refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
             jdbc.update("delete from " + table);
     }
 
@@ -172,6 +174,151 @@ class AuthApiTest {
         mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/logout"))).andExpect(status().isOk());
     }
 
+    @ParameterizedTest @EnumSource(AccountRole.class)
+    void logoutRevokesOnlyCurrentDeviceForEveryRole(AccountRole role) throws Exception {
+        Account account = fixture(role, "user");
+        var current = login("user", password).andReturn();
+        var other = login("user", password).andReturn();
+        UUID otherId = sessionId(other);
+        var otherState = sessionState(otherId);
+        var result = logout(cookie(current, "crm_refresh"), cookie(current, "crm_access"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value(200))
+                .andExpect(jsonPath("$.message").value(LOGOUT_SUCCESS))
+                .andExpect(content().json("{\"status\":200,\"message\":\"Đăng xuất thành công\",\"data\":null}"))
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        assertDeletedCookie(result, "crm_access", "/api");
+        assertDeletedCookie(result, "crm_refresh", "/api/v1/auth");
+        assertDeletedCookie(result, "crm_csrf", "/api");
+        mvc.perform(get("/api/v1/auth/me").cookie(cookie(current, "crm_access"))).andExpect(status().isUnauthorized());
+        refresh(cookie(current, "crm_refresh")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/me").cookie(cookie(other, "crm_access"))).andExpect(status().isOk());
+        assertEquals(otherState, sessionState(otherId));
+        refresh(cookie(other, "crm_refresh")).andExpect(status().isOk());
+        assertEquals(2, count("auth_sessions"));
+        assertTrue(accounts.findById(account.getId()).isPresent());
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void refreshCookieTakesPrecedenceOverAnotherSessionsAccessCookie(boolean sameAccount) throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var accessSession = login("user", password).andReturn();
+        if (!sameAccount) fixture(AccountRole.ADMIN, "other");
+        var refreshSession = login(sameAccount ? "user" : "other", password).andReturn();
+        UUID accessId = sessionId(accessSession);
+        var before = sessionState(accessId);
+        logout(cookie(refreshSession, "crm_refresh"), cookie(accessSession, "crm_access")).andExpect(status().isOk());
+        assertEquals(before, sessionState(accessId));
+        mvc.perform(get("/api/v1/auth/me").cookie(cookie(accessSession, "crm_access"))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/auth/me").cookie(cookie(refreshSession, "crm_access"))).andExpect(status().isUnauthorized());
+        assertEquals(1, jdbc.queryForObject("select count(*) from auth_sessions where revoked_at is not null", Integer.class));
+    }
+
+    @Test void historicalRefreshTokenSelectsItsSessionAndAllRotatedTokensStopWorking() throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var first = login("user", password).andReturn();
+        var rotated = refresh(cookie(first, "crm_refresh")).andExpect(status().isOk()).andReturn();
+        logout(cookie(first, "crm_refresh")).andExpect(status().isOk());
+        for (var grant : List.of(first, rotated)) {
+            mvc.perform(get("/api/v1/auth/me").cookie(cookie(grant, "crm_access"))).andExpect(status().isUnauthorized());
+            refresh(cookie(grant, "crm_refresh")).andExpect(status().isUnauthorized());
+        }
+        assertEquals(1, count("refresh_token_history"));
+    }
+
+    @Test void validAccessCookieIsUsedWhenRefreshIsAbsentMalformedOrUnknown() throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        for (String raw : List.of("", "invalid", hashes.generate())) {
+            var grant = login("user", password).andReturn();
+            var request = CsrfTestClient.protect(mvc, post("/api/v1/auth/logout"))
+                    .cookie(cookie(grant, "crm_access"));
+            if (!raw.isEmpty()) request.cookie(new Cookie("crm_refresh", raw));
+            mvc.perform(request).andExpect(status().isOk());
+            mvc.perform(get("/api/v1/auth/me").cookie(cookie(grant, "crm_access"))).andExpect(status().isUnauthorized());
+            refresh(cookie(grant, "crm_refresh")).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test void untrustedAccessClaimsAndClientIdsCannotSelectAVictimSession() throws Exception {
+        Account account = fixture(AccountRole.ADMIN, "user");
+        var grant = login("user", password).andReturn();
+        UUID id = sessionId(grant);
+        var before = sessionState(id);
+        var invalid = List.of(cookie(grant, "crm_access").getValue() + "tampered",
+                logoutToken(null, id.toString(), "ADMIN"), logoutToken(account.getId().toString(), null, "ADMIN"),
+                logoutToken(account.getId().toString(), id.toString(), null),
+                logoutToken(account.getId().toString(), id.toString(), "HOST"),
+                logoutToken(UUID.randomUUID().toString(), id.toString(), "ADMIN"),
+                logoutToken("invalid-uuid", id.toString(), "ADMIN"),
+                logoutToken(account.getId().toString(), "invalid-uuid", "ADMIN"),
+                signed(account.getId(), id, "wrong", "crm-web", true),
+                signed(account.getId(), id, "crm-backend", "wrong", true),
+                signed(account.getId(), id, "crm-backend", "crm-web", false));
+        for (String token : invalid) {
+            mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/logout"))
+                            .cookie(new Cookie("crm_access", token))
+                            .param("sessionId", id.toString()).param("accountId", account.getId().toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("sessionId", id, "accountId", account.getId(), "role", "ADMIN"))))
+                    .andExpect(status().isOk());
+            assertEquals(before, sessionState(id));
+        }
+        clock.advance(Duration.ofMinutes(16));
+        logout(cookie(grant, "crm_access")).andExpect(status().isOk());
+        assertEquals(before, sessionState(id));
+        refresh(cookie(grant, "crm_refresh")).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest @ValueSource(longs = {7, 30})
+    void expiredSessionLogoutDoesNotChangeAnySessionMetadata(long days) throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var grant = login("user", password).andReturn();
+        UUID id = sessionId(grant);
+        if (days == 30) jdbc.update("update auth_sessions set expires_at=absolute_expires_at where id=?", id);
+        var before = sessionState(id);
+        clock.advance(Duration.ofDays(days));
+        logout(cookie(grant, "crm_refresh"), cookie(grant, "crm_access")).andExpect(status().isOk());
+        assertEquals(before, sessionState(id));
+    }
+
+    @Test void retryAfterLostResponseIsIdempotentWithOldCookiesOrNoCookies() throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var grant = login("user", password).andReturn();
+        UUID id = sessionId(grant);
+        logout(cookie(grant, "crm_refresh"), cookie(grant, "crm_access")).andExpect(status().isOk());
+        var revoked = sessionState(id);
+        assertNotNull(revoked.get("revoked_at"));
+        clock.advance(Duration.ofMinutes(1));
+        logout(cookie(grant, "crm_refresh"), cookie(grant, "crm_access")).andExpect(status().isOk());
+        logout().andExpect(status().isOk()).andExpect(jsonPath("$.message").value(LOGOUT_SUCCESS));
+        assertEquals(revoked, sessionState(id));
+    }
+
+    @Test void logoutRequiresValidCsrfBeforeTouchingTheSession() throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var grant = login("user", password).andReturn();
+        UUID id = sessionId(grant);
+        var before = sessionState(id);
+        var missing = mvc.perform(post("/api/v1/auth/logout").cookie(cookie(grant, "crm_refresh")))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(CSRF_INVALID)).andReturn();
+        var bootstrap = mvc.perform(get("/api/v1/auth/csrf")).andReturn();
+        var invalid = mvc.perform(post("/api/v1/auth/logout").cookie(cookie(grant, "crm_refresh"), cookie(bootstrap, "crm_csrf"))
+                        .header("X-CSRF-TOKEN", "invalid"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(CSRF_INVALID)).andReturn();
+        for (var result : List.of(missing, invalid)) assertNoAuthCookieChanges(result);
+        assertEquals(before, sessionState(id));
+    }
+
+    @Test void successfulLogoutInvalidatesTheLocalHttpSession() throws Exception {
+        fixture(AccountRole.ADMIN, "user");
+        var grant = login("user", password).andReturn();
+        var local = new MockHttpSession();
+        local.setAttribute("pendingLogin", "local-state");
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/logout").session(local))
+                        .cookie(cookie(grant, "crm_refresh")))
+                .andExpect(status().isOk());
+        assertTrue(local.isInvalid());
+    }
+
     @Test void lockingAccountAfterLoginImmediatelyDeniesAccessAndRevokesRefresh() throws Exception {
         Account account = fixture(AccountRole.ADMIN, "user");
         var login = login("user", password).andReturn();
@@ -272,6 +419,39 @@ class AuthApiTest {
     }
     private String payload(String name, String password) { return json.writeValueAsString(Map.of("loginName", name, "password", password)); }
     private ResultActions refresh(Cookie refresh) throws Exception { return mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/refresh")).cookie(refresh)); }
+    private ResultActions logout(Cookie... cookies) throws Exception {
+        var request = CsrfTestClient.protect(mvc, post("/api/v1/auth/logout"));
+        if (cookies.length > 0) request.cookie(cookies);
+        return mvc.perform(request);
+    }
+    private UUID sessionId(MvcResult grant) {
+        return UUID.fromString(decoder.decode(cookie(grant, "crm_access").getValue()).getClaimAsString("sid"));
+    }
+    private Map<String, Object> sessionState(UUID id) {
+        return jdbc.queryForMap("select revoked_at, created_at, last_activity_at, expires_at, absolute_expires_at from auth_sessions where id=?", id);
+    }
+    private String logoutToken(String subject, String sid, String role) {
+        var claims = JwtClaimsSet.builder().issuer("crm-backend").audience(List.of("crm-web"))
+                .issuedAt(clock.instant()).expiresAt(clock.instant().plusSeconds(900));
+        if (subject != null) claims.subject(subject);
+        if (sid != null) claims.claim("sid", sid);
+        if (role != null) claims.claim("role", role);
+        return jwt.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims.build())).getTokenValue();
+    }
+    private void assertDeletedCookie(MvcResult result, String name, String path) {
+        var headers = result.getResponse().getHeaders("Set-Cookie").stream().filter(h -> h.startsWith(name + "=")).toList();
+        assertEquals(1, headers.size());
+        String header = headers.getFirst();
+        assertTrue(header.contains("Path=" + path + ";"));
+        assertTrue(header.contains("Max-Age=0"));
+        assertTrue(header.contains("HttpOnly"));
+        if (!name.equals("crm_csrf")) assertTrue(header.contains("SameSite=Lax"));
+        assertFalse(header.contains("Domain="));
+    }
+    static void assertNoAuthCookieChanges(MvcResult result) {
+        assertTrue(result.getResponse().getHeaders("Set-Cookie").stream()
+                .noneMatch(h -> h.startsWith("crm_access=") || h.startsWith("crm_refresh=")));
+    }
     static Cookie cookie(MvcResult result, String name) {
         return result.getResponse().getHeaders("Set-Cookie").stream().filter(h -> h.startsWith(name + "="))
                 .map(h -> new Cookie(name, h.substring(name.length() + 1, h.indexOf(';')))).findFirst().orElseThrow();

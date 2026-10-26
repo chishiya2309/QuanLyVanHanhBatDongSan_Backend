@@ -46,7 +46,7 @@ class GoogleOidcFlowTest {
     @AfterAll static void stopProvider() { provider.stop(); }
     @BeforeEach void reset() {
         provider.reset(); clock.reset();
-        for (String table : List.of("refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
+        for (String table : List.of("admin_profiles", "refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
             jdbc.update("delete from " + table);
         account = accounts.saveAndFlush(new Account("admin", hash, AccountRole.ADMIN));
     }
@@ -60,6 +60,23 @@ class GoogleOidcFlowTest {
         assertEquals(1, accounts.count());
         mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(result, "crm_access")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.role").value("ADMIN"));
+    }
+
+    @Test void googleLogoutKeepsIdentityAndOtherDevicesAndAllowsAnotherGoogleLogin() throws Exception {
+        identities.saveAndFlush(new ExternalIdentity(account, "google-subject-123", clock.instant()));
+        var first = callback(begin()).andReturn();
+        var other = callback(begin()).andReturn();
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/logout"))
+                        .cookie(AuthApiTest.cookie(first, "crm_refresh"), AuthApiTest.cookie(first, "crm_access")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.message").value("Đăng xuất thành công"));
+        mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(first, "crm_access"))).andExpect(status().isUnauthorized());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/refresh"))
+                        .cookie(AuthApiTest.cookie(first, "crm_refresh"))).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(other, "crm_access"))).andExpect(status().isOk());
+        assertEquals(1, identities.count());
+        assertEquals(1, accounts.count());
+        var next = callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=success")).andReturn();
+        mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(next, "crm_access"))).andExpect(status().isOk());
     }
 
     @Test void firstGoogleLoginRequiresCrmOwnershipAndDoesNotAuthenticateViaHttpSession() throws Exception {

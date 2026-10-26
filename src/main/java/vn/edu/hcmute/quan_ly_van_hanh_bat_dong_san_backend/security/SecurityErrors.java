@@ -24,10 +24,16 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
     private final ObjectMapper json;
     private final Clock clock;
 
-    @Override public void commence(HttpServletRequest request, HttpServletResponse response,
+    @Override public void commence(HttpServletRequest request, @NonNull HttpServletResponse response,
                                    @NonNull AuthenticationException exception) throws IOException {
         AuthFailure failure = exception instanceof AuthFailure f ? f : null;
-        boolean legacy = !request.getRequestURI().substring(request.getContextPath().length()).startsWith("/api/");
+        String route = request.getRequestURI().substring(request.getContextPath().length());
+        if (route.equals("/api/v1/profile")) {
+            write(request, response, HttpStatus.UNAUTHORIZED,
+                    vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages.SESSION_INVALID);
+            return;
+        }
+        boolean legacy = !route.startsWith("/api/");
         write(request, response, failure == null ? legacy ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED : failure.getStatus(),
                 failure == null ? legacy ? ACCESS_DENIED : SESSION_INVALID : failure.getMessage());
     }

@@ -3,6 +3,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security;
 import jakarta.servlet.http.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.*;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.*;
@@ -24,8 +25,8 @@ public class GoogleLoginHandlers implements AuthenticationSuccessHandler, Authen
     private final AuthCookies cookies;
     private final AuthProperties properties;
 
-    @Override public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
-                                                   Authentication authenticated) throws IOException {
+    @Override public void onAuthenticationSuccess(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
+                                                  @NonNull Authentication authenticated) throws IOException {
         String outcome;
         try {
             if (!(authenticated.getPrincipal() instanceof OidcUser user) || user.getSubject() == null)
@@ -47,8 +48,8 @@ public class GoogleLoginHandlers implements AuthenticationSuccessHandler, Authen
         redirect(response, outcome);
     }
 
-    @Override public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
-                                                   AuthenticationException exception) throws IOException {
+    @Override public void onAuthenticationFailure(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
+                                                  @NonNull AuthenticationException exception) throws IOException {
         boolean cancelled = exception instanceof OAuth2AuthenticationException oauth
                 && "access_denied".equals(oauth.getError().getErrorCode());
         invalidate(request);

@@ -9,6 +9,7 @@ public final class AuthMessages {
     public static final String PROFILE_MISSING = "Tài khoản chưa được cấu hình hồ sơ truy cập";
     public static final String LOGIN_SUCCESS = "Đăng nhập thành công";
     public static final String LOGOUT_SUCCESS = "Đăng xuất thành công";
+    public static final String LOGOUT_FAILURE = "Đăng xuất không thành công. Vui lòng thử lại sau";
     public static final String LOGIN_FAILURE = "Đăng nhập không thành công. Vui lòng thử lại sau";
     public static final String GOOGLE_FAILURE = "Không thể đăng nhập bằng Google. Vui lòng thử lại sau";
     public static final String GOOGLE_CONFLICT = "Không thể liên kết tài khoản Google này";

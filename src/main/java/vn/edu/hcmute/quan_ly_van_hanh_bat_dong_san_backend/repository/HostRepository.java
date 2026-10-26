@@ -5,8 +5,17 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Host;
 import java.util.UUID;
+import java.util.Optional;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface HostRepository extends JpaRepository<Host, UUID> {
+    Optional<Host> findByAccountId(UUID accountId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select h from Host h where h.account.id = :accountId")
+    Optional<Host> lockByAccountId(UUID accountId);
+    boolean existsByBusinessPhoneAndIdNot(String businessPhone, UUID id);
+    boolean existsByLogoObjectKey(String logoObjectKey);
     @Query("select (count(h) > 0) from Host h where lower(h.businessEmail) = lower(:email)")
     boolean existsByEmailIgnoreCase(@Param("email") String email);
 
