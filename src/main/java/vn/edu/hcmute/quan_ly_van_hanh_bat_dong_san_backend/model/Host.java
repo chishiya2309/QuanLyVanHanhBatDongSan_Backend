@@ -74,6 +74,9 @@ public class Host implements Persistable<UUID> {
     @Column(name = "logo_url", columnDefinition = "text")
     private String logoUrl;
 
+    @Column(name = "logo_object_key", columnDefinition = "text")
+    private String logoObjectKey;
+
     @NotNull
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "account_id", nullable = false, unique = true, updatable = false)
@@ -103,6 +106,22 @@ public class Host implements Persistable<UUID> {
 
     public List<Customer> getCustomers() {
         return Collections.unmodifiableList(customers);
+    }
+
+    public void updatePersonalDetails(String businessName, String businessPhone, String officeAddress) {
+        this.businessName = ModelValues.requiredText(businessName, "businessName");
+        this.businessPhone = ModelValues.requiredText(businessPhone, "businessPhone");
+        this.officeAddress = ModelValues.optionalText(officeAddress);
+    }
+
+    public void replaceLogo(String objectKey) {
+        logoObjectKey = ModelValues.requiredText(objectKey, "objectKey");
+        logoUrl = null;
+    }
+
+    public void removeLogo() {
+        logoObjectKey = null;
+        logoUrl = null;
     }
 
     void addCustomer(Customer customer) {

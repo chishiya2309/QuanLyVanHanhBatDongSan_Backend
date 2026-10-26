@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.annotation.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -12,6 +13,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.*;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
 import org.springframework.security.web.*;
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.csrf.*;
@@ -53,10 +56,20 @@ public class SecurityConfig {
 
     @Bean public SecurityFilterChain securityFilterChain(HttpSecurity http, AuthProperties properties, AuthCookies cookies,
             CsrfTokenRepository csrf, SecurityErrors errors, SessionService sessions, Clock clock,
-            ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers google) throws Exception {
+            ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers google, JwtDecoder decoder) throws Exception {
+        var regularAuthentication = new JwtAuthenticationProvider(decoder);
+        regularAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticate(token)));
+        var profileAuthentication = new JwtAuthenticationProvider(decoder);
+        profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
         http.cors(cors -> {}).csrf(config -> config.csrfTokenRepository(csrf)
-                        .ignoringRequestMatchers(request -> "POST".equals(request.getMethod())
-                                && "/api/v1/auth/register-host".equals(route(request))))
+                        .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
+                            @Override public <O extends CsrfFilter> O postProcess(O filter) {
+                                // Cookie JWT requests need CSRF even though Resource Server adds a bearer-token exemption.
+                                filter.setRequireCsrfProtectionMatcher(request -> CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request)
+                                        && !("POST".equals(request.getMethod()) && "/api/v1/auth/register-host".equals(route(request))));
+                                return filter;
+                            }
+                        }))
                 .formLogin(AbstractHttpConfigurer::disable).httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(config -> config.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
@@ -71,11 +84,8 @@ public class SecurityConfig {
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))
                                 || !route(request).startsWith("/api/") ? null : cookies.read(request, AuthCookies.ACCESS))
-                        .jwt(configurer -> configurer.jwtAuthenticationConverter(token -> {
-                            var identity = sessions.authenticate(token);
-                            return UsernamePasswordAuthenticationToken.authenticated(identity, null,
-                                    List.of(new SimpleGrantedAuthority("ROLE_" + identity.principal().role().name())));
-                        })));
+                        .authenticationManagerResolver(request -> "/api/v1/profile".equals(route(request))
+                                ? profileAuthentication::authenticate : regularAuthentication::authenticate));
         if (properties.googleEnabled()) {
             var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations.getObject(), "/oauth2/authorization");
             resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
@@ -90,6 +100,12 @@ public class SecurityConfig {
 
     private static String route(HttpServletRequest request) {
         return request.getRequestURI().substring(request.getContextPath().length());
+    }
+
+    private static UsernamePasswordAuthenticationToken authenticated(
+            vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity identity) {
+        return UsernamePasswordAuthenticationToken.authenticated(identity, null,
+                List.of(new SimpleGrantedAuthority("ROLE_" + identity.principal().role().name())));
     }
 
     @Bean public WebMvcConfigurer activityTracking(SessionActivityInterceptor interceptor) {

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.Principal;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
 import java.time.Clock;
 import java.util.*;
@@ -60,21 +61,33 @@ public class SessionService {
 
     @Transactional(readOnly = true)
     public SessionIdentity authenticate(Jwt token) {
+        AuthSession session = authenticatedSession(token);
+        return new SessionIdentity(session.getId(), authorization.principal(session.getAccount()), session.getAccount().getLoginName());
+    }
+
+    @Transactional(readOnly = true)
+    public SessionIdentity authenticateProfile(Jwt token) {
+        AuthSession session = authenticatedSession(token);
+        Account account = session.getAccount();
+        return new SessionIdentity(session.getId(), new Principal(account.getId(), account.getRole(), null, null), account.getLoginName());
+    }
+
+    private AuthSession authenticatedSession(Jwt token) {
         UUID accountId;
         UUID sessionId;
         try {
-            accountId = UUID.fromString(token.getSubject());
-            sessionId = UUID.fromString(token.getClaimAsString("sid"));
+            accountId = UUID.fromString(Objects.requireNonNull(token.getSubject()));
+            sessionId = UUID.fromString(Objects.requireNonNull(token.getClaimAsString("sid")));
         } catch (RuntimeException e) { throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID); }
         AuthSession session = sessions.findById(sessionId)
                 .orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
-        if (!session.isValid(clock.instant()) || !session.getAccount().getId().equals(accountId))
+        if (!session.isValid(clock.instant()) || !Objects.equals(session.getAccount().getId(), accountId))
             throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);
         Account account = session.getAccount();
         requireActive(account);
         if (!account.getRole().name().equals(token.getClaimAsString("role")))
             throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);
-        return new SessionIdentity(sessionId, authorization.principal(account), account.getLoginName());
+        return session;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -99,8 +112,11 @@ public class SessionService {
         } catch (JwtException | IllegalArgumentException invalidToken) {
             return Optional.empty();
         }
-        return sessions.lockById(sessionId).filter(s -> s.getAccount().getId().equals(accountId)
-                && s.getAccount().getRole().name().equals(role));
+        return sessions.lockById(sessionId).filter(s -> {
+            assert s.getAccount().getId() != null;
+            return s.getAccount().getId().equals(accountId)
+                    && s.getAccount().getRole().name().equals(role);
+        });
     }
 
     @Transactional
