@@ -69,7 +69,8 @@ public class GlobalExceptionHandling {
     }
 
     @ExceptionHandler(ChangePasswordFailure.class)
-    public ResponseEntity<ErrorResponse> handleChangePasswordFailure(ChangePasswordFailure failure, WebRequest request) {
+    public ResponseEntity<ErrorResponse> handleChangePasswordFailure(ChangePasswordFailure failure,
+            WebRequest request) {
         ErrorResponse response = baseErrorResponse(failure.getStatus(), request);
         response.setMessage(failure.getMessage());
         response.setFieldErrors(failure.getFieldErrors());
@@ -108,7 +109,8 @@ public class GlobalExceptionHandling {
                         return idx >= 0 ? idx : 99;
                     }).thenComparing(FieldError::getDefaultMessage))
                     .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
-            String firstMessage = errors.isEmpty() ? ChangePasswordMessages.INVALID_DATA : errors.values().iterator().next();
+            String firstMessage = errors.isEmpty() ? ChangePasswordMessages.INVALID_DATA
+                    : errors.values().iterator().next();
             return fieldError(BAD_REQUEST, firstMessage, errors, request);
         }
         exception.getBindingResult().getFieldErrors().stream()
@@ -117,7 +119,8 @@ public class GlobalExceptionHandling {
                         .thenComparing(error -> String.valueOf(error.getDefaultMessage())))
                 .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
         return fieldError(BAD_REQUEST, isUc02(request)
-                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD : INVALID, errors, request);
+                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD
+                : INVALID, errors, request);
     }
 
     @ExceptionHandler(AuthFailure.class)
@@ -139,11 +142,15 @@ public class GlobalExceptionHandling {
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleMalformedJson(WebRequest request) {
-        if (isPasswordReset(request)) return fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request);
-        if (isProfile(request)) return fieldError(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED, Map.of(), request);
-        if (isChangePassword(request)) return fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request);
+        if (isPasswordReset(request))
+            return fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request);
+        if (isProfile(request))
+            return fieldError(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED, Map.of(), request);
+        if (isChangePassword(request))
+            return fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request);
         return fieldError(BAD_REQUEST, isUc02(request)
-                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD : INVALID, Map.of(), request);
+                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD
+                : INVALID, Map.of(), request);
     }
 
     @ExceptionHandler(FieldValidationException.class)
@@ -175,9 +182,11 @@ public class GlobalExceptionHandling {
         return response;
     }
 
-    private ErrorResponse fieldError(HttpStatus status, String message, Map<String, String> fields, WebRequest request) {
+    private ErrorResponse fieldError(HttpStatus status, String message, Map<String, String> fields,
+            WebRequest request) {
         ErrorResponse response = baseErrorResponse(status, request);
-        response.setError(status == BAD_REQUEST && !isPasswordReset(request) ? "Invalid payload" : status.getReasonPhrase());
+        response.setError(
+                status == BAD_REQUEST && !isPasswordReset(request) ? "Invalid payload" : status.getReasonPhrase());
         response.setMessage(message);
         response.setFieldErrors(fields);
         return response;
@@ -202,17 +211,25 @@ public class GlobalExceptionHandling {
     public ResponseEntity<ErrorResponse> handleValidationException(Exception e, WebRequest request) {
         if (isHostAccount(request)) {
             boolean invalidInput = e instanceof MethodArgumentTypeMismatchException
-                    || e instanceof ConstraintViolationException || e instanceof MissingServletRequestParameterException;
+                    || e instanceof ConstraintViolationException
+                    || e instanceof MissingServletRequestParameterException;
             HttpStatus status = invalidInput ? BAD_REQUEST : INTERNAL_SERVER_ERROR;
             return ResponseEntity.status(status).body(hostAccountError(status, invalidInput
-                    ? HostAccountMessages.INVALID_DATA : HostAccountRoutes.failureMessage(requestPath(request)), request));
+                    ? HostAccountMessages.INVALID_DATA
+                    : HostAccountRoutes.failureMessage(requestPath(request)), request));
         }
-        if (isPasswordReset(request)) return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request));
-        if (isProfile(request)) return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED), request);
-        if (isChangePassword(request)) return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request));
+        if (isPasswordReset(request))
+            return ResponseEntity.badRequest()
+                    .body(fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request));
+        if (isProfile(request))
+            return handleProfileFailure(new ProfileFailure(BAD_REQUEST, ProfileMessages.FIELD_PROTECTED), request);
+        if (isChangePassword(request))
+            return ResponseEntity.badRequest()
+                    .body(fieldError(BAD_REQUEST, ChangePasswordMessages.INVALID_DATA, Map.of(), request));
         if (isUc02(request)) {
             return ResponseEntity.badRequest().body(fieldError(BAD_REQUEST,
-                    vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD, Map.of(), request));
+                    vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD, Map.of(),
+                    request));
         }
         if (isRegistration(request)) {
             log.error("Host registration failed: exceptionType={}", e.getClass().getSimpleName());
@@ -232,7 +249,8 @@ public class GlobalExceptionHandling {
         return ResponseEntity.badRequest().body(errorResponse);
     }
 
-    @ExceptionHandler({ResourceNotFoundException.class, NoResourceFoundException.class, NoHandlerFoundException.class})
+    @ExceptionHandler({ ResourceNotFoundException.class, NoResourceFoundException.class,
+            NoHandlerFoundException.class })
     @ApiResponses(value = {
             @ApiResponse(responseCode = "404", description = "Not Found", content = {
                     @Content(mediaType = APPLICATION_JSON_VALUE, examples = @ExampleObject(name = "404 Response", summary = "Handle exception when resource not found", value = """
@@ -275,9 +293,11 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ErrorResponse handleInternalServerErrorException(HttpServerErrorException.InternalServerError e,
             WebRequest request) {
-        if (isHostAccount(request)) return hostAccountError(INTERNAL_SERVER_ERROR,
-                HostAccountRoutes.failureMessage(requestPath(request)), request);
-        if (isPasswordReset(request)) return fieldError(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of(), request);
+        if (isHostAccount(request))
+            return hostAccountError(INTERNAL_SERVER_ERROR,
+                    HostAccountRoutes.failureMessage(requestPath(request)), request);
+        if (isPasswordReset(request))
+            return fieldError(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of(), request);
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
         errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
@@ -313,7 +333,6 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
-
     @ExceptionHandler({ AccessDeniedException.class })
     @ApiResponses(value = {
             @ApiResponse(responseCode = "403", description = "Forbidden", content = {
@@ -329,7 +348,8 @@ public class GlobalExceptionHandling {
     })
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public ErrorResponse handleAccessDeniedException(AccessDeniedException e, WebRequest req) {
-        if (isHostAccount(req)) return hostAccountError(FORBIDDEN, HostAccountMessages.FORBIDDEN, req);
+        if (isHostAccount(req))
+            return hostAccountError(FORBIDDEN, HostAccountMessages.FORBIDDEN, req);
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
         errorResponse.setPath(req.getDescription(false).replace("uri=", ""));
@@ -367,11 +387,17 @@ public class GlobalExceptionHandling {
     }
 
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
-    public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
-        if (isHostAccount(request)) return ResponseEntity.internalServerError().body(hostAccountError(INTERNAL_SERVER_ERROR,
-                HostAccountRoutes.failureMessage(requestPath(request)), request));
-        if (isPasswordReset(request)) return handlePasswordResetFailure(new PasswordResetFailure(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of()), request);
-        if (isProfile(request)) return handleProfileFailure(new ProfileFailure(INTERNAL_SERVER_ERROR, ProfileMessages.SAVE_FAILURE), request);
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(
+            org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
+        if (isHostAccount(request))
+            return ResponseEntity.internalServerError().body(hostAccountError(INTERNAL_SERVER_ERROR,
+                    HostAccountRoutes.failureMessage(requestPath(request)), request));
+        if (isPasswordReset(request))
+            return handlePasswordResetFailure(
+                    new PasswordResetFailure(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of()), request);
+        if (isProfile(request))
+            return handleProfileFailure(new ProfileFailure(INTERNAL_SERVER_ERROR, ProfileMessages.SAVE_FAILURE),
+                    request);
         if (isChangePassword(request)) {
             ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
             response.setMessage(ChangePasswordMessages.CHANGE_PASSWORD_FAILURE);
@@ -383,7 +409,8 @@ public class GlobalExceptionHandling {
                 if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
                         && "23505".equals(violation.getSQLState())
                         && ("uk_external_provider_subject".equals(violation.getConstraintName())
-                        || "uk_external_account_provider".equals(violation.getConstraintName()))) conflict = true;
+                                || "uk_external_account_provider".equals(violation.getConstraintName())))
+                    conflict = true;
             }
             ErrorResponse response = baseErrorResponse(conflict ? CONFLICT : INTERNAL_SERVER_ERROR, request);
             response.setMessage(conflict
@@ -394,7 +421,8 @@ public class GlobalExceptionHandling {
         if (isRegistration(request)) {
             Map<String, String> errors = duplicateFields(e);
             if (!errors.isEmpty()) {
-                return ResponseEntity.status(CONFLICT).body(fieldError(CONFLICT, errors.values().iterator().next(), errors, request));
+                return ResponseEntity.status(CONFLICT)
+                        .body(fieldError(CONFLICT, errors.values().iterator().next(), errors, request));
             }
             log.error("Host registration persistence failed: exceptionType={}", e.getClass().getSimpleName());
             ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
@@ -411,16 +439,20 @@ public class GlobalExceptionHandling {
     public ErrorResponse handleGenericException(Exception e, WebRequest request) {
         if (isHostAccount(request)) {
             log.error("Host account operation failed: exceptionType={}", e.getClass().getSimpleName());
-            return hostAccountError(INTERNAL_SERVER_ERROR, HostAccountRoutes.failureMessage(requestPath(request)), request);
+            return hostAccountError(INTERNAL_SERVER_ERROR, HostAccountRoutes.failureMessage(requestPath(request)),
+                    request);
         }
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
         log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
-        errorResponse.setMessage(isPasswordReset(request) ? PasswordResetMessages.FAILURE : isProfile(request) ? ProfileMessages.SAVE_FAILURE : isLogout(request)
-                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE
-                : isChangePassword(request) ? ChangePasswordMessages.CHANGE_PASSWORD_FAILURE
-                : isRegistration(request) ? FAILURE : isUc02(request)
-                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE
-                : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
+        errorResponse.setMessage(isPasswordReset(request) ? PasswordResetMessages.FAILURE
+                : isProfile(request) ? ProfileMessages.SAVE_FAILURE
+                        : isLogout(request)
+                                ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGOUT_FAILURE
+                                : isChangePassword(request) ? ChangePasswordMessages.CHANGE_PASSWORD_FAILURE
+                                        : isRegistration(request) ? FAILURE
+                                                : isUc02(request)
+                                                        ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.LOGIN_FAILURE
+                                                        : "Có lỗi hệ thống xảy ra. Vui lòng thử lại sau.");
         return errorResponse;
     }
 
