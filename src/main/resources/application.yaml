@@ -12,18 +12,18 @@ app:
   password-reset:
     frontend-url: ${PASSWORD_RESET_FRONTEND_URL:}
     brevo:
-      api-key: ${BREVO_API_KEY:}
-      sender-email: ${BREVO_SENDER_EMAIL:}
-      sender-name: ${BREVO_SENDER_NAME:CRM}
+      api-key: ${BREVO_API_KEY}
+      sender-email: ${BREVO_SENDER_EMAIL}
+      sender-name: ${BREVO_SENDER_NAME}
       base-url: ${BREVO_BASE_URL:https://api.brevo.com}
       connect-timeout: ${BREVO_CONNECT_TIMEOUT:3s}
       read-timeout: ${BREVO_READ_TIMEOUT:5s}
   profile:
     s3:
-      enabled: ${PROFILE_S3_ENABLED:false}
-      bucket: ${PROFILE_S3_BUCKET:}
-      region: ${PROFILE_S3_REGION:}
-      url-ttl: ${PROFILE_S3_URL_TTL:10m}
+      enabled: ${PROFILE_S3_ENABLED}
+      bucket: ${PROFILE_S3_BUCKET}
+      region: ${PROFILE_S3_REGION}
+      url-ttl: ${PROFILE_S3_URL_TTL}
       max-bytes: ${PROFILE_IMAGE_MAX_BYTES:5242880}
       max-pixels: ${PROFILE_IMAGE_MAX_PIXELS:25000000}
       allowed-formats: [JPEG, PNG]
