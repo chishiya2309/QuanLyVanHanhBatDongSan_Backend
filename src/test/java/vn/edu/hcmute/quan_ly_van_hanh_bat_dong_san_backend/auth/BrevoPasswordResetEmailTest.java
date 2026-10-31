@@ -56,6 +56,9 @@ class BrevoPasswordResetEmailTest {
         assertEquals("login@example.test", payload.at("/to/0/email").asText());
         assertTrue(payload.get("htmlContent").asText().contains("https://app.example.test/reset-password#token=test-reset-token"));
         assertTrue(payload.get("htmlContent").asText().contains("30 phút"));
+        assertEquals("Đặt lại mật khẩu RentOps", payload.get("subject").asText());
+        assertTrue(payload.get("textContent").asText().contains("https://app.example.test/reset-password#token=test-reset-token"));
+        assertTrue(payload.get("textContent").asText().contains("Nếu bạn không gửi yêu cầu này"));
         assertFalse(payload.has("templateId")); assertFalse(payload.has("password"));
     }
 
@@ -79,6 +82,8 @@ class BrevoPasswordResetEmailTest {
         assertEquals(Duration.ofSeconds(3), defaults.brevo().connectTimeout());
         assertEquals(Duration.ofSeconds(5), defaults.brevo().readTimeout());
         assertFalse(properties(Duration.ofSeconds(1)).toString().contains("test-api-key"));
+        assertEquals("RentOps", defaults.brevo().senderName());
+        assertEquals("RentOps", new PasswordResetProperties.Brevo(null, null, "  ", null, null, null).senderName());
     }
 
     private PasswordResetProperties properties(Duration readTimeout) {
