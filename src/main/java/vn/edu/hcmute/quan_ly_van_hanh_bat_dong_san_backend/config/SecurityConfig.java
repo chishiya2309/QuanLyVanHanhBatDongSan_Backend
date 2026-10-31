@@ -68,7 +68,7 @@ public class SecurityConfig {
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
         http.addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
-                .cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
+                .cors(cors -> {}).csrf(config -> config.csrfTokenRepository(csrf)
                         .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
                             @Override public <O extends CsrfFilter> O postProcess(O filter) {
                                 // Cookie JWT requests need CSRF even though Resource Server adds a bearer-token exemption.

@@ -58,7 +58,27 @@ public class Building {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = Instant.now();
+        }
+        if (updatedAt == null) {
+            updatedAt = Instant.now();
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = Instant.now();
+    }
+
     // --- Domain Methods theo UML v3 ---
+
+    public void addActivityRecord(PropertyActivityRecord record) {
+        activityRecords.add(record);
+        record.setBuilding(this);
+    }
 
     public void update(String name, String address) {
         this.name = name;
