@@ -92,6 +92,6 @@ public class HostAccountManagementServiceImpl implements HostAccountManagementSe
     private String logoUrl(Host host) {
         if (host.getLogoObjectKey() == null) return host.getLogoUrl();
         try { return images.presign(host.getLogoObjectKey()); }
-        catch (RuntimeException _) { throw new HostAccountFailure(HttpStatus.INTERNAL_SERVER_ERROR, DETAIL_FAILURE); }
+        catch (RuntimeException ignored) { throw new HostAccountFailure(HttpStatus.INTERNAL_SERVER_ERROR, DETAIL_FAILURE); }
     }
 }

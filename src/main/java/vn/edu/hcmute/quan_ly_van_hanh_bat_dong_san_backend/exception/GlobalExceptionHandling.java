@@ -173,10 +173,10 @@ public class GlobalExceptionHandling {
         return response;
     }
 
-    @ExceptionHandler(AreaOperationException.class)
+    @ExceptionHandler({AreaOperationException.class, BuildingOperationException.class})
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-    public ErrorResponse handleAreaOperationException(AreaOperationException exception, WebRequest request) {
-        log.error("Area operation failed: {}", exception.getMessage(), exception.getCause());
+    public ErrorResponse handlePropertyOperationException(RuntimeException exception, WebRequest request) {
+        log.error("Property operation failed: {}", exception.getMessage(), exception.getCause());
         ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
         response.setMessage(exception.getMessage());
         return response;
