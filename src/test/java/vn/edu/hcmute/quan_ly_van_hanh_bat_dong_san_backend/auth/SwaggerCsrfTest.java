@@ -32,6 +32,28 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void assetsDocumentFiveEndpointsPaginationAndCookieCsrfTogether() throws Exception {
+        var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
+        for (String endpoint : List.of("/api/v1/assets.get", "/api/v1/assets/{assetId}.get",
+                "/api/v1/assets.post", "/api/v1/assets/{assetId}.put", "/api/v1/assets/{assetId}/condition-records.post")) {
+            int split = endpoint.lastIndexOf('.');
+            String path = endpoint.substring(0, split), method = endpoint.substring(split + 1);
+            String operation = "$.paths['" + path + "']." + method;
+            docs.andExpect(jsonPath(operation + ".security[0].accessCookie").isArray())
+                    .andExpect(jsonPath(operation + ".responses['400']").exists())
+                    .andExpect(jsonPath(operation + ".responses['401']").exists())
+                    .andExpect(jsonPath(operation + ".responses['403']").exists())
+                    .andExpect(jsonPath(operation + ".responses['500']").exists())
+                    .andExpect(jsonPath(operation + ".responses['" + (method.equals("post") ? "201" : "200") + "']").exists());
+            if (method.equals("get")) docs.andExpect(jsonPath(operation + ".security[0].csrfHeader").doesNotExist());
+            else docs.andExpect(jsonPath(operation + ".security[0].csrfHeader").isArray())
+                    .andExpect(jsonPath(operation + ".security.length()").value(1));
+        }
+        docs.andExpect(jsonPath("$.paths['/api/v1/assets'].get.parameters.length()").value(3))
+                .andExpect(jsonPath("$.components.schemas.CreateAssetRequest.properties.purchaseValue").exists())
+                .andExpect(jsonPath("$.components.schemas.AssetResponse.properties.condition").exists());
+    }
+
     @Test void hostAccountDocumentsFourSecuredEndpointsWithoutRequestBodies() throws Exception {
         String base = "/api/v1/admin/host-accounts";
         var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());

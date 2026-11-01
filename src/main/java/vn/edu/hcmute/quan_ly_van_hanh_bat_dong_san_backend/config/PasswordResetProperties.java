@@ -23,7 +23,7 @@ public record PasswordResetProperties(String frontendUrl, Brevo brevo) {
                         Duration connectTimeout, Duration readTimeout) {
         public Brevo {
             baseUrl = baseUrl == null ? URI.create("https://api.brevo.com") : baseUrl;
-            senderName = senderName == null || senderName.isBlank() ? "CRM" : senderName;
+            senderName = senderName == null || senderName.isBlank() ? "RentOps" : senderName;
             connectTimeout = connectTimeout == null ? Duration.ofSeconds(3) : connectTimeout;
             readTimeout = readTimeout == null ? Duration.ofSeconds(5) : readTimeout;
             if (connectTimeout.isNegative() || connectTimeout.isZero() || readTimeout.isNegative() || readTimeout.isZero())
