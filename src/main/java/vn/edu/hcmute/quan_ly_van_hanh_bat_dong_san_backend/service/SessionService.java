@@ -83,7 +83,7 @@ public class SessionService {
         try {
             accountId = UUID.fromString(Objects.requireNonNull(token.getSubject()));
             sessionId = UUID.fromString(Objects.requireNonNull(token.getClaimAsString("sid")));
-        } catch (RuntimeException e) { throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID); }
+        } catch (RuntimeException _) { throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID); }
         AuthSession session = sessions.findById(sessionId)
                 .orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
         if (!session.isValid(clock.instant()) || !Objects.equals(session.getAccount().getId(), accountId))
@@ -105,16 +105,18 @@ public class SessionService {
 
     private Optional<AuthSession> accessSession(String raw) {
         if (raw == null || raw.isBlank()) return Optional.empty();
-        UUID sessionId, accountId;
+        UUID sessionId;
+        UUID accountId;
         String role;
         try {
             Jwt token = decoder.decode(raw);
-            String sid = token.getClaimAsString("sid"), subject = token.getSubject();
+            String sid = token.getClaimAsString("sid");
+            String subject = token.getSubject();
             role = token.getClaimAsString("role");
             if (sid == null || subject == null || role == null) return Optional.empty();
             sessionId = UUID.fromString(sid);
             accountId = UUID.fromString(subject);
-        } catch (JwtException | IllegalArgumentException invalidToken) {
+        } catch (JwtException | IllegalArgumentException _) {
             return Optional.empty();
         }
         return sessions.lockById(sessionId).filter(s -> {

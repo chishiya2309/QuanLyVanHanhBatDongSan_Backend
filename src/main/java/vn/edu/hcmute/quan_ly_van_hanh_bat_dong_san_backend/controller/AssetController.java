@@ -28,14 +28,6 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMe
 @PreAuthorize("hasRole('HOST')")
 @SecurityRequirement(name = "accessCookie")
 @Tag(name = "Asset Management", description = "UC17 / FC-03-14–FC-03-15. Tài sản chưa bố trí vào phòng; liên kết vị trí tích hợp ở UC18.")
-@ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = INVALID_DATA,
-                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = SESSION_INVALID,
-                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = FORBIDDEN + "; CSRF token bị thiếu hoặc không hợp lệ",
-                content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-})
 public class AssetController {
     private final AssetService service;
 
@@ -43,7 +35,7 @@ public class AssetController {
     @Operation(summary = "Danh sách tài sản có phân trang và tìm kiếm",
             description = "Chỉ tài sản của Host hiện tại. Tìm chuỗi con trên tên hoặc ghi chú, không phân biệt hoa thường và giữ dấu tiếng Việt. "
                     + "%, _ và ! là ký tự literal. Sắp xếp createdAt DESC, id ASC. Trang vượt phạm vi trả 200 và content rỗng.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = LIST_SUCCESS,
                     content = @Content(examples = @ExampleObject(value = """
                             {"status":200,"message":"Lấy danh sách tài sản thành công","data":{"content":[],"page":0,"size":20,"totalElements":0,"totalPages":0,"first":true,"last":true}}
@@ -63,7 +55,7 @@ public class AssetController {
 
     @GetMapping("/{assetId}")
     @Operation(summary = "Chi tiết tài sản", description = "assetId là UUID của Asset. Không tồn tại hoặc thuộc Host khác cùng trả 404.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = DETAIL_SUCCESS),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -77,7 +69,7 @@ public class AssetController {
     @PostMapping
     @Operation(summary = "Thêm tài sản", description = "Yêu cầu cookie xác thực, cookie CSRF và header X-CSRF-TOKEN. "
             + "Tạo tài sản GOOD cùng mốc lịch sử ban đầu trong một transaction. Không nhận Host, tình trạng hoặc vị trí từ client.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = CREATE_SUCCESS + "; Location trỏ đến chi tiết tài sản"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = SAVE_FAILURE,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -92,7 +84,7 @@ public class AssetController {
     @PutMapping("/{assetId}")
     @Operation(summary = "Cập nhật thông tin chung", description = "Yêu cầu CSRF. Gửi đầy đủ name và purchaseValue. "
             + "note thiếu/null/trắng nghĩa là xóa ghi chú chung. Giữ nguyên tình trạng và lịch sử; không tạo bản ghi kiểm tra.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = UPDATE_SUCCESS),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -106,7 +98,7 @@ public class AssetController {
     @PostMapping("/{assetId}/condition-records")
     @Operation(summary = "Ghi nhận tình trạng tài sản", description = "Yêu cầu CSRF. Mỗi lần ghi nhận tạo một bản ghi, kể cả cùng tình trạng. "
             + "Server xác định thời điểm và Account; ghi chú kiểm tra độc lập ghi chú chung. Bản ghi và tình trạng hiện tại commit cùng transaction.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = CONDITION_SUCCESS),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
