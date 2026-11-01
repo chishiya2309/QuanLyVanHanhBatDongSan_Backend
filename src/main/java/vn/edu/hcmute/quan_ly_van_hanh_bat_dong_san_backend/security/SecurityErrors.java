@@ -17,6 +17,8 @@ import java.time.Clock;
 import java.util.Date;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetRoutes;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
 
 @Component
@@ -30,6 +32,12 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                                    @NonNull AuthenticationException exception) throws IOException {
         AuthFailure failure = exception instanceof AuthFailure f ? f : null;
         String route = request.getRequestURI().substring(request.getContextPath().length());
+        if (AssetRoutes.matches(route)) {
+            boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
+            write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
+                    missingScope ? AssetMessages.FORBIDDEN : AssetMessages.SESSION_INVALID);
+            return;
+        }
         if (HostAccountRoutes.matches(route)) {
             write(request, response, HttpStatus.UNAUTHORIZED, HostAccountMessages.SESSION_INVALID);
             return;
@@ -60,6 +68,7 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                 exception.getClass().getSimpleName());
         String route = request.getRequestURI().substring(request.getContextPath().length());
         write(request, response, HttpStatus.FORBIDDEN, exception instanceof CsrfException ? CSRF_INVALID
+                : AssetRoutes.matches(route) ? AssetMessages.FORBIDDEN
                 : HostAccountRoutes.matches(route) ? HostAccountMessages.FORBIDDEN : ACCESS_DENIED);
     }
 

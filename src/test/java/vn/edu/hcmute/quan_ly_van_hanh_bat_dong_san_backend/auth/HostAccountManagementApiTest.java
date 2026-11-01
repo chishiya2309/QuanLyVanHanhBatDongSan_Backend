@@ -158,6 +158,7 @@ class HostAccountManagementApiTest {
         var cookie = access(grant);
         jdbc.update("update auth_sessions set revoked_at=? where account_id=?", java.sql.Timestamp.from(clock.instant()), admin.getId());
         detail(host.getId(), cookie).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value(SESSION_INVALID));
+        clock.advance(Duration.ofSeconds(1)); // Expire the session without violating last_activity_at < expires_at.
         jdbc.update("update auth_sessions set revoked_at=null, expires_at=? where account_id=?",
                 java.sql.Timestamp.from(clock.instant()), admin.getId());
         list(cookie).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value(SESSION_INVALID));
