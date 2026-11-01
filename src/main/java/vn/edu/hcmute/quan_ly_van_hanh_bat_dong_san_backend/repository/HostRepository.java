@@ -11,11 +11,18 @@ import org.springframework.data.jpa.repository.Lock;
 
 public interface HostRepository extends JpaRepository<Host, UUID> {
     Optional<Host> findByAccountId(UUID accountId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select h from Host h where h.account.id = :accountId")
     Optional<Host> lockByAccountId(UUID accountId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select h from Host h where h.id = :id")
+    Optional<Host> findByIdForUpdate(@Param("id") UUID id);
+
     boolean existsByBusinessPhoneAndIdNot(String businessPhone, UUID id);
     boolean existsByLogoObjectKey(String logoObjectKey);
+
     @Query("select (count(h) > 0) from Host h where lower(h.businessEmail) = lower(:email)")
     boolean existsByEmailIgnoreCase(@Param("email") String email);
 

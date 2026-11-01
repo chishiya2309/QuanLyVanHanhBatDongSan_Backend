@@ -13,5 +13,7 @@ public interface AreaRepository extends JpaRepository<Area, UUID> {
 
     List<Area> findAllByHostIdOrderByCreatedAtDesc(UUID hostId);
 
+    List<Area> findAllByHostIdAndActiveTrueOrderByCreatedAtDesc(UUID hostId);
+
     Optional<Area> findByIdAndHostId(UUID id, UUID hostId);
 }
