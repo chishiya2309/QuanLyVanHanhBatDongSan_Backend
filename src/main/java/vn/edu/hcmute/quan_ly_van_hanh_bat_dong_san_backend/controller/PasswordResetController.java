@@ -4,7 +4,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,14 +25,6 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.Passwor
 @RequiredArgsConstructor
 @Tag(name = "Password recovery", description = "UC06 / FC-01-07. Khôi phục mật khẩu qua email Brevo, không cần đăng nhập.")
 @SecurityRequirements(@SecurityRequirement(name = "csrfHeader"))
-@ApiResponses({
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Dữ liệu hoặc yêu cầu khôi phục không hợp lệ",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
-            examples = @ExampleObject(value = "{\"status\":400,\"error\":\"Bad Request\",\"message\":\"Dữ liệu không hợp lệ\",\"fieldErrors\":{}}"))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Thiếu hoặc sai CSRF token",
-        content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
-            examples = @ExampleObject(value = "{\"status\":403,\"error\":\"Forbidden\",\"message\":\"CSRF token bị thiếu hoặc không hợp lệ. Vui lòng lấy token mới và thử lại\",\"fieldErrors\":{}}")))
-})
 public class PasswordResetController {
     private final PasswordResetService service;
     private final AuthCookies cookies;

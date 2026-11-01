@@ -24,7 +24,7 @@ public class ProfileImageValidator {
             byte[] bytes = file.getBytes();
             if (bytes.length == 0 || bytes.length > properties.maxBytes()) throw invalid();
             return inspect(bytes);
-        } catch (IOException | RuntimeException error) { throw invalid(); }
+        } catch (IOException | RuntimeException _) { throw invalid(); }
     }
 
     private ValidatedProfileImage inspect(byte[] bytes) throws IOException {

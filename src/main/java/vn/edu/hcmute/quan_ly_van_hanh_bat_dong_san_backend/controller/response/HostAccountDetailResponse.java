@@ -17,5 +17,4 @@ public record HostAccountDetailResponse(
         String businessPhone,
         @Schema(description = "Email kinh doanh từ Host.businessEmail, độc lập với email đăng nhập") String businessEmail,
         @Schema(description = "URL logo hiện có hoặc URL ký tạm thời; không chứa object key trong trường riêng") String logoUrl) {
-    @Override public String toString() { return "HostAccountDetailResponse[accountId=" + accountId + "]"; }
 }

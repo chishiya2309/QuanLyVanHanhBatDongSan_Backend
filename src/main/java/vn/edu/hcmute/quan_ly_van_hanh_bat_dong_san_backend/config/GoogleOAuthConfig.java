@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config;
 
 import jakarta.servlet.http.*;
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.*;
@@ -24,12 +25,12 @@ public class GoogleOAuthConfig {
 
     @Bean public OAuth2AuthorizedClientRepository transientAuthorizedClients() {
         return new OAuth2AuthorizedClientRepository() {
-            @Override public <T extends OAuth2AuthorizedClient> T loadAuthorizedClient(String id, Authentication principal,
-                                                                                       HttpServletRequest request) { return null; }
-            @Override public void saveAuthorizedClient(OAuth2AuthorizedClient client, Authentication principal,
-                                                        HttpServletRequest request, HttpServletResponse response) {}
-            @Override public void removeAuthorizedClient(String id, Authentication principal,
-                                                          HttpServletRequest request, HttpServletResponse response) {}
+            @Override public <T extends OAuth2AuthorizedClient> T loadAuthorizedClient(@NonNull String id, @NonNull Authentication principal,
+                                                                                       @NonNull HttpServletRequest request) { return null; }
+            @Override public void saveAuthorizedClient(@NonNull OAuth2AuthorizedClient client, @NonNull Authentication principal,
+                                                       @NonNull HttpServletRequest request, @NonNull HttpServletResponse response) {}
+            @Override public void removeAuthorizedClient(@NonNull String id, @NonNull Authentication principal,
+                                                         @NonNull HttpServletRequest request, @NonNull HttpServletResponse response) {}
         };
     }
 }
