@@ -15,6 +15,8 @@ public interface RoomRepository extends JpaRepository<Room, UUID> {
 
     boolean existsByFloorIdAndCodeIgnoreCase(UUID floorId, String code);
 
+    boolean existsByFloorIdAndCodeIgnoreCaseAndIdNot(UUID floorId, String code, UUID id);
+
     @Query("SELECT COUNT(r) FROM Room r WHERE r.floor.building.area.host.id = :hostId")
     long countByHostId(@Param("hostId") UUID hostId);
 
@@ -25,5 +27,11 @@ public interface RoomRepository extends JpaRepository<Room, UUID> {
     List<Room> findAllByFloorIdOrderByCodeAsc(UUID floorId);
 
     Optional<Room> findByIdAndFloor_Building_Area_Host_Id(UUID id, UUID hostId);
-}
 
+    Optional<Room> findByIdAndFloor_Building_Id(UUID id, UUID buildingId);
+
+    Optional<Room> findByIdAndFloor_Building_IdAndFloor_Building_Area_Host_Id(UUID id, UUID buildingId, UUID hostId);
+
+    @Query("SELECT r FROM Room r WHERE r.id = :id AND r.floor.building.area.host.id = :hostId")
+    Optional<Room> findByIdAndHostId(@Param("id") UUID id, @Param("hostId") UUID hostId);
+}

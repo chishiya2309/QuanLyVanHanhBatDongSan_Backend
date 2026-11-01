@@ -85,6 +85,25 @@ public class Room {
         this.defaultDeposit = defaultDeposit;
     }
 
+    public void updateFull(String code, String name, BigDecimal area, BigDecimal defaultRent, BigDecimal defaultDeposit) {
+        if (code != null && !code.isBlank()) {
+            this.code = code;
+        }
+        if (name != null && !name.isBlank()) {
+            this.name = name;
+        }
+        if (area != null) {
+            this.area = area;
+        }
+        this.defaultRent = defaultRent;
+        this.defaultDeposit = defaultDeposit;
+    }
+
+    public void updatePricingOnly(BigDecimal defaultRent, BigDecimal defaultDeposit) {
+        this.defaultRent = defaultRent;
+        this.defaultDeposit = defaultDeposit;
+    }
+
     public void setMaintenanceStatus(boolean maintenance) {
         this.maintenance = maintenance;
     }
