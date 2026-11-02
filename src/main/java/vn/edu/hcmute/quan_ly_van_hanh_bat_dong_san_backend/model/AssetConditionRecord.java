@@ -24,6 +24,10 @@ public class AssetConditionRecord {
     @JoinColumn(name = "asset_id", nullable = false, updatable = false)
     private Asset asset;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "placement_id", updatable = false)
+    private AssetPlacement placement;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false, length = 16)
     private AssetState condition;
@@ -39,10 +43,17 @@ public class AssetConditionRecord {
     private String note;
 
     AssetConditionRecord(Asset asset, AssetState condition, String note, Account actor, Instant at) {
+        this(asset, condition, note, actor, at, null);
+    }
+
+    AssetConditionRecord(Asset asset, AssetState condition, String note, Account actor, Instant at, AssetPlacement placement) {
         this.asset = Objects.requireNonNull(asset, "asset");
         this.condition = Objects.requireNonNull(condition, "condition");
         this.note = ModelValues.optionalText(note);
         this.recordedBy = Objects.requireNonNull(actor, "actor");
         this.recordedAt = Objects.requireNonNull(at, "at");
+        if (placement != null && (placement.getAsset() != asset || !placement.isEffectiveAt(at)))
+            throw new IllegalArgumentException("Condition record must belong to its asset's effective placement");
+        this.placement = placement;
     }
 }

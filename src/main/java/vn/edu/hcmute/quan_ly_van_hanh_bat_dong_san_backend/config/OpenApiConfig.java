@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages;
 
 @Configuration
 @Profile("dev")
@@ -62,6 +63,16 @@ public class OpenApiConfig {
                                 || method == io.swagger.v3.oas.models.PathItem.HttpMethod.PUT)
                             requirement.addList("csrfHeader");
                         operation.setSecurity(List.of(requirement));
+                        if (path.endsWith("/history")) {
+                            addSuccessExample(operation, Map.of("status", 200, "message", AssetMessages.HISTORY_SUCCESS,
+                                    "data", Map.of("assetId", "00000000-0000-0000-0000-000000000001",
+                                            "locationHistory", List.of(), "conditionHistory", List.of())));
+                            return;
+                        }
+                        if (path.endsWith("/placements") || path.endsWith("/transfers")) {
+                            addPlacementSuccessExample(operation, path.endsWith("/transfers"));
+                            return;
+                        }
                         boolean condition = path.endsWith("/condition-records");
                         boolean list = path.equals("/api/v1/assets") && method == io.swagger.v3.oas.models.PathItem.HttpMethod.GET;
                         boolean create = method == io.swagger.v3.oas.models.PathItem.HttpMethod.POST;
@@ -84,6 +95,7 @@ public class OpenApiConfig {
                             exampleData.put("note", null);
                             exampleData.put("createdAt", "2026-11-01T00:00:00Z");
                             exampleData.put("updatedAt", "2026-11-01T00:00:00Z");
+                            exampleData.put("currentPlacement", null);
                         }
                         String message = condition ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.CONDITION_SUCCESS
                                 : list ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.LIST_SUCCESS
@@ -122,6 +134,21 @@ public class OpenApiConfig {
 
     private static void addSuccessExample(Operation operation, Object example) {
         addSuccessExample(operation, "200", example);
+    }
+
+    private static void addPlacementSuccessExample(Operation operation, boolean transfer) {
+        var placement = new LinkedHashMap<String, Object>();
+        placement.put("placementId", "00000000-0000-0000-0000-000000000004");
+        placement.put("assetId", "00000000-0000-0000-0000-000000000001");
+        placement.put("roomId", "00000000-0000-0000-0000-000000000005");
+        placement.put("roomCode", transfer ? "202" : "101");
+        placement.put("roomName", transfer ? "Phòng 202" : "Phòng 101");
+        placement.put("fromAt", "2026-11-02T08:00:00Z");
+        placement.put("toAt", null);
+        placement.put("conditionAtStart", "GOOD");
+        int status = transfer ? 200 : 201;
+        addSuccessExample(operation, Integer.toString(status), Map.of("status", status,
+                "message", transfer ? AssetMessages.TRANSFER_SUCCESS : AssetMessages.ASSIGN_SUCCESS, "data", placement));
     }
 
     private static void addSuccessExample(Operation operation, String code, Object example) {

@@ -1,0 +1,73 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 14. Mẫu biểu và phiên bản tài liệu
+class DocumentTemplate <<entity>> {
+  - id: UUID
+  - name: String
+  - type: TemplateType
+  - description: String [0..1]
+  - isDefault: Boolean
+  - active: Boolean
+  --
+  + updateInfo(name: String, type: TemplateType): void
+  + addVersion(file: FileRef): TemplateVersion
+  + deactivate(): void
+}
+class TemplateVersion <<entity>> {
+  - id: UUID
+  - versionNo: Integer
+  - fileUrl: URL
+  - createdAt: DateTime
+  - detectedVariables: List<String>
+}
+class ExportedDocument <<entity>> {
+  - id: UUID
+  - fileUrl: URL
+  - generatedAt: DateTime
+  - source: DocumentSource
+  - dataSnapshot: DocumentData
+}
+class DocumentData <<value>> {
+  + type: DocumentType {readOnly}
+  + values: Map<String,String> {readOnly}
+}
+class TemplateVariable <<value>> {
+  + key: String {readOnly}
+  + description: String {readOnly}
+  + type: DocumentType {readOnly}
+}
+class DocumentService <<service>> {
+  + list(q: ScopedQuery): List<DocumentTemplate>
+  + upload(file: FileRef, type: TemplateType): DocumentTemplate
+  + replaceFile(templateId: UUID, file: FileRef): TemplateVersion
+  + setDefault(templateId: UUID): void
+  + supportedVariables(type: DocumentType): List<TemplateVariable>
+  + validateVariables(version: TemplateVersion): ValidationResult
+  + preview(cmd: ExportCmd): FileRef
+  + export(cmd: ExportCmd): ExportedDocument
+}
+class Host <<reference>> {
+}
+Host "1" -- "0..*" DocumentTemplate : templates
+DocumentTemplate "1" *-- "1..*" TemplateVersion : versions
+TemplateVersion "1" -- "0..*" ExportedDocument : usedVersion
+ExportedDocument "0..1" *-- "1" DocumentData : snapshot
+DocumentService ..> DocumentTemplate
+DocumentService ..> DocumentData
+DocumentService ..> TemplateVariable
+DocumentService ..> ExportedDocument
+Host -[hidden]right- DocumentTemplate
+DocumentTemplate -[hidden]right- TemplateVersion
+DocumentService -[hidden]right- DocumentData
+DocumentData -[hidden]right- ExportedDocument
+legend bottom
+1. Một Template có >=1 version; mỗi file xuất tham chiếu version cụ thể và đúng một nguồn Contract/Invoice/Handover/CashEntry (XOR).
+2. Danh sách biến theo loại tài liệu. Kiểm tra khi upload, cảnh báo biến không hỗ trợ; export chặn biến sai/thiếu dữ liệu bắt buộc.
+3. Một default active / Host / loại. File đã dùng không ghi đè; export lưu dataSnapshot, đổi mẫu hoặc brand không đổi file xuất cũ.
+endlegend
+@enduml

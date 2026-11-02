@@ -1,0 +1,80 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 13. Thông báo và công việc gửi bền vững
+class Notification <<entity>> {
+  - id: UUID
+  - type: NotificationType
+  - title: String
+  - body: String
+  - createdAt: DateTime
+  - eventKey: String [0..1]
+  --
+  + addRecipient(account: Account): NotificationReceipt
+}
+class NotificationReceipt <<entity>> {
+  - id: UUID
+  - readAt: DateTime [0..1]
+  --
+  + markRead(at: DateTime): void
+}
+class DeliveryAttempt <<entity>> {
+  - attemptNo: Integer
+  - channel: ChannelType
+  - status: DeliveryStatus
+  - scheduledAt: DateTime
+  - attemptedAt: DateTime [0..1]
+  - leaseUntil: DateTime [0..1]
+  - error: String [0..1]
+  --
+  + claim(until: DateTime): void
+  + markSucceeded(): void
+  + markFailed(reason: String): void
+}
+class NotificationService <<service>> {
+  + manual(target: RecipientTarget, title: String, body: String): Notification
+  + enqueue(event: NotificationEvent): Notification
+  + scheduleReminders(at: Date): void
+  + history(q: ScopedQuery): List<Notification>
+  + inbox(p: Principal): List<NotificationReceipt>
+}
+class NotificationSender <<service>> {
+  + dispatchPending(at: DateTime): Integer
+  + retry(attempt: DeliveryAttempt): DeliveryAttempt
+  + reclaimExpired(at: DateTime): Integer
+}
+interface NotificationChannel <<interface>> {
+  + send(receipt: NotificationReceipt): SendResult
+}
+class EmailChannel <<adapter>> {
+  + send(receipt: NotificationReceipt): SendResult
+}
+class InAppChannel <<adapter>> {
+  + send(receipt: NotificationReceipt): SendResult
+}
+class Account <<reference>> {
+}
+Notification "1" *-- "0..*" NotificationReceipt : receipts
+Account "1" -- "0..*" NotificationReceipt : recipient
+NotificationReceipt "1" *-- "0..*" DeliveryAttempt : attempts
+NotificationService ..> Notification
+NotificationSender ..> DeliveryAttempt
+NotificationSender ..> NotificationChannel
+EmailChannel ..|> NotificationChannel
+InAppChannel ..|> NotificationChannel
+Notification -[hidden]right- NotificationReceipt
+NotificationReceipt -[hidden]right- Account
+NotificationService -[hidden]right- DeliveryAttempt
+DeliveryAttempt -[hidden]right- NotificationSender
+EmailChannel -[hidden]right- NotificationChannel
+NotificationChannel -[hidden]right- InAppChannel
+legend bottom
+1. Receipt và PENDING DeliveryAttempt được lưu cùng transaction phát hành hóa đơn/xác nhận Payment. Sender chỉ đọc dữ liệu đã commit.
+2. RUNNING có leaseUntil; worker crash thì thu hồi sau hết lease. Retry tạo attempt mới trên cùng receipt; gửi email không bảo đảm exactly-once.
+3. Target theo khách/phòng/tòa nhà/toàn Host khử trùng account; một khách thuê nhiều phòng vẫn nhận một receipt cho cùng thông báo.
+endlegend
+@enduml

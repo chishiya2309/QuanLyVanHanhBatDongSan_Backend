@@ -27,7 +27,7 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMe
 @RequiredArgsConstructor
 @PreAuthorize("hasRole('HOST')")
 @SecurityRequirement(name = "accessCookie")
-@Tag(name = "Asset Management", description = "UC17 / FC-03-14–FC-03-15. Tài sản chưa bố trí vào phòng; liên kết vị trí tích hợp ở UC18.")
+@Tag(name = "Asset Management", description = "UC17–UC18 / FC-03-14–FC-03-17. Thông tin, bố trí và hai loại lịch sử tài sản.")
 public class AssetController {
     private final AssetService service;
 
@@ -109,5 +109,56 @@ public class AssetController {
             @PathVariable UUID assetId, @RequestBody RecordAssetConditionRequest request) {
         return ResponseEntity.status(201).body(new ApiResponse<>(201, CONDITION_SUCCESS,
                 service.recordCondition(assetId, request)));
+    }
+
+    @PostMapping("/{assetId}/placements")
+    @Operation(summary = "Gán tài sản vào phòng (UC18)", description = "Yêu cầu cookie xác thực và CSRF. "
+            + "Chỉ gán tài sản chưa bố trí; server xác định thời điểm và snapshot tình trạng. "
+            + "Không đổi tình trạng, không tạo bản ghi tình trạng; vị trí đã thay đổi trả 409, không tự chuyển phòng.")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = ASSIGN_SUCCESS),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Thiếu phòng đích hoặc UUID/JSON không hợp lệ", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = SESSION_INVALID, content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Không có quyền HOST hoặc CSRF không hợp lệ", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không thể truy cập tài sản hoặc phòng đích", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Đã bố trí, thời điểm không hợp lệ hoặc khoảng chồng lấn", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = ASSIGN_FAILURE, content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<AssetPlacementResponse>> assignAsset(
+            @PathVariable UUID assetId, @RequestBody AssignAssetPlacementRequest request) {
+        return ResponseEntity.status(201).body(new ApiResponse<>(201, ASSIGN_SUCCESS, service.assignAsset(assetId, request)));
+    }
+
+    @PostMapping("/{assetId}/transfers")
+    @Operation(summary = "Chuyển tài sản sang phòng khác (UC18)", description = "Yêu cầu cookie và CSRF. "
+            + "sourcePlacementId bắt buộc là nguồn Host đã xác nhận; nguồn cũ trả 409. "
+            + "Khép nguồn và mở đích cùng thời điểm, theo [fromAt, toAt), trong một transaction; bảo toàn hai loại lịch sử.")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = TRANSFER_SUCCESS),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Thiếu phòng/nguồn hoặc UUID/JSON không hợp lệ", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = SESSION_INVALID, content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Không có quyền HOST hoặc CSRF không hợp lệ", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không thể truy cập tài sản hoặc phòng đích", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Nguồn thay đổi, trùng phòng hoặc thời điểm/khoảng bố trí không hợp lệ", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = TRANSFER_FAILURE, content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ApiResponse<AssetPlacementResponse> transferAsset(@PathVariable UUID assetId, @RequestBody TransferAssetRequest request) {
+        return new ApiResponse<>(200, TRANSFER_SUCCESS, service.transferAsset(assetId, request));
+    }
+
+    @GetMapping("/{assetId}/history")
+    @Operation(summary = "Xem lịch sử vị trí và tình trạng (UC18)", description = "Chỉ Host sở hữu tài sản. "
+            + "Hai danh sách độc lập, chưa phân trang: locationHistory theo fromAt DESC/id ASC, conditionHistory theo recordedAt DESC/id ASC. "
+            + "Loại chưa có dữ liệu trả []; phòng của bản ghi lấy từ placement đã liên kết, không suy ra từ phòng hiện tại. GET không sửa dữ liệu nghiệp vụ.")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = HISTORY_SUCCESS),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = INVALID_DATA, content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = SESSION_INVALID, content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = FORBIDDEN, content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = NOT_FOUND, content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = HISTORY_FAILURE, content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ApiResponse<AssetHistoryResponse> history(@PathVariable UUID assetId) {
+        return new ApiResponse<>(200, HISTORY_SUCCESS, service.history(assetId));
     }
 }

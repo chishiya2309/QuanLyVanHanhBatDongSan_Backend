@@ -11,9 +11,14 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record AssetResponse(UUID assetId, String name,
                             @Schema(description = "Giá trị nguyên VND", example = "8500000") BigDecimal purchaseValue,
-                            AssetState condition, String note, Instant createdAt, Instant updatedAt) {
+                            AssetState condition, String note, Instant createdAt, Instant updatedAt,
+                            @Schema(description = "Vị trí hiệu lực hiện tại; null khi chưa bố trí") AssetPlacementResponse currentPlacement) {
     public static AssetResponse from(Asset asset) {
+        return from(asset, null);
+    }
+
+    public static AssetResponse from(Asset asset, AssetPlacementResponse placement) {
         return new AssetResponse(asset.getId(), asset.getName(), asset.getPurchaseValue().amount(),
-                asset.getCondition(), asset.getNote(), asset.getCreatedAt(), asset.getUpdatedAt());
+                asset.getCondition(), asset.getNote(), asset.getCreatedAt(), asset.getUpdatedAt(), placement);
     }
 }

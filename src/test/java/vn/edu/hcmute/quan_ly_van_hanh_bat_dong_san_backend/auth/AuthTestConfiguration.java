@@ -18,9 +18,6 @@ public class AuthTestConfiguration {
     @Bean public org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy authTestMigrations(javax.sql.DataSource source) {
         return flyway -> {
             flyway.migrate();
-            // Legacy property entities are linked from Host but have no Flyway migration yet.
-            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                    new org.springframework.core.io.ClassPathResource("legacy-property-test-schema.sql")).execute(source);
         };
     }
 

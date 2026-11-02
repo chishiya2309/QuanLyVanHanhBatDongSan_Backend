@@ -1,0 +1,123 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 02. Phiên đăng nhập và phạm vi truy cập
+class AuthSession <<entity>> {
+  - id: UUID
+  - tokenHash: Hash
+  - expiresAt: DateTime
+  - revokedAt: DateTime [0..1]
+  - createdAt: Instant
+  - lastActivityAt: Instant
+  - absoluteExpiresAt: Instant
+  --
+  + revoke(at: DateTime): void
+  + isValid(at: DateTime): Boolean
+  + recordActivity(at: Instant): void
+  + rotate(newHash: Hash): void
+}
+class RefreshTokenHistory <<entity>> {
+  - tokenHash: Hash
+  - replacedAt: Instant
+}
+class PendingExternalLogin <<entity>> {
+  - id: UUID
+  - providerSubject: String
+  - expiresAt: Instant
+  - consumedAt: Instant [0..1]
+  --
+  + isValid(at: Instant): Boolean
+  + consume(at: Instant): void
+}
+class PasswordResetToken <<entity>> {
+  - id: UUID
+  - tokenHash: Hash
+  - expiresAt: DateTime
+  - usedAt: DateTime [0..1]
+  - createdAt: Instant
+  - invalidatedAt: Instant [0..1]
+  --
+  + consume(at: DateTime): void
+  + isValid(at: Instant): Boolean
+}
+interface PasswordResetService {
+  + requestReset(email: String): void
+  + validateToken(token: String): void
+  + reset(request: ResetPasswordRequest): void
+}
+class PasswordResetServiceImpl <<service>>
+interface PasswordResetTransactionService {
+  + issue(email: String): Optional<IssuedReset>
+  + validateToken(token: String): void
+  + reset(request: ResetPasswordRequest): void
+}
+class PasswordResetTransactionServiceImpl <<service>>
+interface PasswordResetEmailService {
+  + send(recipient: String, token: String): void
+}
+class BrevoPasswordResetEmailServiceImpl <<service>>
+class AuthorizationService <<service>> {
+  + require(p: Principal, resource: ResourceScope): void
+  + scopedQuery(p: Principal): ScopedQuery
+}
+class Principal <<value>> {
+  + accountId: UUID {readOnly}
+  + role: AccountRole {readOnly}
+  + hostId: UUID [0..1] {readOnly}
+  + customerId: UUID [0..1] {readOnly}
+}
+class ScopedQuery <<value>> {
+  + hostId: UUID [0..1] {readOnly}
+  + customerId: UUID [0..1] {readOnly}
+  + filter: String [0..1]
+  + page: Integer
+  + pageSize: Integer
+}
+class Account <<reference>> {
+}
+class AuthService <<reference>> {
+}
+class HostAccountManagementServiceImpl <<service>> {
+  + lockHost(accountId: UUID): void
+  + unlockHost(accountId: UUID): void
+}
+Account "1" -- "0..*" AuthSession : sessions
+AuthSession "1" -- "0..*" RefreshTokenHistory : replacedTokens
+Account "1" -- "0..*" PasswordResetToken : resetTokens
+AuthService ..> AuthSession
+AuthService ..> PasswordResetToken
+HostAccountManagementServiceImpl ..> Account : ACTIVE ↔ LOCKED
+HostAccountManagementServiceImpl ..> AuthSession : revoke all when locked
+PasswordResetServiceImpl ..|> PasswordResetService
+PasswordResetTransactionServiceImpl ..|> PasswordResetTransactionService
+BrevoPasswordResetEmailServiceImpl ..|> PasswordResetEmailService
+PasswordResetServiceImpl ..> PasswordResetTransactionService : commit before email
+PasswordResetServiceImpl ..> PasswordResetEmailService
+PasswordResetTransactionServiceImpl ..> PasswordResetToken
+PasswordResetTransactionServiceImpl ..> Account
+PasswordResetTransactionServiceImpl ..> AuthSession : revoke all
+AuthorizationService ..> Principal
+AuthorizationService ..> ScopedQuery
+AuthorizationService ..> Account
+AuthSession -[hidden]right- Account
+Account -[hidden]right- PasswordResetToken
+Principal -[hidden]right- AuthorizationService
+AuthorizationService -[hidden]right- ScopedQuery
+legend bottom
+1. Session, reset token và notification receipt đều tham chiếu một Account. Chỉ token hash được lưu.
+2. Principal/scoped query do hệ thống xác thực tạo ra. Mọi ID tài nguyên được kiểm tra cùng Host; Customer thêm phạm vi customerId.
+3. Tên đăng nhập duy nhất; reset gửi tới email của tài khoản được chọn, tránh nhầm khi nhiều hồ sơ dùng cùng email.
+4. tokenHash của AuthSession là hash refresh token hiện hành; lịch sử đã thay thế được giữ đến hết thời hạn tuyệt đối 30 ngày. Reuse thu hồi toàn phiên.
+5. expiresAt = min(lastActivityAt + 7 ngày, createdAt + 30 ngày). Refresh, /me và polling nền không cập nhật hoạt động.
+6. PendingExternalLogin dùng một lần, hết hạn sau 5 phút; ID chỉ nằm trong HttpSession của luồng OIDC đã xác minh. Liên kết và tạo phiên cùng transaction.
+7. ScopedQuery không có hostId chỉ dành cho ADMIN; HOST/CUSTOMER bắt buộc phạm vi do Backend tạo. JWT được đối chiếu phiên/Account trên mỗi request.
+8. UC06: token ngẫu nhiên 32 byte, chỉ lưu SHA-256; hiệu lực 30 phút, dùng một lần. Yêu cầu mới giữ nguyên thời hạn token cũ.
+9. Reset khóa Account rồi token; cập nhật mật khẩu, usedAt, invalidatedAt của token còn lại và thu hồi mọi phiên trong cùng transaction.
+10. Brevo chỉ nhận email sau commit phát hành. API công khai vẫn yêu cầu CSRF; kiểm tra liên kết không tiêu thụ token; không tự đăng nhập.
+11. UC07: khóa Account HOST và thu hồi mọi phiên chưa bị thu hồi trong cùng transaction. JWT cũ bị từ chối sau commit. Mở khóa không khôi phục phiên; Host phải đăng nhập mới.
+endlegend
+@enduml

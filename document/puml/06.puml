@@ -1,0 +1,68 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 06. Bàn giao và thanh lý hợp đồng
+class HandoverReport <<entity>> {
+  - id: UUID
+  - type: HandoverType
+  - occurredAt: DateTime
+  - roomCondition: String
+  - confirmed: Boolean
+  --
+  + addAsset(item: AssetCondition): void
+  + addMeter(item: MeterSnapshot): void
+  + confirm(): void
+}
+class AssetCondition <<value>> {
+  - condition: AssetState
+  - note: String [0..1]
+}
+class MeterSnapshot <<value>> {
+  - indexValue: Decimal
+  - recordedAt: DateTime
+}
+class TerminationRecord <<entity>> {
+  - id: UUID
+  - endedAt: Date
+  - depositHeld: Money
+  - refundDue: Money
+  - debtRemaining: Money
+  - status: SettlementStatus
+  --
+  + confirm(result: Settlement): void
+}
+class HandoverService <<service>> {
+  + create(tenancyId: UUID, type: HandoverType): HandoverReport
+  + confirm(reportId: UUID): void
+}
+class RoomTenancy <<reference>> {
+}
+class Asset <<reference>> {
+}
+class RoomService <<reference>> {
+}
+class RentalContract <<reference>> {
+}
+RoomTenancy "1" -- "0..*" HandoverReport : reports
+HandoverReport "1" *-- "0..*" AssetCondition : assetItems
+HandoverReport "1" *-- "0..*" MeterSnapshot : meterItems
+Asset "1" -- "0..*" AssetCondition : snapshotOf
+RoomService "1" -- "0..*" MeterSnapshot : snapshotOf
+RentalContract "1" *-- "0..1" TerminationRecord : settlement
+HandoverService ..> HandoverReport
+RoomTenancy -[hidden]right- HandoverReport
+HandoverReport -[hidden]right- HandoverService
+Asset -[hidden]right- AssetCondition
+AssetCondition -[hidden]right- MeterSnapshot
+RentalContract -[hidden]right- TerminationRecord
+TerminationRecord -[hidden]right- RoomService
+legend bottom
+1. HandoverReport sở hữu các dòng snapshot; các Asset/RoomService được tham chiếu qua association, không có composite owner thứ hai.
+2. Sau confirm không sửa snapshot. Nhận/trả phòng lưu đúng tenancy; snapshot đồng hồ không tính phí thêm lần nữa.
+3. Thanh lý lấy cọc thực nhận/hoàn, giữ hóa đơn còn nợ. Kết thúc thuê và hoàn tất quyết toán là hai mốc khác nhau.
+endlegend
+@enduml

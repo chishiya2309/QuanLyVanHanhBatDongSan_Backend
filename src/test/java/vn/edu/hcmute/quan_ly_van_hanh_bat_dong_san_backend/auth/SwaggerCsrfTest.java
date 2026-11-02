@@ -32,6 +32,38 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void placementApiDocumentsCookieCsrfConflictsAndIndependentHistorySchemas() throws Exception {
+        var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
+        for (String suffix : List.of("placements", "transfers", "history")) {
+            boolean read = suffix.equals("history");
+            String operation = "$.paths['/api/v1/assets/{assetId}/" + suffix + "']." + (read ? "get" : "post");
+            docs.andExpect(jsonPath(operation + ".security[0].accessCookie").isArray());
+            for (String code : List.of("400", "401", "403", "404", "500"))
+                docs.andExpect(jsonPath(operation + ".responses['" + code + "']").exists());
+            docs.andExpect(jsonPath(operation + ".responses['" + (suffix.equals("placements") ? "201" : "200") + "']").exists());
+            if (read) docs.andExpect(jsonPath(operation + ".security[0].csrfHeader").doesNotExist());
+            else docs.andExpect(jsonPath(operation + ".security[0].csrfHeader").isArray())
+                    .andExpect(jsonPath(operation + ".responses['409']").exists());
+        }
+        docs.andExpect(jsonPath("$.components.schemas.AssetResponse.properties.currentPlacement").exists())
+                .andExpect(jsonPath("$.components.schemas.TransferAssetRequest.required").value(org.hamcrest.Matchers.hasItem("sourcePlacementId")))
+                .andExpect(jsonPath("$.components.schemas.AssetHistoryResponse.properties.locationHistory.type").value("array"))
+                .andExpect(jsonPath("$.components.schemas.AssetHistoryResponse.properties.conditionHistory.type").value("array"))
+                .andExpect(jsonPath("$.components.schemas.AssetConditionHistoryItemResponse.properties.placementId").exists());
+        var document = new tools.jackson.databind.ObjectMapper().readTree(docs.andReturn().getResponse().getContentAsString());
+        for (String suffix : List.of("placements", "transfers", "history")) {
+            String status = suffix.equals("placements") ? "201" : "200";
+            var content = document.get("paths").get("/api/v1/assets/{assetId}/" + suffix)
+                    .get(suffix.equals("history") ? "get" : "post").get("responses").get(status).get("content");
+            var example = content.get(content.propertyNames().iterator().next()).get("example");
+            assertEquals(Integer.parseInt(status), example.get("status").asInt());
+            if (suffix.equals("history")) {
+                assertEquals(0, example.get("data").get("locationHistory").size());
+                assertEquals(0, example.get("data").get("conditionHistory").size());
+            } else assertEquals("GOOD", example.get("data").get("conditionAtStart").asText());
+        }
+    }
+
     @Test void assetsDocumentFiveEndpointsPaginationAndCookieCsrfTogether() throws Exception {
         var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
         for (String endpoint : List.of("/api/v1/assets.get", "/api/v1/assets/{assetId}.get",

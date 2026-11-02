@@ -1,0 +1,76 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 12. Thu chi và tiền cọc
+class CashEntry <<entity>> {
+  - id: UUID
+  - direction: CashDirection
+  - amount: Money
+  - affectsProfit: Boolean
+  - occurredAt: DateTime
+  - recordedAt: DateTime
+  - propertyScope: PropertyScope [0..1]
+  - origin: EntryOrigin
+  - note: String [0..1]
+  - idempotencyKey: String [0..1]
+  --
+  + reversal(reason: String): CashEntry
+}
+class CashCategory <<entity>> {
+  - id: UUID
+  - name: String
+  - direction: CashDirection
+  - defaultAffectsProfit: Boolean
+  - active: Boolean
+  --
+  + deactivate(): void
+}
+class EntryAttachment <<entity>> {
+  - id: UUID
+  - fileUrl: URL
+  - uploadedAt: DateTime
+}
+class FinanceService <<service>> {
+  + record(cmd: CashEntryCmd): CashEntry
+  + receiveDeposit(cmd: DepositCashCmd): CashEntry
+  + refundDeposit(cmd: DepositCashCmd): CashEntry
+  + attach(entryId: UUID, file: FileRef): EntryAttachment
+  + search(q: ScopedQuery): List<CashEntry>
+}
+class PropertyScope <<value>> {
+  + areaId: UUID [0..1] {readOnly}
+  + buildingId: UUID [0..1] {readOnly}
+  + roomId: UUID [0..1] {readOnly}
+}
+class Payment <<reference>> {
+}
+class FundingSource <<reference>> {
+}
+abstract class Contract <<reference>> {
+}
+class TerminationRecord <<reference>> {
+}
+Payment "0..1" -- "0..1" CashEntry : originalReceipt
+FundingSource "1" -- "0..*" CashEntry : entries
+CashCategory "1" -- "0..*" CashEntry : category
+Contract "0..1" -- "0..*" CashEntry : depositEntries
+TerminationRecord "0..1" -- "0..*" CashEntry : settlementEntries
+CashEntry "1" *-- "0..*" EntryAttachment : evidence
+CashEntry "0..1" *-- "0..1" PropertyScope : historicalScope
+FinanceService ..> CashEntry
+Payment -[hidden]right- CashEntry
+CashEntry -[hidden]right- FundingSource
+Contract -[hidden]right- EntryAttachment
+EntryAttachment -[hidden]right- CashCategory
+TerminationRecord -[hidden]right- FinanceService
+FinanceService -[hidden]right- PropertyScope
+legend bottom
+1. Payment CONFIRMED có đúng một Thu gốc (ràng buộc có điều kiện). Reversal tham chiếu entry gốc, không xóa lịch sử; reversalOf là self-association 0..1 - 0..1.
+2. Nhận/hoàn cọc ảnh hưởng dòng tiền, affectsProfit=false. Chuyển cọc thành hợp đồng không thêm Thu; chưa tự động cấn cọc.
+3. PropertyScope chụp khu vực/tòa nhà/phòng lúc ghi. Giao dịch bank chờ hạch toán được báo riêng, không tính như thanh toán hóa đơn thành công.
+endlegend
+@enduml

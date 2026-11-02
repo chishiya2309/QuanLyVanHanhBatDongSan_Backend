@@ -20,7 +20,7 @@ import java.util.Date;
 import java.util.Map;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.*;
 
-/** UC17-specific advice takes precedence without changing other use cases' error contracts. */
+/** Asset advice for UC17/UC18 takes precedence without changing other use cases' error contracts. */
 @RestControllerAdvice(assignableTypes = AssetController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
@@ -38,7 +38,7 @@ public class AssetExceptionHandling {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof JacksonException mapping && !mapping.getPath().isEmpty()) {
                 String field = mapping.getPath().getLast().getPropertyName();
-                if (field != null && java.util.Set.of("name", "purchaseValue", "condition", "note").contains(field)) {
+                if (field != null && java.util.Set.of("name", "purchaseValue", "condition", "note", "roomId", "sourcePlacementId").contains(field)) {
                     String message = switch (field) {
                         case "purchaseValue" -> VALUE_INVALID;
                         case "condition" -> CONDITION_INVALID;
@@ -69,6 +69,12 @@ public class AssetExceptionHandling {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> unexpected(Exception failure, HttpServletRequest request) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException constraint
+                    && java.util.Set.of("ex_asset_placements_no_overlap", "ck_asset_placements_time")
+                    .contains(constraint.getConstraintName() == null ? "" : constraint.getConstraintName()))
+                return error(HttpStatus.CONFLICT, PLACEMENT_TIME_INVALID, Map.of(), request);
+        }
         // Includes exceptions raised by the transaction proxy during flush/commit.
         log.error("Asset operation failed: exceptionType={}", failure.getClass().getSimpleName());
         String path = request.getRequestURI().substring(request.getContextPath().length());

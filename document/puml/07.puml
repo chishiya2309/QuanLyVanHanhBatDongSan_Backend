@@ -1,0 +1,88 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 07. Danh mục dịch vụ và lịch sử giá
+class Service <<entity>> {
+  - id: UUID
+  - name: String
+  - unit: String
+  - method: ChargeMethod
+  - active: Boolean
+  - /defaultPrice: Money
+  --
+  + revisePrice(price: Money, at: DateTime): PriceRevision
+  + updateInfo(name: String, unit: String): void
+  + deactivate(): void
+  + configureMethod(method: ChargeMethod): void
+  + activate(): void
+}
+class BuildingService <<entity>> {
+  - id: UUID
+  - defaultForNewRoom: Boolean
+  - /unitPrice: Money [0..1]
+  - /prorate: Boolean
+  --
+  + reviseTerms(terms: PriceTerms, at: DateTime): PriceRevision
+  + setDefault(enabled: Boolean): void
+}
+class RoomService <<entity>> {
+  - id: UUID
+  - appliedFrom: Date
+  - defaultQuantity: Decimal
+  - /overridePrice: Money [0..1]
+  - /active: Boolean
+  --
+  + reviseTerms(terms: PriceTerms, at: DateTime): PriceRevision
+  + changeDefaultQuantity(q: Decimal): void
+  + setEnabled(enabled: Boolean, at: DateTime): void
+}
+class PriceRevision <<entity>> {
+  - id: UUID
+  - effectiveFrom: DateTime
+  - effectiveTo: DateTime [0..1]
+  - unitPrice: Money [0..1]
+  - prorate: Boolean [0..1]
+  - enabled: Boolean
+}
+class ServiceCatalogService <<service>> {
+  + list(q: ScopedQuery): List<Service>
+  + create(name: String, unit: String, method: ChargeMethod, terms: PriceTerms): Service
+  + configureBuilding(buildingId: UUID, serviceId: UUID, terms: PriceTerms): BuildingService
+  + revisePrice(owner: PricingOwner, terms: PriceTerms): PriceRevision
+  + applyDefaults(roomId: UUID): List<RoomService>
+  + applyToRoom(roomId: UUID, serviceId: UUID, terms: PriceTerms): RoomService
+}
+class PricingService <<service>> {
+  + quote(period: BillingPeriod, service: RoomService): ChargeQuote
+  + resolveRate(service: RoomService, at: DateTime): ResolvedRate
+  + buildContext(period: BillingPeriod, service: RoomService): ChargeContext
+}
+class Building <<reference>> {
+}
+class Room <<reference>> {
+}
+Building "1" -- "0..*" BuildingService : defaults
+Service "1" -- "0..*" BuildingService : appliesTo
+Room "1" -- "0..*" RoomService : services
+Service "1" -- "0..*" RoomService : appliesTo
+Service "0..1" *-- "1..*" PriceRevision : catalogPrices
+BuildingService "0..1" *-- "1..*" PriceRevision : buildingPrices
+RoomService "0..1" *-- "1..*" PriceRevision : roomPrices
+ServiceCatalogService ..> Service
+PricingService ..> PriceRevision
+PricingService ..> RoomService
+Building -[hidden]right- Service
+Service -[hidden]right- Room
+BuildingService -[hidden]right- PriceRevision
+PriceRevision -[hidden]right- RoomService
+ServiceCatalogService -[hidden]right- PricingService
+legend bottom
+1. PriceRevision có đúng một composite owner: Service hoặc BuildingService hoặc RoomService (XOR). Bội số 0..1 ở mỗi owner không cho phép nhiều owner cùng lúc.
+2. Giá hiệu lực: phòng > tòa nhà > danh mục; null ở mức dưới nghĩa là kế thừa. Nội dung revision không ghi đè, khoảng hiệu lực không chồng.
+3. Giá theo đầu chu kỳ hợp đồng gốc; sửa giữa kỳ áp dụng kỳ tiếp theo. Cấu hình mới giữa kỳ dùng revision ban đầu và ghi basisDate.
+endlegend
+@enduml

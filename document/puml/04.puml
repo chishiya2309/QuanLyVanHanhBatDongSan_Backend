@@ -1,0 +1,145 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 04. Tài sản và hai loại lịch sử
+class Asset <<entity>> {
+  - id: UUID
+  - name: String
+  - purchaseValue: Money
+  - condition: AssetState
+  - note: String [0..1]
+  - createdAt: Instant
+  - updatedAt: Instant
+  --
+  + update(name: String, value: Money, note: String, at: Instant): void
+  + recordCondition(condition: AssetState, note: String, actor: Account, at: Instant, placement: AssetPlacement): AssetConditionRecord
+}
+class AssetPlacement <<entity UC18>> {
+  - id: UUID
+  - fromAt: Instant
+  - toAt: Instant [0..1]
+  - conditionAtStart: AssetState
+  --
+  + end(at: Instant): void
+  + isEffectiveAt(at: Instant): boolean
+}
+class AssetConditionRecord <<entity>> {
+  - id: UUID
+  - condition: AssetState
+  - recordedAt: Instant
+  - note: String [0..1]
+}
+interface AssetService <<UC17 UC18 service>> {
+  + listAssets(query: AssetSearchQuery): PageResponse<AssetResponse>
+  + getAsset(assetId: UUID): AssetResponse
+  + createAsset(request: CreateAssetRequest): AssetResponse
+  + updateAsset(assetId: UUID, request: UpdateAssetRequest): AssetResponse
+  + recordCondition(assetId: UUID, request: RecordAssetConditionRequest): AssetConditionRecordResponse
+  + assignAsset(assetId: UUID, request: AssignAssetPlacementRequest): AssetPlacementResponse
+  + transferAsset(assetId: UUID, request: TransferAssetRequest): AssetPlacementResponse
+  + history(assetId: UUID): AssetHistoryResponse
+}
+class AssetServiceImpl <<implementation>>
+class AssetController <<REST API>>
+class AssetSearchQuery <<DTO>> {
+  + page: int = 0
+  + size: int = 20
+  + q: String [0..1]
+}
+class AssetResponse <<DTO>> {
+  + assetId: UUID
+  + name: String
+  + purchaseValue: BigDecimal
+  + condition: AssetState
+  + note: String [0..1]
+  + createdAt: Instant
+  + updatedAt: Instant
+  + currentPlacement: AssetPlacementResponse [0..1]
+}
+class AssetConditionRecordResponse <<DTO>> {
+  + recordId: UUID
+  + assetId: UUID
+  + condition: AssetState
+  + recordedAt: Instant
+  + recordedByAccountId: UUID
+  + note: String [0..1]
+}
+class Host <<reference>> {
+}
+class Room <<reference>> {
+}
+class Account <<reference>> {
+}
+class AssignAssetPlacementRequest <<DTO>> {
+  + roomId: UUID
+}
+class TransferAssetRequest <<DTO>> {
+  + roomId: UUID
+  + sourcePlacementId: UUID
+}
+class AssetPlacementResponse <<DTO>> {
+  + placementId: UUID
+  + assetId: UUID
+  + roomId: UUID
+  + roomCode: String
+  + roomName: String
+  + fromAt: Instant
+  + toAt: Instant [0..1]
+  + conditionAtStart: AssetState
+}
+class AssetHistoryResponse <<DTO>> {
+  + assetId: UUID
+  + locationHistory: List<AssetPlacementResponse>
+  + conditionHistory: List<AssetConditionHistoryItemResponse>
+}
+class AssetConditionHistoryItemResponse <<DTO>> {
+  + recordId: UUID
+  + assetId: UUID
+  + condition: AssetState
+  + recordedAt: Instant
+  + recordedByAccountId: UUID
+  + note: String [0..1]
+  + placementId: UUID [0..1]
+  + roomId: UUID [0..1]
+  + roomCode: String [0..1]
+  + roomName: String [0..1]
+}
+Host "1" -- "0..*" Asset : assets
+Asset "1" *-- "0..*" AssetPlacement : placements
+Room "1" -- "0..*" AssetPlacement : location
+Asset "1" *-- "0..*" AssetConditionRecord : inspections
+AssetPlacement "0..1" -- "0..*" AssetConditionRecord : atLocation
+Account "1" -- "0..*" AssetConditionRecord : recordedBy
+AssetService ..> Asset
+AssetController ..> AssetService
+AssetServiceImpl ..|> AssetService
+AssetServiceImpl ..> AssetConditionRecord
+AssetService ..> AssetSearchQuery
+AssetService ..> AssetResponse
+AssetService ..> AssetConditionRecordResponse
+AssetServiceImpl ..> AssetPlacement
+AssetService ..> AssignAssetPlacementRequest
+AssetService ..> TransferAssetRequest
+AssetService ..> AssetHistoryResponse
+AssetResponse ..> AssetPlacementResponse
+AssetHistoryResponse ..> AssetPlacementResponse
+AssetHistoryResponse ..> AssetConditionHistoryItemResponse
+Host -[hidden]right- Asset
+Asset -[hidden]right- AssetService
+Room -[hidden]right- AssetPlacement
+AssetPlacement -[hidden]right- AssetConditionRecord
+legend bottom
+1. AssetPlacement là lịch sử vị trí; AssetConditionRecord là lịch sử tình trạng. Kiểm tra tài sản trong cùng phòng không mở placement mới.
+2. Một tài sản không có hai placement chồng nhau. Di chuyển khóa tài sản, kết thúc vị trí cũ và mở vị trí mới cùng transaction.
+3. Mỗi condition record lưu người ghi nhận và thời điểm; có thể không có placement khi tài sản đang chưa gán phòng.
+4. UC17: tài sản mới GOOD cùng một bản ghi ban đầu; Money là VND nguyên không âm. Sửa thông tin chung không tạo lịch sử tình trạng.
+5. UC17: danh sách phân trang tại DB, tìm tên hoặc ghi chú theo Host; cập nhật và ghi nhận tình trạng dùng chung khóa Asset.
+6. UC18: gán/chuyển không đổi tình trạng hoặc thêm condition record. sourcePlacementId phát hiện nguồn cũ; server xác định thời gian UTC microsecond.
+7. UC18: lịch sử vị trí và tình trạng độc lập; liên kết null không suy ra phòng hiện tại. Ghi nhận mới liên kết placement hiệu lực.
+8. Flyway V6-V7: schema phòng, FK cùng Asset và GiST exclusion [fromAt,toAt) chống chồng lấn; khóa Asset dùng chung UC17-UC18.
+endlegend
+@enduml
