@@ -278,6 +278,14 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
+        return errorResponse;
+    }
+
     @ExceptionHandler(HttpServerErrorException.InternalServerError.class)
     @ApiResponses(value = {
             @ApiResponse(responseCode = "500", description = "Internal Server Error", content = {
@@ -310,6 +318,14 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
+        return errorResponse;
+    }
+
     @ExceptionHandler(InvalidDataException.class)
     @ApiResponses(value = {
             @ApiResponse(responseCode = "409", description = "Conflict", content = {
@@ -332,6 +348,22 @@ public class GlobalExceptionHandling {
         errorResponse.setError(CONFLICT.getReasonPhrase());
         errorResponse.setMessage(e.getMessage());
 
+        return errorResponse;
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
+        return errorResponse;
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
         return errorResponse;
     }
 
@@ -362,6 +394,14 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
+        return errorResponse;
+    }
+
     @ExceptionHandler({ InternalAuthenticationServiceException.class,
             org.springframework.security.authentication.BadCredentialsException.class })
     @ApiResponses(value = {
@@ -385,6 +425,14 @@ public class GlobalExceptionHandling {
         errorResponse.setError(UNAUTHORIZED.getReasonPhrase());
         errorResponse.setMessage("Username or password is incorrect");
 
+        return errorResponse;
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
         return errorResponse;
     }
 
@@ -479,6 +527,14 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
+        return errorResponse;
+    }
+
     private ErrorResponse hostAccountError(HttpStatus status, String message, WebRequest request) {
         ErrorResponse response = baseErrorResponse(status, request);
         response.setMessage(message);
@@ -546,6 +602,14 @@ public class GlobalExceptionHandling {
         errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
         errorResponse.setStatus(status.value());
         errorResponse.setError(status.getReasonPhrase());
+        return errorResponse;
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
+        errorResponse.setMessage(e.getMessage());
         return errorResponse;
     }
 }

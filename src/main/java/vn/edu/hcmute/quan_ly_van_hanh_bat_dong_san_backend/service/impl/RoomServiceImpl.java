@@ -8,8 +8,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PropertyMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRoomRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateRoomRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RoomDetailResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RoomResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.PropertyOperationException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ResourceNotFoundException;
@@ -24,8 +27,10 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.FloorRepos
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RoomRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PackageLimitService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomOccupancyChecker;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomService;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,6 +45,7 @@ public class RoomServiceImpl implements RoomService {
     private final BuildingRepository buildingRepository;
     private final HostRepository hostRepository;
     private final PackageLimitService packageLimitService;
+    private final RoomOccupancyChecker roomOccupancyChecker;
 
     @Override
     public List<RoomResponse> getRoomsByBuilding(UUID buildingId) {
@@ -112,14 +118,159 @@ public class RoomServiceImpl implements RoomService {
         } catch (ConflictException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Lỗi khi lưu phòng mới roomId: {}", e.getMessage(), e);
+            log.error("Lỗi khi lưu phòng mới: {}", e.getMessage(), e);
             throw new PropertyOperationException(PropertyMessages.ROOM_CREATE_FAILED, e);
+        }
+    }
+
+    @Override
+    public RoomDetailResponse getRoomDetail(UUID buildingId, UUID roomId) {
+        UUID hostId = getCurrentHostId();
+        log.info("Lấy chi tiết phòng: buildingId={}, roomId={}, hostId={}", buildingId, roomId, hostId);
+
+        // Xác minh tòa nhà thuộc quyền quản lý của Host (Ngoại lệ 4d)
+        verifyBuildingOwnership(buildingId, hostId);
+
+        // Tìm phòng và xác minh quyền sở hữu của Host (Ngoại lệ 4c)
+        Room room = findRoomOwnedByHost(roomId, hostId);
+
+        // Xác minh quan hệ phân cấp phòng - tòa nhà (Ngoại lệ 10c)
+        verifyRoomHierarchy(room, buildingId);
+
+        boolean hasActive = roomOccupancyChecker.hasActiveContractOrReservation(roomId);
+        RoomStatus status = determineRoomStatus(room);
+        return RoomDetailResponse.from(room, status, hasActive);
+    }
+
+    @Override
+    public RoomDetailResponse getRoomDetail(UUID roomId) {
+        UUID hostId = getCurrentHostId();
+        log.info("Lấy chi tiết phòng trực tiếp: roomId={}, hostId={}", roomId, hostId);
+
+        // Tìm phòng và xác minh quyền sở hữu của Host (Ngoại lệ 4c)
+        Room room = findRoomOwnedByHost(roomId, hostId);
+
+        boolean hasActive = roomOccupancyChecker.hasActiveContractOrReservation(roomId);
+        RoomStatus status = determineRoomStatus(room);
+        return RoomDetailResponse.from(room, status, hasActive);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RoomResponse updateRoom(UUID buildingId, UUID roomId, UpdateRoomRequest request) {
+        UUID hostId = getCurrentHostId();
+        log.info("Bắt đầu cập nhật phòng: buildingId={}, roomId={}, hostId={}", buildingId, roomId, hostId);
+
+        // Xác minh tòa nhà thuộc quyền quản lý của Host (Ngoại lệ 4d)
+        verifyBuildingOwnership(buildingId, hostId);
+
+        // Tìm phòng và xác minh quyền sở hữu của Host (Ngoại lệ 4c)
+        Room room = findRoomOwnedByHost(roomId, hostId);
+
+        // Xác minh quan hệ phân cấp phòng - tòa nhà (Ngoại lệ 10c)
+        verifyRoomHierarchy(room, buildingId);
+
+        return processUpdateRoom(room, request);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RoomResponse updateRoom(UUID roomId, UpdateRoomRequest request) {
+        UUID hostId = getCurrentHostId();
+        log.info("Bắt đầu cập nhật phòng trực tiếp: roomId={}, hostId={}", roomId, hostId);
+
+        // Tìm phòng và xác minh quyền sở hữu của Host (Ngoại lệ 4c)
+        Room room = findRoomOwnedByHost(roomId, hostId);
+
+        return processUpdateRoom(room, request);
+    }
+
+    private RoomResponse processUpdateRoom(Room room, UpdateRoomRequest request) {
+        // Ngoại lệ 10e: Kiểm tra các trường cấm thay đổi
+        if (request.hasDisallowedFields()) {
+            log.warn("Yêu cầu cập nhật phòng roomId={} chứa trường cấm thay đổi", room.getId());
+            throw new BadRequestException(PropertyMessages.ROOM_DISALLOWED_FIELD_CHANGE);
+        }
+
+        UUID roomId = room.getId();
+        boolean hasActive = roomOccupancyChecker.hasActiveContractOrReservation(roomId);
+
+        if (hasActive) {
+            // Ngoại lệ 10d: Nếu có hợp đồng/giữ chỗ còn hiệu lực, chỉ cho phép cập nhật giá thuê và tiền cọc mặc định
+            boolean codeChanged = request.getCode() != null
+                    && !request.getCode().trim().equalsIgnoreCase(room.getCode());
+            boolean nameChanged = request.getName() != null
+                    && !request.getName().trim().equals(room.getName());
+            boolean areaChanged = request.getArea() != null
+                    && request.getArea().compareTo(room.getArea()) != 0;
+
+            if (codeChanged || nameChanged || areaChanged) {
+                log.warn("Từ chối cập nhật phòng roomId={} vì đang có hợp đồng/giữ chỗ nhưng cố sửa thông tin cơ bản", roomId);
+                throw new ConflictException(PropertyMessages.ROOM_RESTRICTED_EDIT_CONFLICT);
+            }
+
+            room.updatePricingOnly(request.getDefaultRent(), request.getDefaultDeposit());
+        } else {
+            // Ngoại lệ 9d: Kiểm tra trùng mã phòng trong cùng tầng
+            String newCode = (request.getCode() != null && !request.getCode().isBlank())
+                    ? request.getCode().trim()
+                    : room.getCode();
+
+            if (!newCode.equalsIgnoreCase(room.getCode())) {
+                if (roomRepository.existsByFloorIdAndCodeIgnoreCaseAndIdNot(room.getFloor().getId(), newCode, roomId)) {
+                    log.warn("Mã phòng '{}' đã tồn tại trong floorId={}", newCode, room.getFloor().getId());
+                    throw new ConflictException(PropertyMessages.ROOM_CODE_DUPLICATE);
+                }
+            }
+
+            String newName = (request.getName() != null && !request.getName().isBlank())
+                    ? request.getName().trim()
+                    : room.getName();
+            BigDecimal newArea = request.getArea() != null ? request.getArea() : room.getArea();
+
+            room.updateFull(newCode, newName, newArea, request.getDefaultRent(), request.getDefaultDeposit());
+        }
+
+        try {
+            Room saved = roomRepository.save(room);
+            log.info("Cập nhật phòng thành công: roomId={}, code='{}'", saved.getId(), saved.getCode());
+            return RoomResponse.from(saved, determineRoomStatus(saved));
+        } catch (ConflictException | BadRequestException | ResourceNotFoundException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Lỗi khi lưu cập nhật phòng roomId={}: {}", roomId, e.getMessage(), e);
+            throw new PropertyOperationException(PropertyMessages.ROOM_UPDATE_FAILED, e);
+        }
+    }
+
+    private Room findRoomOwnedByHost(UUID roomId, UUID hostId) {
+        if (roomId == null) {
+            throw new ResourceNotFoundException(PropertyMessages.ROOM_NOT_FOUND_OR_FORBIDDEN);
+        }
+        return roomRepository.findByIdAndHostId(roomId, hostId)
+                .orElseThrow(() -> {
+                    log.warn("Phòng roomId={} không tồn tại hoặc không thuộc hostId={}", roomId, hostId);
+                    return new ResourceNotFoundException(PropertyMessages.ROOM_NOT_FOUND_OR_FORBIDDEN);
+                });
+    }
+
+    private void verifyRoomHierarchy(Room room, UUID buildingId) {
+        if (room.getFloor() == null || room.getFloor().getBuilding() == null
+                || !buildingId.equals(room.getFloor().getBuilding().getId())) {
+            log.warn("Phòng roomId={} không thuộc tòa nhà buildingId={}", room.getId(), buildingId);
+            throw new BadRequestException(PropertyMessages.ROOM_HIERARCHY_INVALID);
         }
     }
 
     private RoomStatus determineRoomStatus(Room room) {
         if (Boolean.TRUE.equals(room.getMaintenance())) {
             return RoomStatus.MAINTENANCE;
+        }
+        if (roomOccupancyChecker.hasActiveTenancy(room.getId())) {
+            return RoomStatus.OCCUPIED;
+        }
+        if (roomOccupancyChecker.hasActiveReservation(room.getId())) {
+            return RoomStatus.RESERVED;
         }
         // Khi mới tạo và chưa có hợp đồng thuê/đặt cọc, phòng ở trạng thái VACANT (Đang trống)
         return RoomStatus.VACANT;
@@ -151,4 +302,3 @@ public class RoomServiceImpl implements RoomService {
         return getCurrentSessionIdentity().principal().hostId();
     }
 }
-

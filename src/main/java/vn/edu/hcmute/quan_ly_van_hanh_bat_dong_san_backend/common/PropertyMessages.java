@@ -36,10 +36,17 @@ public final class PropertyMessages {
     public static final String ROOM_CREATE_FAILED = "Thêm phòng không thành công. Vui lòng thử lại sau";
     public static final String LOAD_ROOMS_FAILED = "Không thể tải danh sách phòng. Vui lòng thử lại sau";
 
+    // UC14 bổ sung
+    public static final String ROOM_NOT_FOUND_OR_FORBIDDEN = "Phòng không tồn tại hoặc không còn khả dụng";
+    public static final String ROOM_HIERARCHY_INVALID = "Quan hệ phòng - tầng - tòa nhà không hợp lệ";
+    public static final String ROOM_UPDATE_SUCCESS = "Cập nhật phòng thành công";
+    public static final String ROOM_UPDATE_FAILED = "Cập nhật phòng không thành công. Vui lòng thử lại sau";
+    public static final String ROOM_RESTRICTED_EDIT_CONFLICT = "Phòng đang có lượt thuê hoặc giữ chỗ còn hiệu lực; chỉ được cập nhật giá thuê và tiền cọc mặc định";
+    public static final String ROOM_DISALLOWED_FIELD_CHANGE = "Thông tin không được phép thay đổi trong chức năng này";
+
     // Ngoại lệ đồng thời
     public static final String DATA_CONCURRENT_CONFLICT = "Dữ liệu đã thay đổi. Vui lòng tải lại và thử lại";
 
     private PropertyMessages() {
     }
 }
-
