@@ -21,7 +21,7 @@ public record HostRegistrationRequest(
         @Schema(example = "host@example.com") String email,
 
         @NotBlank(message = PHONE_REQUIRED)
-        @Pattern(regexp = "^\\+[1-9][0-9]{1,14}$", message = INVALID_PHONE)
+        @Pattern(regexp = "^\\+[1-9]\\d{1,14}$", message = INVALID_PHONE)
         @Schema(description = "E.164: dấu + và tối đa 15 chữ số, bao gồm mã quốc gia", example = "+84901234567")
         String phoneNumber,
 

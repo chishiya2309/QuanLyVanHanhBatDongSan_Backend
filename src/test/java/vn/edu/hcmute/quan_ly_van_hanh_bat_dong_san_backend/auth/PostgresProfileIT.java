@@ -27,7 +27,7 @@ class PostgresProfileIT extends ProfileApiTest {
     }
 
     @Test void migrationV3PreservesExistingSchemaAndAddsProfiles() {
-        assertEquals(List.of("1", "2", "3", "4"), jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class));
+        assertEquals(List.of("1", "2", "3", "4", "5"), jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class));
         assertThrows(IllegalArgumentException.class, () -> new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.AdminProfile(
                 fixture(AccountRole.HOST, "user"), "Not admin", "not@example.test", null));
     }

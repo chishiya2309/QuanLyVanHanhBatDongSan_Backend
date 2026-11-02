@@ -7,5 +7,4 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record ProfileUpdateRequest(@Schema(hidden = true) Map<String, JsonNode> fields) {
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public ProfileUpdateRequest { fields = fields == null ? Map.of() : Map.copyOf(fields); }
-    @Override public String toString() { return "ProfileUpdateRequest[redacted]"; }
 }

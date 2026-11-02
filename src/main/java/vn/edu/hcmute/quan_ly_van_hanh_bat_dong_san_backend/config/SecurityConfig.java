@@ -68,7 +68,9 @@ public class SecurityConfig {
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
         http.addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
-                .cors(cors -> {}).csrf(config -> config.csrfTokenRepository(csrf)
+                .addFilterBefore(new AssetCacheControlFilter(), CsrfFilter.class)
+                .cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
+
                         .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
                             @Override public <O extends CsrfFilter> O postProcess(O filter) {
                                 // Cookie JWT requests need CSRF even though Resource Server adds a bearer-token exemption.
@@ -88,6 +90,7 @@ public class SecurityConfig {
                         .requestMatchers(AUTH_ROUTES.toArray(String[]::new)).permitAll()
                         .requestMatchers("/oauth2/authorization/google").permitAll()
                         .requestMatchers("/api/v1/admin/host-accounts", "/api/v1/admin/host-accounts/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/assets", "/api/v1/assets/**").hasRole("HOST")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))
