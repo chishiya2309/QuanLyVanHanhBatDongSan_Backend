@@ -34,4 +34,35 @@ public interface RoomRepository extends JpaRepository<Room, UUID> {
 
     @Query("SELECT r FROM Room r WHERE r.id = :id AND r.floor.building.area.host.id = :hostId")
     Optional<Room> findByIdAndHostId(@Param("id") UUID id, @Param("hostId") UUID hostId);
+
+    @Query("""
+        SELECT r FROM Room r
+        JOIN FETCH r.floor f
+        JOIN FETCH f.building b
+        JOIN FETCH b.area a
+        WHERE r.id = :id AND a.host.id = :hostId
+    """)
+    Optional<Room> findByIdAndHostIdWithHierarchy(@Param("id") UUID id, @Param("hostId") UUID hostId);
+
+    @Query("""
+        SELECT r FROM Room r
+        JOIN FETCH r.floor f
+        JOIN FETCH f.building b
+        JOIN FETCH b.area a
+        WHERE a.host.id = :hostId
+          AND (:areaId IS NULL OR a.id = :areaId)
+          AND (:buildingId IS NULL OR b.id = :buildingId)
+          AND (:floorId IS NULL OR f.id = :floorId)
+          AND (:keyword IS NULL OR :keyword = ''
+               OR LOWER(r.code) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(r.name) LIKE LOWER(CONCAT('%', :keyword, '%')))
+        ORDER BY b.name ASC, f.level ASC, r.code ASC
+    """)
+    List<Room> searchRooms(
+            @Param("hostId") UUID hostId,
+            @Param("areaId") UUID areaId,
+            @Param("buildingId") UUID buildingId,
+            @Param("floorId") UUID floorId,
+            @Param("keyword") String keyword
+    );
 }
