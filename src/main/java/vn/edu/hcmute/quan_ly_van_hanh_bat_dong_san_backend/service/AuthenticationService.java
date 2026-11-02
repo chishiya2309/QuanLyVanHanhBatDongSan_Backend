@@ -71,7 +71,7 @@ public class AuthenticationService {
         var account = accounts.lockByLoginNameNorm(request.loginName());
         boolean matches;
         try { matches = encoder.matches(request.password(), account.map(Account::getPasswordHash).orElse(dummyHash)); }
-        catch (IllegalArgumentException e) { matches = false; }
+        catch (IllegalArgumentException _) { matches = false; }
         if (account.isEmpty() || !matches) throw new AuthFailure(UNAUTHORIZED, INVALID_CREDENTIALS);
         SessionService.requireActive(account.get());
         return account.get();

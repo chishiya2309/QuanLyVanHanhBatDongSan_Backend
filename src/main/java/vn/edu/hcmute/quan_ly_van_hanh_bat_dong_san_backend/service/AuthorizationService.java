@@ -28,11 +28,12 @@ public class AuthorizationService {
     public void require(Principal principal, ResourceScope resource) {
         if (principal == null || principal.accountId() == null || principal.role() == null || resource == null)
             throw new AuthFailure(FORBIDDEN, ACCESS_DENIED);
+        final boolean equals = Objects.equals(principal.hostId(), resource.hostId());
         boolean permitted = switch (principal.role()) {
             case ADMIN -> true;
-            case HOST -> principal.hostId() != null && Objects.equals(principal.hostId(), resource.hostId());
+            case HOST -> principal.hostId() != null && equals;
             case CUSTOMER -> principal.hostId() != null && principal.customerId() != null
-                    && Objects.equals(principal.hostId(), resource.hostId())
+                    && equals
                     && Objects.equals(principal.customerId(), resource.customerId());
         };
         if (!permitted) throw new AuthFailure(FORBIDDEN, ACCESS_DENIED);
