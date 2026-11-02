@@ -2,7 +2,6 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.media.*;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.*;
@@ -11,7 +10,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.*;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ErrorResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PersonalProfileService;
 import java.util.*;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages.*;
@@ -21,14 +19,7 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.Profile
 @RequiredArgsConstructor
 @Tag(name = "Personal profile", description = "UC04 / FC-01-04, FC-01-05. Chỉ hồ sơ của tài khoản hiện tại; Customer chỉ xem, email chỉ xem.")
 @SecurityRequirement(name = "accessCookie")
-@ApiResponses({
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Dữ liệu hoặc trường cập nhật không hợp lệ", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = SESSION_INVALID),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Không có quyền cập nhật hoặc CSRF không hợp lệ"),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = NOT_FOUND),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = PHONE_DUPLICATE),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Lỗi lưu hồ sơ hoặc S3")
-})
+@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = NOT_FOUND)
 public class PersonalProfileController {
     private final PersonalProfileService profiles;
 

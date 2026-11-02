@@ -70,7 +70,7 @@ public class ProfilePatchValidator {
     private void phone(PatchField<String> phone, boolean required, Map<String, String> errors) {
         if (!phone.present()) return;
         if (required) required(phone, "phoneNumber", PHONE_REQUIRED, errors);
-        if (!errors.containsKey("phoneNumber") && phone.value() != null && !phone.value().matches("^\\+[1-9][0-9]{1,14}$"))
+        if (!errors.containsKey("phoneNumber") && phone.value() != null && !phone.value().matches("^\\+[1-9]\\d{1,14}$"))
             errors.put("phoneNumber", PHONE_INVALID);
     }
 
