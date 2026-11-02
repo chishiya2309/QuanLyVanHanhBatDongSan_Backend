@@ -8,6 +8,7 @@ import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.models.GroupedOpenApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -33,7 +34,7 @@ public class OpenApiConfig {
                 .build();
     }
 
-    @Bean public org.springdoc.core.customizers.OpenApiCustomizer authenticationSecurity() {
+    @Bean public OpenApiCustomizer authenticationSecurity() {
         return api -> {
             var hostList = api.getPaths() == null ? null : api.getPaths().get(HostAccountRoutes.BASE);
             if (hostList != null) {
@@ -54,6 +55,46 @@ public class OpenApiConfig {
                 addSuccessExample(hostDetail.getGet(), Map.of("status", 200, "message", HostAccountMessages.DETAIL_SUCCESS, "data", detail));
             }
             if (api.getPaths() != null) api.getPaths().forEach((path, item) -> {
+                if (vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetRoutes.matches(path)) {
+                    item.readOperationsMap().forEach((method, operation) -> {
+                        var requirement = new SecurityRequirement().addList("accessCookie");
+                        if (method == io.swagger.v3.oas.models.PathItem.HttpMethod.POST
+                                || method == io.swagger.v3.oas.models.PathItem.HttpMethod.PUT)
+                            requirement.addList("csrfHeader");
+                        operation.setSecurity(List.of(requirement));
+                        boolean condition = path.endsWith("/condition-records");
+                        boolean list = path.equals("/api/v1/assets") && method == io.swagger.v3.oas.models.PathItem.HttpMethod.GET;
+                        boolean create = method == io.swagger.v3.oas.models.PathItem.HttpMethod.POST;
+                        var exampleData = new LinkedHashMap<String, Object>();
+                        if (condition) {
+                            exampleData.put("recordId", "00000000-0000-0000-0000-000000000002");
+                            exampleData.put("assetId", "00000000-0000-0000-0000-000000000001");
+                            exampleData.put("condition", "DAMAGED");
+                            exampleData.put("recordedAt", "2026-11-01T00:00:05Z");
+                            exampleData.put("recordedByAccountId", "00000000-0000-0000-0000-000000000003");
+                            exampleData.put("note", "Máy không làm lạnh");
+                        } else if (list) {
+                            exampleData.putAll(Map.of("content", List.of(), "page", 0, "size", 20,
+                                    "totalElements", 0, "totalPages", 0, "first", true, "last", true));
+                        } else {
+                            exampleData.put("assetId", "00000000-0000-0000-0000-000000000001");
+                            exampleData.put("name", "Máy lạnh Panasonic");
+                            exampleData.put("purchaseValue", 8500000);
+                            exampleData.put("condition", "GOOD");
+                            exampleData.put("note", null);
+                            exampleData.put("createdAt", "2026-11-01T00:00:00Z");
+                            exampleData.put("updatedAt", "2026-11-01T00:00:00Z");
+                        }
+                        String message = condition ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.CONDITION_SUCCESS
+                                : list ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.LIST_SUCCESS
+                                : create ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.CREATE_SUCCESS
+                                : method == io.swagger.v3.oas.models.PathItem.HttpMethod.PUT
+                                    ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.UPDATE_SUCCESS
+                                    : vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages.DETAIL_SUCCESS;
+                        addSuccessExample(operation, create ? "201" : "200",
+                                Map.of("status", create ? 201 : 200, "message", message, "data", exampleData));
+                    });
+                }
                 if (vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes.matches(path)
                         && item.getPatch() != null) {
                     item.getPatch().setSecurity(List.of(new SecurityRequirement().addList("accessCookie").addList("csrfHeader")));
@@ -80,8 +121,12 @@ public class OpenApiConfig {
     }
 
     private static void addSuccessExample(Operation operation, Object example) {
+        addSuccessExample(operation, "200", example);
+    }
+
+    private static void addSuccessExample(Operation operation, String code, Object example) {
         if (operation == null) return;
-        var response = operation.getResponses().get("200");
+        var response = operation.getResponses().get(code);
         if (response == null || response.getContent() == null) return;
         response.getContent().values().forEach(content -> content.setExample(example));
     }

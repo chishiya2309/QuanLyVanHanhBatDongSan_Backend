@@ -11,11 +11,13 @@ public record ProfileStorageProperties(@DefaultValue("false") boolean enabled, @
         @DefaultValue("5242880") long maxBytes, @DefaultValue("25000000") long maxPixels,
         @DefaultValue({"JPEG", "PNG"}) Set<String> allowedFormats) {
     public ProfileStorageProperties {
+        bucket = bucket == null ? "" : bucket.strip();
+        region = region == null ? "" : region.strip();
         if (maxBytes <= 0 || maxPixels <= 0 || urlTtl == null || urlTtl.isNegative() || urlTtl.isZero()
                 || urlTtl.compareTo(Duration.ofDays(7)) > 0 || allowedFormats == null || allowedFormats.isEmpty()
                 || !Set.of("JPEG", "PNG").containsAll(allowedFormats))
             throw new IllegalArgumentException("Invalid profile image limits");
-        if (enabled && (bucket == null || bucket.isBlank() || region == null || region.isBlank()))
+        if (enabled && (bucket.isBlank() || region.isBlank()))
             throw new IllegalArgumentException("Profile S3 bucket and region are required when enabled");
     }
 }

@@ -24,18 +24,12 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAcc
 @PreAuthorize("hasRole('ADMIN')")
 @SecurityRequirement(name = "accessCookie")
 @Tag(name = "Host Account Management", description = "UC07 / FC-01-08: Admin quản lý tài khoản Host")
-@ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = SESSION_INVALID,
-                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = FORBIDDEN,
-                content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-})
 public class HostAccountManagementController {
     private final HostAccountManagementService service;
 
     @GetMapping
     @Operation(summary = "Xem danh sách tài khoản Host", description = "Gồm ACTIVE và LOCKED; sắp xếp createdAt giảm dần, accountId tăng dần. Danh sách trống trả 200 và data: [].")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = LIST_SUCCESS),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = LIST_FAILURE,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -47,7 +41,7 @@ public class HostAccountManagementController {
 
     @GetMapping("/{accountId}")
     @Operation(summary = "Xem chi tiết tài khoản Host", description = "accountId là ID của Account. Phân biệt loginEmail với businessEmail; dữ liệu tùy chọn không có giá trị trả null.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = DETAIL_SUCCESS),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = INVALID_DATA + "; " + WRONG_ROLE,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -64,7 +58,7 @@ public class HostAccountManagementController {
 
     @PatchMapping("/{accountId}/lock")
     @Operation(summary = "Khóa tài khoản Host", description = "Yêu cầu CSRF. ACTIVE → LOCKED và thu hồi mọi phiên trong cùng transaction. JWT cũ bị từ chối ngay sau commit; tài khoản đã LOCKED trả 409.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = LOCK_SUCCESS,
                     content = @Content(examples = @ExampleObject(value = "{\"status\":200,\"message\":\"Khóa tài khoản Host thành công\",\"data\":null}"))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = INVALID_DATA + "; " + WRONG_ROLE,
@@ -83,7 +77,7 @@ public class HostAccountManagementController {
 
     @PatchMapping("/{accountId}/unlock")
     @Operation(summary = "Mở khóa tài khoản Host", description = "Yêu cầu CSRF. LOCKED → ACTIVE, không khôi phục phiên đã thu hồi và không cấp token. Host phải đăng nhập mới; tài khoản đã ACTIVE trả 409.")
-    @ApiResponses({
+    @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = UNLOCK_SUCCESS,
                     content = @Content(examples = @ExampleObject(value = "{\"status\":200,\"message\":\"Mở khóa tài khoản Host thành công\",\"data\":null}"))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = INVALID_DATA + "; " + WRONG_ROLE,

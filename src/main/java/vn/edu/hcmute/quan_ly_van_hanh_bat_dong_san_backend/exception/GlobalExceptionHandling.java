@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -469,14 +470,7 @@ public class GlobalExceptionHandling {
             return ResponseEntity.status(INTERNAL_SERVER_ERROR).body(response);
         }
         if (isUc02(request)) {
-            boolean conflict = false;
-            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-                if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
-                        && "23505".equals(violation.getSQLState())
-                        && ("uk_external_provider_subject".equals(violation.getConstraintName())
-                                || "uk_external_account_provider".equals(violation.getConstraintName())))
-                    conflict = true;
-            }
+            boolean conflict = isConflict(e);
             ErrorResponse response = baseErrorResponse(conflict ? CONFLICT : INTERNAL_SERVER_ERROR, request);
             response.setMessage(conflict
                     ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.GOOGLE_CONFLICT
@@ -497,6 +491,18 @@ public class GlobalExceptionHandling {
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
         errorResponse.setMessage("Dữ liệu không hợp lệ hoặc đã tồn tại. Vui lòng kiểm tra lại.");
         return ResponseEntity.badRequest().body(errorResponse);
+    }
+
+    private static boolean isConflict(DataIntegrityViolationException e) {
+        boolean conflict = false;
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                    && "23505".equals(violation.getSQLState())
+                    && ("uk_external_provider_subject".equals(violation.getConstraintName())
+                            || "uk_external_account_provider".equals(violation.getConstraintName())))
+                conflict = true;
+        }
+        return conflict;
     }
 
     @ExceptionHandler(Exception.class)
