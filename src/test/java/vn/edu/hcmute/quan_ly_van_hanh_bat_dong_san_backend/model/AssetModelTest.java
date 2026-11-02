@@ -31,4 +31,35 @@ class AssetModelTest {
         assertEquals(now, asset.getCreatedAt());
         assertEquals(now.plusSeconds(2), asset.getUpdatedAt());
     }
+
+    @Test void placementsHaveHalfOpenBoundariesAndImmutableConditionSnapshots() {
+        var host = ModelFixtures.host("placement-owner");
+        var at = Instant.parse("2026-11-02T00:00:00Z");
+        var asset = new Asset(host, "Bed", new Money(BigDecimal.ONE), at);
+        var source = new AssetPlacement(asset, new Room(), at);
+        var record = asset.recordCondition(AssetState.DAMAGED, "broken", host.getAccount(), at.plusSeconds(1), source);
+        assertEquals(source, record.getPlacement());
+        assertEquals(AssetState.GOOD, source.getConditionAtStart());
+        assertThrows(IllegalArgumentException.class, () -> source.end(at));
+        source.end(at.plusSeconds(2));
+        var target = new AssetPlacement(asset, new Room(), at.plusSeconds(2));
+        assertFalse(source.isEffectiveAt(at.minusNanos(1)));
+        assertTrue(source.isEffectiveAt(at));
+        assertFalse(source.isEffectiveAt(at.plusSeconds(2)));
+        assertTrue(target.isEffectiveAt(at.plusSeconds(2)));
+        assertEquals(AssetState.DAMAGED, target.getConditionAtStart());
+        assertThrows(IllegalArgumentException.class, () -> source.end(at.plusSeconds(3)));
+    }
+
+    @Test void inspectionCannotLinkAnotherAssetOrAnIneffectivePlacement() {
+        var host = ModelFixtures.host("inspection-owner");
+        var at = Instant.parse("2026-11-02T00:00:00Z");
+        var asset = new Asset(host, "Bed", new Money(BigDecimal.ONE), at);
+        var other = new Asset(host, "Chair", new Money(BigDecimal.ONE), at);
+        var source = new AssetPlacement(asset, new Room(), at);
+        assertThrows(IllegalArgumentException.class, () -> other.recordCondition(AssetState.DAMAGED, null, host.getAccount(), at, source));
+        source.end(at.plusSeconds(1));
+        assertThrows(IllegalArgumentException.class, () -> asset.recordCondition(AssetState.DAMAGED, null, host.getAccount(), at.plusSeconds(1), source));
+        assertEquals(AssetState.GOOD, asset.getCondition());
+    }
 }

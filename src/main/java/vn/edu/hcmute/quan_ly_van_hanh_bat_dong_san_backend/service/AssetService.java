@@ -11,4 +11,7 @@ public interface AssetService {
     AssetResponse createAsset(CreateAssetRequest request);
     AssetResponse updateAsset(UUID assetId, UpdateAssetRequest request);
     AssetConditionRecordResponse recordCondition(UUID assetId, RecordAssetConditionRequest request);
+    AssetPlacementResponse assignAsset(UUID assetId, AssignAssetPlacementRequest request);
+    AssetPlacementResponse transferAsset(UUID assetId, TransferAssetRequest request);
+    AssetHistoryResponse history(UUID assetId);
 }

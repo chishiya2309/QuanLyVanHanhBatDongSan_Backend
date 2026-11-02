@@ -62,7 +62,10 @@ class AssetManagementApiTest {
 
     @AfterEach void clearAssets() {
         jdbc.update("delete from asset_condition_records");
+        jdbc.update("delete from asset_placements");
         jdbc.update("delete from assets");
+        for (String table : List.of("room_state_records", "rooms", "floors", "property_activity_records", "buildings", "areas"))
+            jdbc.update("delete from " + table);
     }
 
     @Test void emptyAndOutOfRangePagesHaveStableMetadata() throws Exception {
@@ -104,7 +107,7 @@ class AssetManagementApiTest {
         assertEquals("GOOD", jdbc.queryForObject("select condition from asset_condition_records where asset_id=?", String.class, id));
         assertEquals(jdbc.queryForObject("select created_at from assets where id=?", Object.class, id),
                 jdbc.queryForObject("select recorded_at from asset_condition_records where asset_id=?", Object.class, id));
-        assertEquals(Set.of("assetId", "name", "purchaseValue", "condition", "note", "createdAt", "updatedAt"), data(created).propertyNames());
+        assertEquals(Set.of("assetId", "name", "purchaseValue", "condition", "note", "createdAt", "updatedAt", "currentPlacement"), data(created).propertyNames());
     }
 
     @Test void searchIsScopedAcrossBothFieldsAndEscapesWildcards() throws Exception {

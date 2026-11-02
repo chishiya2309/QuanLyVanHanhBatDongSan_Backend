@@ -1,0 +1,96 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 05. Hợp đồng và lịch sử thuê nhiều phòng
+abstract class Contract <<abstract>> {
+  - id: UUID
+  - number: String
+  - createdAt: DateTime
+  - partySnapshot: ContractParties
+  --
+  + {abstract} validateTerms(): ValidationResult
+  + {abstract} toDocumentData(): DocumentData
+}
+class DepositContract <<entity>> {
+  - amountRequired: Money
+  - reservedFrom: Date
+  - moveInDate: Date
+  - status: DepositStatus
+  --
+  + reserve(): void
+  + updateDraft(cmd: DepositCmd): void
+  + cancel(reason: String): void
+  + markConverted(): void
+  + validateTerms(): ValidationResult
+  + toDocumentData(): DocumentData
+}
+class RentalContract <<entity>> {
+  - startDate: Date
+  - endDate: Date
+  - depositRequired: Money
+  - cycleMonths: Integer
+  - billingAnchor: Date
+  - status: RentalStatus
+  --
+  + activate(): void
+  + updateDraft(cmd: RentalCmd): void
+  + extend(until: Date, reason: String): Amendment
+  + terminate(at: Date): void
+  + validateTerms(): ValidationResult
+  + toDocumentData(): DocumentData
+}
+class RoomTenancy <<entity>> {
+  - id: UUID
+  - fromDate: Date
+  - toDate: Date [0..1]
+  - rent: Money
+  --
+  + end(at: Date): void
+  + contains(at: Date): Boolean
+}
+class Amendment <<entity>> {
+  - id: UUID
+  - oldEndDate: Date
+  - newEndDate: Date
+  - reason: String
+  - recordedAt: DateTime
+}
+class ContractService <<service>> {
+  + createDeposit(cmd: DepositCmd): DepositContract
+  + cancelDeposit(id: UUID, reason: String): void
+  + convertDeposit(id: UUID, cmd: RentalCmd): RentalContract
+  + createRental(cmd: RentalCmd): RentalContract
+  + extend(id: UUID, until: Date): Amendment
+  + transferRoom(id: UUID, roomId: UUID, at: Date): RoomTenancy
+  + terminate(id: UUID, at: Date): TerminationRecord
+  + search(q: ScopedQuery): List<Contract>
+  + expiring(q: ScopedQuery): List<RentalContract>
+}
+class Customer <<reference>> {
+}
+class Room <<reference>> {
+}
+Customer "1" -- "0..*" Contract : represents
+DepositContract --|> Contract
+RentalContract --|> Contract
+DepositContract "0..1" -- "0..1" RentalContract : convertedTo
+Room "1" -- "0..*" DepositContract : reservations
+RentalContract "1" *-- "0..*" RoomTenancy : stays
+Room "1" -- "0..*" RoomTenancy : history
+RentalContract "1" *-- "0..*" Amendment : extensions
+ContractService ..> RentalContract
+Customer -[hidden]right- Contract
+Contract -[hidden]right- ContractService
+DepositContract -[hidden]right- RentalContract
+RentalContract -[hidden]right- Amendment
+Room -[hidden]right- RoomTenancy
+legend bottom
+1. Giữ Contract abstract và hai subtype. Chuyển cọc tạo RentalContract mới có liên kết nguồn, không đổi lớp của object và không tạo Thu mới.
+2. Customer được đứng tên nhiều hợp đồng đồng thời. Cấm chồng tenancy theo Room và RentalContract, không cấm theo Customer.
+3. ContractService khóa phòng, kiểm tra giữ chỗ, chốt chỉ số và chia kỳ khi chuyển phòng; billingAnchor không thay đổi.
+endlegend
+@enduml

@@ -24,7 +24,9 @@ class AssetServiceAuthorizationTest {
     private final AssetRepository assets = mock(AssetRepository.class);
     private final AssetConditionRecordRepository records = mock(AssetConditionRecordRepository.class);
     private final AccountRepository accounts = mock(AccountRepository.class);
-    private final AssetServiceImpl service = new AssetServiceImpl(assets, records, accounts, Clock.systemUTC());
+    private final AssetPlacementRepository placements = mock(AssetPlacementRepository.class);
+    private final RoomRepository rooms = mock(RoomRepository.class);
+    private final AssetServiceImpl service = new AssetServiceImpl(assets, records, accounts, placements, rooms, Clock.systemUTC());
 
     @AfterEach void clearContext() { SecurityContextHolder.clearContext(); }
 
@@ -45,9 +47,11 @@ class AssetServiceAuthorizationTest {
         List<Runnable> operations = List.of(
                 () -> service.listAssets(new AssetSearchQuery(0, 20, null)),
                 () -> service.getAsset(UUID.randomUUID()), () -> service.createAsset(null),
-                () -> service.updateAsset(UUID.randomUUID(), null), () -> service.recordCondition(UUID.randomUUID(), null));
+                () -> service.updateAsset(UUID.randomUUID(), null), () -> service.recordCondition(UUID.randomUUID(), null),
+                () -> service.assignAsset(UUID.randomUUID(), null), () -> service.transferAsset(UUID.randomUUID(), null),
+                () -> service.history(UUID.randomUUID()));
         for (Runnable operation : operations)
             assertEquals(status, assertThrows(AssetFailure.class, operation::run).getStatus());
-        verifyNoInteractions(assets, records, accounts);
+        verifyNoInteractions(assets, records, accounts, placements, rooms);
     }
 }

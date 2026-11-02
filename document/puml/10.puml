@@ -1,0 +1,82 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 10. Hóa đơn và trạng thái thanh toán suy ra
+class Invoice <<entity>> {
+  - id: UUID
+  - number: String
+  - dueDate: Date
+  - issuedAt: DateTime [0..1]
+  - lifecycle: InvoiceLifecycle
+  - paymentReference: String [0..1]
+  - issuedSnapshot: DocumentData [0..1]
+  - /paidAmount: Money
+  - /paymentStatus: InvoicePaymentStatus
+  --
+  + addLine(line: InvoiceLine): void
+  + total(): Money
+  + issue(at: DateTime): void
+  + isOverdue(at: Date): Boolean
+  + balance(): InvoiceBalance
+  + canReceive(amount: Money): Boolean
+  + updateLine(id: UUID, line: InvoiceLine): void
+  + removeLine(id: UUID): void
+}
+class InvoiceLine <<entity>> {
+  - id: UUID
+  - type: LineType
+  - description: String
+  - quantity: Decimal
+  - unitPrice: Money
+  - prorateFactor: Decimal
+  - amount: Money
+  - rateSnapshot: ResolvedRate [0..1]
+  --
+  + lineTotal(): Money
+}
+class InvoiceBalance <<value>> {
+  + total: Money {readOnly}
+  + paid: Money {readOnly}
+  --
+  + remaining(): Money
+  + isSettled(): Boolean
+}
+class BillingService <<service>> {
+  + nextPeriod(contract: RentalContract, after: Date): BillingWindow
+  + draft(period: BillingPeriod): Invoice
+  + draftBatch(periods: List<BillingPeriod>): List<Invoice>
+  + issue(invoiceId: UUID): void
+  + generateDue(host: Host): List<Invoice>
+  + dueSchedule(q: ScopedQuery): List<BillingWindow>
+  + searchInvoices(q: ScopedQuery): List<Invoice>
+}
+class BillingPeriod <<reference>> {
+}
+class Payment <<reference>> {
+}
+class PricingService <<reference>> {
+}
+class RentalContract <<reference>> {
+}
+BillingPeriod "1" -- "0..1" Invoice : invoice
+Invoice "1" *-- "0..*" InvoiceLine : lines
+Invoice "1" -- "0..*" Payment : payments
+Invoice ..> InvoiceBalance
+BillingService ..> Invoice
+BillingService ..> PricingService
+BillingService ..> RentalContract
+RentalContract -[hidden]right- BillingPeriod
+BillingPeriod -[hidden]right- BillingService
+InvoiceBalance -[hidden]right- Invoice
+Invoice -[hidden]right- InvoiceLine
+Payment -[hidden]right- PricingService
+legend bottom
+1. InvoiceLifecycle chỉ DRAFT/ISSUED. PaymentStatus của hóa đơn được suy ra; isOverdue độc lập nên hóa đơn có thể PARTIALLY_PAID và quá hạn.
+2. Mỗi phần BillingPeriod tối đa một Invoice. Issue kiểm tra đủ đầu vào, khóa snapshot/line/kỳ và ghi thông báo chờ gửi cùng transaction.
+3. Ngày cuối tháng clamp từ billingAnchor gốc; chuyển phòng không reset anchor. InvoiceLine lưu rate snapshot và nguồn tính phí.
+endlegend
+@enduml

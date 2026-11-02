@@ -1,0 +1,121 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 11. Thanh toán và tiếp nhận giao dịch SePay
+class Payment <<entity>> {
+  - id: UUID
+  - amount: Money
+  - method: PaymentMethod
+  - paidAt: DateTime
+  - status: PaymentStatus
+  - idempotencyKey: String
+  --
+  + confirm(): void
+  + void(reason: String): void
+}
+class BankTransfer <<entity>> {
+  - id: UUID
+  - externalId: String
+  - provider: String
+  - direction: TransferDirection
+  - amount: Money
+  - content: String
+  - occurredAt: DateTime
+  - receivedAt: DateTime
+  - status: MatchStatus
+  - reviewReason: ReviewReason [0..1]
+  - reviewNote: String [0..1]
+  - reviewedAt: DateTime [0..1]
+  - reviewedById: UUID [0..1]
+  --
+  + match(invoice: Invoice): void
+  + markForReview(reason: ReviewReason): void
+  + dismiss(note: String): void
+}
+class FundingSource <<entity>> {
+  - id: UUID
+  - name: String
+  - type: FundingType
+  - active: Boolean
+  --
+  + accepts(m: PaymentMethod): Boolean
+  + updateName(name: String): void
+  + deactivate(): void
+  + activate(): void
+  + configureBank(details: BankDetails): void
+}
+class BankDetails <<value>> {
+  - bankCode: String
+  - accountNumber: String
+  - accountHolder: String
+}
+class SePayConnection <<entity>> {
+  - id: UUID
+  - providerAccountId: String
+  - webhookKeyRef: String
+  - enabled: Boolean
+  - connectedAt: DateTime
+  --
+  + disable(): void
+}
+class RoomPaymentPolicy <<entity>> {
+  - allowCash: Boolean
+  - allowTransfer: Boolean
+  --
+  + permits(m: PaymentMethod): Boolean
+  + update(allowCash: Boolean, allowTransfer: Boolean): void
+}
+class PaymentInstructions <<value>> {
+  + sourceId: UUID {readOnly}
+  + recipient: BankDetails {readOnly}
+  + reference: String {readOnly}
+}
+class SePayAdapter <<adapter>> {
+  + verify(r: WebhookRequest): BankEvent
+  + makeQr(instructions: PaymentInstructions, amount: Money): QrCode
+}
+class PaymentService <<service>> {
+  + record(cmd: PayCmd): Payment
+  + reconcile(event: BankEvent): ReconcileResult
+  + reviewTransfer(cmd: ReviewTransferCmd): ReconcileResult
+  + instructions(invoiceId: UUID): PaymentInstructions
+  + makeQr(invoiceId: UUID): QrCode
+  + reverseRecording(paymentId: UUID, reason: String): CashEntry
+  + configureSePay(sourceId: UUID, keyRef: String): SePayConnection
+  + configureRoomPolicy(roomId: UUID, cmd: PaymentPolicyCmd): RoomPaymentPolicy
+  + unmatched(q: ScopedQuery): List<BankTransfer>
+  + createCashSource(name: String): FundingSource
+  + createBankSource(name: String, details: BankDetails): FundingSource
+}
+class Invoice <<reference>> {
+}
+Invoice "1" -- "0..*" Payment : payments
+BankTransfer "0..1" -- "0..1" Payment : origin
+FundingSource "1" -- "0..*" Payment : receivedVia
+FundingSource "1" -- "0..*" BankTransfer : bankEvents
+FundingSource "0..1" *-- "0..1" BankDetails : details
+FundingSource "1" *-- "0..1" SePayConnection : sepay
+FundingSource "0..1" -- "0..*" RoomPaymentPolicy : cashDefault
+FundingSource "0..1" -- "0..*" RoomPaymentPolicy : bankDefault
+Invoice "1" *-- "0..1" PaymentInstructions : instructions
+SePayAdapter ..> BankTransfer
+PaymentService ..> Invoice
+PaymentService ..> SePayAdapter
+PaymentService ..> PaymentInstructions
+PaymentInstructions "0..1" *-- "1" BankDetails : recipientSnapshot
+Invoice -[hidden]right- Payment
+Payment -[hidden]right- BankTransfer
+RoomPaymentPolicy -[hidden]right- FundingSource
+FundingSource -[hidden]right- SePayConnection
+PaymentInstructions -[hidden]right- BankDetails
+BankDetails -[hidden]right- SePayAdapter
+legend bottom
+1. BankTransfer lưu IN/OUT, thời gian và reviewReason; chỉ IN đã xác thực được thanh toán. Một transfer gắn tối đa một Payment.
+2. Trả dư hoặc không khớp giữ NEEDS_REVIEW và chưa sinh Payment/Thu hóa đơn. Ghép thủ công vẫn kiểm tra cùng Host, nguồn và dư nợ.
+3. Policy có hai nguồn mặc định CASH/BANK. Hóa đơn chốt PaymentInstructions khi issue; thay policy không đổi nơi nhận đã chốt. BankDetails của nguồn và recipient snapshot là hai value riêng (owner XOR), không dùng chung instance.
+endlegend
+@enduml

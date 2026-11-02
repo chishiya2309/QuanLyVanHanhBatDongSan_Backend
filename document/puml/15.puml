@@ -1,0 +1,91 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 15. Gói dịch vụ và cấu hình tự động hóa
+class Plan <<entity>> {
+  - id: UUID
+  - name: String
+  - price: Money
+  - durationDays: Integer
+  - limits: PlanLimits
+  - active: Boolean
+  --
+  + revise(terms: PlanTerms): void
+  + stopSale(): void
+  + activate(): void
+}
+class Subscription <<entity>> {
+  - id: UUID
+  - startAt: DateTime
+  - endAt: DateTime
+  - paidPrice: Money
+  - limits: PlanLimits
+  - status: SubscriptionStatus
+  --
+  + isEffective(at: DateTime): Boolean
+}
+class HostSettings <<entity>> {
+  - invoiceDueDays: Integer
+  - prorateMode: ProrateMode
+  - autoDraft: Boolean
+  - billingReminderEnabled: Boolean
+  - newInvoiceNotificationEnabled: Boolean
+  - paymentReminderDays: Integer
+  - contractReminderEnabled: Boolean
+  - contractReminderDays: List<Integer>
+  - emailEnabled: Boolean
+  - expiryThresholdDays: Integer
+  --
+  + update(policy: HostPolicy): void
+}
+class PlatformSetting <<entity>> {
+  - key: String
+  - value: String
+  - type: SettingType
+  - updatedAt: DateTime
+  --
+  + update(value: String): void
+}
+class SubscriptionService <<service>> {
+  + subscribe(host: Host, plan: Plan): Subscription
+  + renew(host: Host): Subscription
+  + changePlan(host: Host, plan: Plan): Subscription
+  + current(host: Host): Subscription
+  + checkLimit(host: Host, kind: ResourceKind): LimitResult
+  + warnExpiring(at: Date): void
+}
+class PlatformService <<service>> {
+  + createPlan(terms: PlanTerms): Plan
+  + updateSetting(key: String, value: String): void
+  + plans(activeOnly: Boolean): List<Plan>
+  + subscriptions(hostId: UUID): List<Subscription>
+}
+class PlanLimits <<value>> {
+  + maxBuildings: Integer {readOnly}
+  + maxRooms: Integer {readOnly}
+}
+class Host <<reference>> {
+}
+Plan "1" -- "0..*" Subscription : plan
+Host "1" -- "0..*" Subscription : subscriptions
+Plan "0..1" *-- "1" PlanLimits : limits
+Subscription "0..1" *-- "1" PlanLimits : snapshotLimits
+Host "1" *-- "1" HostSettings : settings
+SubscriptionService ..> Subscription
+PlatformService ..> Plan
+PlatformService ..> PlatformSetting
+Plan -[hidden]right- Subscription
+Subscription -[hidden]right- SubscriptionService
+PlanLimits -[hidden]right- Host
+Host -[hidden]right- HostSettings
+PlatformService -[hidden]right- PlatformSetting
+legend bottom
+1. Subscription giữ snapshot giá/limits; mỗi snapshot PlanLimits là một value riêng, không dùng chung object giữa Plan và Subscription.
+2. Không chồng kỳ hiệu lực. Mặc định gia hạn/đổi gói từ kỳ kế tiếp; kiểm tra hạn mức cùng transaction tạo phòng/tòa nhà có khóa Host.
+3. HostSettings tách từng cờ nhắc hóa đơn/hợp đồng/email theo FC-15. Admin được thể hiện bằng AccountRole.ADMIN, không cần lớp Admin trống.
+endlegend
+@enduml

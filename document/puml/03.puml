@@ -1,0 +1,99 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 03. Bất động sản và trạng thái theo thời gian
+class Area <<entity>> {
+  - id: UUID
+  - name: String
+  - description: String [0..1]
+  - active: Boolean
+  --
+  + update(name: String, description: String): void
+  + activate(): void
+  + deactivate(): void
+}
+class Building <<entity>> {
+  - id: UUID
+  - name: String
+  - address: String
+  - active: Boolean
+  --
+  + update(name: String, address: String): void
+  + changeArea(area: Area): void
+  + activate(): void
+  + deactivate(): void
+}
+class Floor <<entity>> {
+  - id: UUID
+  - name: String
+  - level: Integer
+  --
+  + update(name: String, level: Integer): void
+}
+class Room <<entity>> {
+  - id: UUID
+  - code: String
+  - name: String
+  - area: Decimal
+  - defaultRent: Money
+  - defaultDeposit: Money
+  - maintenance: Boolean
+  - createdAt: DateTime
+  --
+  + update(info: RoomInfo): void
+  + startMaintenance(): void
+  + finishMaintenance(): void
+}
+class RoomStateRecord <<entity>> {
+  - id: UUID
+  - fromStatus: RoomStatus
+  - toStatus: RoomStatus
+  - changedAt: DateTime
+  - reason: String
+  - actorId: UUID [0..1]
+}
+class PropertyActivityRecord <<entity>> {
+  - id: UUID
+  - active: Boolean
+  - changedAt: DateTime
+}
+class OccupancyService <<service>> {
+  + status(room: Room, at: Date): RoomStatus
+  + isAvailable(room: Room, range: StayRange): Boolean
+}
+class PropertyService <<service>> {
+  + createArea(name: String): Area
+  + createBuilding(areaId: UUID, name: String, address: String): Building
+  + saveFloor(buildingId: UUID, level: Integer, name: String): Floor
+  + createRoom(info: RoomInfo): Room
+  + searchRooms(q: ScopedQuery): List<Room>
+  + roomHistory(roomId: UUID): RoomHistoryDto
+  + floorOverview(buildingId: UUID): List<FloorRoomDto>
+}
+class Host <<reference>> {
+}
+Host "1" -- "0..*" Area : areas
+Area "1" -- "0..*" Building : buildings
+Building "1" -- "0..*" Floor : floors
+Floor "1" -- "0..*" Room : rooms
+Room "1" -- "0..*" RoomStateRecord : history
+Area "0..1" *-- "1..*" PropertyActivityRecord : areaChanges
+Building "0..1" *-- "1..*" PropertyActivityRecord : buildingChanges
+OccupancyService ..> Room
+PropertyService ..> Room
+Host -[hidden]right- Area
+Area -[hidden]right- Building
+OccupancyService -[hidden]right- Room
+Room -[hidden]right- Floor
+PropertyService -[hidden]right- RoomStateRecord
+RoomStateRecord -[hidden]right- PropertyActivityRecord
+legend bottom
+1. Area - Building - Floor - Room dùng association. Bội số đặt cạnh lớp nào là số đối tượng của lớp đó.
+2. OccupancyService suy trạng thái từ giữ chỗ/lượt thuê/bảo trì. RoomStateRecord và PropertyActivityRecord giữ lịch sử, không xóa khi ngừng hoạt động.
+3. Area/Building có history bật/tắt để tính biểu đồ theo thời gian. PropertyActivityRecord thuộc đúng một Area hoặc Building (XOR).
+endlegend
+@enduml

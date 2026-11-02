@@ -1,0 +1,165 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 01. Tài khoản và hồ sơ khách thuê
+class Account <<entity>> {
+  - id: UUID
+  - loginName: String
+  - passwordHash: Hash
+  - role: AccountRole
+  - status: AccountStatus
+  - createdAt: DateTime
+  --
+  + canLogin(): Boolean
+  + updateProfile(info: ProfileInfo): void
+  + changePassword(hash: Hash): void
+  + lock(): void
+  + unlock(): void
+}
+class Host <<entity>> {
+  - id: UUID
+  - businessName: String
+  - officeAddress: String [0..1]
+  - businessPhone: String
+  - businessEmail: String
+  - logoUrl: URL [0..1]
+  - logoObjectKey: String [0..1]
+  --
+  + updateBrand(info: BrandInfo): void
+  + updatePersonalDetails(name: String, phone: String, address: String): void
+  + replaceLogo(objectKey: String): void
+  + removeLogo(): void
+}
+class AdminProfile <<entity>> {
+  - id: UUID
+  - fullName: String
+  - email: String
+  - phoneNumber: String [0..1]
+  --
+  + updatePersonalDetails(fullName: String, phoneNumber: String): void
+}
+interface PersonalProfileService {
+  + getCurrentProfile(): PersonalProfileResponse
+  + updateCurrentProfile(request: ProfileUpdateRequest, logo: File, targets: Map): PersonalProfileResponse
+}
+class PersonalProfileServiceImpl <<service>>
+interface ProfileTransactionService {
+  + read(principal: Principal): ProfileSnapshot
+  + update(principal: Principal, patch: PersonalProfilePatch, newLogoKey: String): ProfileSnapshot
+}
+class ProfileTransactionServiceImpl <<service>>
+interface ProfileImageStorageService {
+  + upload(hostId: UUID, image: ValidatedProfileImage): String
+  + presign(objectKey: String): URL
+  + deleteUnreferenced(objectKey: String): void
+}
+class S3ProfileImageStorageServiceImpl <<service>>
+class Customer <<entity>> {
+  - id: UUID
+  - fullName: String
+  - phone: String [0..1]
+  - email: String [0..1]
+  - identityType: IdentityType [0..1]
+  - identityNo: String [0..1]
+  - birthDate: Date [0..1]
+  - address: String [0..1]
+  - note: String [0..1]
+  --
+  + update(info: CustomerInfo): void
+  + linkAccount(account: Account): void
+}
+class Vehicle <<entity>> {
+  - id: UUID
+  - type: VehicleType
+  - plateNumber: String
+  - note: String [0..1]
+  --
+  + update(info: VehicleInfo): void
+}
+class AuthService <<service>> {
+  + registerHost(cmd: Registration): Host
+  + provisionCustomerAccount(customerId: UUID, cmd: Registration): Account
+  + login(loginName: String, password: String): AuthSession
+  + logout(session: AuthSession): void
+  + changePassword(cmd: PasswordChange): void
+  + requestReset(loginName: String): void
+  + reset(cmd: PasswordReset): void
+  + updateProfile(info: ProfileInfo): void
+  + setAccountStatus(id: UUID, status: AccountStatus): void
+  + listHosts(): List<Host>
+  + profile(p: Principal): Account
+}
+interface HostAccountManagementService {
+  + listHosts(): List<HostAccountSummaryResponse>
+  + getHost(accountId: UUID): HostAccountDetailResponse
+  + lockHost(accountId: UUID): void
+  + unlockHost(accountId: UUID): void
+}
+class HostAccountManagementServiceImpl <<service>>
+enum ExternalAuthProvider {
+  GOOGLE
+}
+class ExternalIdentity <<entity>> {
+  - id: UUID
+  - provider: ExternalAuthProvider
+  - providerSubject: String
+  - createdAt: Instant
+}
+class CustomerService <<service>> {
+  + create(info: CustomerInfo): Customer
+  + update(id: UUID, info: CustomerInfo): void
+  + saveVehicle(customerId: UUID, info: VehicleInfo): Vehicle
+  + search(q: ScopedQuery): List<Customer>
+  + activeRentals(customerId: UUID): List<RentalContract>
+  + rentalHistory(customerId: UUID): List<RoomTenancy>
+}
+class CustomerPortalService <<service>> {
+  + profile(p: Principal): Customer
+  + currentRooms(p: Principal): List<Room>
+  + contracts(p: Principal): List<RentalContract>
+  + invoices(p: Principal): List<Invoice>
+  + payments(p: Principal): List<Payment>
+  + charges(p: Principal): List<ChargeQuote>
+}
+Account "1" -- "0..1" Host : hostProfile
+Account "1" -- "0..1" AdminProfile : adminProfile
+PersonalProfileServiceImpl ..|> PersonalProfileService
+ProfileTransactionServiceImpl ..|> ProfileTransactionService
+S3ProfileImageStorageServiceImpl ..|> ProfileImageStorageService
+PersonalProfileServiceImpl ..> ProfileTransactionService
+PersonalProfileServiceImpl ..> ProfileImageStorageService
+ProfileTransactionServiceImpl ..> ProfileImageStorageService
+ProfileTransactionServiceImpl ..> AdminProfile
+ProfileTransactionServiceImpl ..> Host
+ProfileTransactionServiceImpl ..> Customer
+Account "1" -- "0..*" ExternalIdentity : identities
+Account "0..1" -- "0..1" Customer : access
+Host "1" -- "0..*" Customer : customers
+Customer "1" *-- "0..*" Vehicle : vehicles
+AuthService ..> Account
+HostAccountManagementServiceImpl ..|> HostAccountManagementService
+HostAccountManagementServiceImpl ..> Account : quản lý trạng thái HOST
+HostAccountManagementServiceImpl ..> Host : đọc hồ sơ liên kết
+CustomerService ..> Customer
+CustomerPortalService ..> Customer
+Account -[hidden]right- Host
+AdminProfile -[hidden]right- Account
+Host -[hidden]right- AuthService
+Customer -[hidden]right- Vehicle
+Vehicle -[hidden]right- CustomerService
+legend bottom
+1. Account cụ thể có role; Host/Customer là hồ sơ qua association, không còn kế thừa tài khoản hay ba FK nullable.
+2. Customer có thể chưa có Account và có nhiều hợp đồng đang thuê. Portal trả danh sách phòng, hợp đồng, hóa đơn của chính khách.
+3. Giấy tờ được kiểm tra theo Host; email/SĐT Customer không unique toàn nền tảng. Hồ sơ hợp đồng không mất khi khóa Account.
+4. UC02: unique(provider, providerSubject) và unique(account, provider); mỗi Account có tối đa một Google. Không liên kết theo email hay tự tạo Account.
+5. UC04: AdminProfile chỉ dành cho ADMIN, chỉ lưu họ tên, email và SĐT. Email của mọi vai trò chỉ xem; CUSTOMER không cập nhật hồ sơ.
+6. logoUrl giữ dữ liệu cũ; logoObjectKey lưu key S3 riêng tư. URL ký chỉ sinh khi trả response; object cũ và tài liệu đã phát hành không bị ghi đè/xóa.
+7. Service UC04 có interface trong service và implementation trong service.impl; phần lưu DB commit trước khi trả kết quả thành công.
+8. UC06 triển khai qua PasswordResetService/PasswordResetTransactionService và các Impl (chi tiết ở sơ đồ 02). Tài khoản được chọn bằng loginNameNorm, không dùng email hồ sơ.
+9. UC07: ADMIN quản lý Account có role HOST bằng accountId; danh sách và chi tiết chỉ đọc. Khóa/mở khóa không sửa hồ sơ Host hay tài khoản Customer.
+endlegend
+@enduml

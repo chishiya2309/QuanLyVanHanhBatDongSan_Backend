@@ -1,0 +1,59 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 09. Đa hình trong tính phí dịch vụ
+class ChargeContext <<value>> {
+  + rate: Money {readOnly}
+  + quantity: Decimal [0..1] {readOnly}
+  + consumption: Decimal [0..1] {readOnly}
+  + prorateFactor: Decimal {readOnly}
+  + manualAmount: Money [0..1] {readOnly}
+}
+interface ChargeCalculator <<interface>> {
+  + calculate(c: ChargeContext): Money
+}
+class MeteredCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class FixedCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class QuantityCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class CustomCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class Money <<value>> {
+  - amount: Decimal {readOnly}
+  - currency: Currency {readOnly}
+  --
+  + add(other: Money): Money
+  + subtract(other: Money): Money
+  + multiply(q: Decimal): Money
+}
+class PricingService <<reference>> {
+}
+PricingService ..> ChargeContext
+PricingService ..> ChargeCalculator
+ChargeCalculator ..> ChargeContext
+ChargeCalculator ..> Money
+MeteredCalculator ..|> ChargeCalculator
+FixedCalculator ..|> ChargeCalculator
+QuantityCalculator ..|> ChargeCalculator
+CustomCalculator ..|> ChargeCalculator
+ChargeContext -[hidden]right- ChargeCalculator
+ChargeCalculator -[hidden]right- PricingService
+MeteredCalculator -[hidden]right- FixedCalculator
+FixedCalculator -[hidden]right- QuantityCalculator
+Money -[hidden]right- CustomCalculator
+legend bottom
+1. Bốn strategy hiện thực calculate(context): điện/nước theo consumption, cố định theo prorateFactor, theo số lượng, nhập tay.
+2. Calculator thuần tính toán, không đọc database. PricingService cấp context và rate đã resolve từ lịch sử.
+3. Money dùng Decimal + currency. VND làm tròn HALF_UP mỗi line, tổng hóa đơn bằng tổng line; không dùng float.
+endlegend
+@enduml

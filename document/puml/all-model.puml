@@ -1,0 +1,1533 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title V3 - Full model inventory (use module views for presentation)
+class Account <<entity>> {
+  - id: UUID
+  - loginName: String
+  - passwordHash: Hash
+  - role: AccountRole
+  - status: AccountStatus
+  - fullName: String
+  - phone: String [0..1]
+  - email: String
+  - address: String [0..1]
+  - avatarUrl: URL [0..1]
+  - createdAt: DateTime
+  --
+  + canLogin(): Boolean
+  + updateProfile(info: ProfileInfo): void
+  + changePassword(hash: Hash): void
+  + lock(): void
+  + unlock(): void
+}
+class Host <<entity>> {
+  - id: UUID
+  - businessName: String
+  - officeAddress: String [0..1]
+  - businessPhone: String [0..1]
+  - businessEmail: String [0..1]
+  - logoUrl: URL [0..1]
+  --
+  + updateBrand(info: BrandInfo): void
+}
+class Customer <<entity>> {
+  - id: UUID
+  - fullName: String
+  - phone: String [0..1]
+  - email: String [0..1]
+  - identityType: IdentityType [0..1]
+  - identityNo: String [0..1]
+  - birthDate: Date [0..1]
+  - address: String [0..1]
+  - note: String [0..1]
+  --
+  + update(info: CustomerInfo): void
+  + linkAccount(account: Account): void
+}
+class Vehicle <<entity>> {
+  - id: UUID
+  - type: VehicleType
+  - plateNumber: String
+  - note: String [0..1]
+  --
+  + update(info: VehicleInfo): void
+}
+class AuthSession <<entity>> {
+  - id: UUID
+  - tokenHash: Hash
+  - expiresAt: DateTime
+  - revokedAt: DateTime [0..1]
+  --
+  + revoke(at: DateTime): void
+  + isValid(at: DateTime): Boolean
+}
+class PasswordResetToken <<entity>> {
+  - id: UUID
+  - tokenHash: Hash
+  - expiresAt: DateTime
+  - usedAt: DateTime [0..1]
+  --
+  + consume(at: DateTime): void
+}
+class AuthService <<service>> {
+  + registerHost(cmd: Registration): Host
+  + provisionCustomerAccount(customerId: UUID, cmd: Registration): Account
+  + login(loginName: String, password: String): AuthSession
+  + logout(session: AuthSession): void
+  + changePassword(cmd: PasswordChange): void
+  + requestReset(loginName: String): void
+  + reset(cmd: PasswordReset): void
+  + updateProfile(info: ProfileInfo): void
+  + setAccountStatus(id: UUID, status: AccountStatus): void
+  + listHosts(): List<Host>
+  + profile(p: Principal): Account
+}
+class CustomerService <<service>> {
+  + create(info: CustomerInfo): Customer
+  + update(id: UUID, info: CustomerInfo): void
+  + saveVehicle(customerId: UUID, info: VehicleInfo): Vehicle
+  + search(q: ScopedQuery): List<Customer>
+  + activeRentals(customerId: UUID): List<RentalContract>
+  + rentalHistory(customerId: UUID): List<RoomTenancy>
+}
+class CustomerPortalService <<service>> {
+  + profile(p: Principal): Customer
+  + currentRooms(p: Principal): List<Room>
+  + contracts(p: Principal): List<RentalContract>
+  + invoices(p: Principal): List<Invoice>
+  + payments(p: Principal): List<Payment>
+  + charges(p: Principal): List<ChargeQuote>
+}
+class AuthorizationService <<service>> {
+  + require(p: Principal, resource: ResourceScope): void
+  + scopedQuery(p: Principal): ScopedQuery
+}
+class Principal <<value>> {
+  + accountId: UUID {readOnly}
+  + role: AccountRole {readOnly}
+  + hostId: UUID [0..1] {readOnly}
+  + customerId: UUID [0..1] {readOnly}
+}
+class ScopedQuery <<value>> {
+  + hostId: UUID {readOnly}
+  + customerId: UUID [0..1] {readOnly}
+  + filter: String [0..1]
+  + page: Integer
+  + pageSize: Integer
+}
+class Area <<entity>> {
+  - id: UUID
+  - name: String
+  - description: String [0..1]
+  - active: Boolean
+  --
+  + update(name: String, description: String): void
+  + activate(): void
+  + deactivate(): void
+}
+class Building <<entity>> {
+  - id: UUID
+  - name: String
+  - address: String
+  - active: Boolean
+  --
+  + update(name: String, address: String): void
+  + changeArea(area: Area): void
+  + activate(): void
+  + deactivate(): void
+}
+class Floor <<entity>> {
+  - id: UUID
+  - name: String
+  - level: Integer
+  --
+  + update(name: String, level: Integer): void
+}
+class Room <<entity>> {
+  - id: UUID
+  - code: String
+  - name: String
+  - area: Decimal
+  - defaultRent: Money
+  - defaultDeposit: Money
+  - maintenance: Boolean
+  - createdAt: DateTime
+  --
+  + update(info: RoomInfo): void
+  + startMaintenance(): void
+  + finishMaintenance(): void
+}
+class RoomStateRecord <<entity>> {
+  - id: UUID
+  - fromStatus: RoomStatus
+  - toStatus: RoomStatus
+  - changedAt: DateTime
+  - reason: String
+  - actorId: UUID [0..1]
+}
+class OccupancyService <<service>> {
+  + status(room: Room, at: Date): RoomStatus
+  + isAvailable(room: Room, range: StayRange): Boolean
+}
+class PropertyService <<service>> {
+  + createArea(name: String): Area
+  + createBuilding(areaId: UUID, name: String, address: String): Building
+  + saveFloor(buildingId: UUID, level: Integer, name: String): Floor
+  + createRoom(info: RoomInfo): Room
+  + searchRooms(q: ScopedQuery): List<Room>
+  + roomHistory(roomId: UUID): RoomHistoryDto
+  + floorOverview(buildingId: UUID): List<FloorRoomDto>
+}
+class Asset <<entity>> {
+  - id: UUID
+  - name: String
+  - purchaseValue: Money
+  - condition: AssetState
+  - note: String [0..1]
+  --
+  + update(name: String, value: Money): void
+  + recordCondition(cmd: AssetInspection): AssetConditionRecord
+}
+class AssetPlacement <<entity>> {
+  - id: UUID
+  - fromAt: DateTime
+  - toAt: DateTime [0..1]
+  - conditionAtStart: AssetState
+  --
+  + end(at: DateTime): void
+}
+class AssetConditionRecord <<entity>> {
+  - id: UUID
+  - condition: AssetState
+  - recordedAt: DateTime
+  - note: String [0..1]
+}
+class AssetService <<service>> {
+  + create(name: String, value: Money): Asset
+  + update(id: UUID, name: String, value: Money): void
+  + transferAsset(assetId: UUID, roomId: UUID, at: DateTime): AssetPlacement
+  + inspect(assetId: UUID, cmd: AssetInspection): AssetConditionRecord
+  + history(assetId: UUID): AssetHistoryDto
+}
+abstract class Contract <<abstract>> {
+  - id: UUID
+  - number: String
+  - createdAt: DateTime
+  - partySnapshot: ContractParties
+  --
+  + {abstract} validateTerms(): ValidationResult
+  + {abstract} toDocumentData(): DocumentData
+}
+class DepositContract <<entity>> {
+  - amountRequired: Money
+  - reservedFrom: Date
+  - moveInDate: Date
+  - status: DepositStatus
+  --
+  + reserve(): void
+  + updateDraft(cmd: DepositCmd): void
+  + cancel(reason: String): void
+  + markConverted(): void
+  + validateTerms(): ValidationResult
+  + toDocumentData(): DocumentData
+}
+class RentalContract <<entity>> {
+  - startDate: Date
+  - endDate: Date
+  - depositRequired: Money
+  - cycleMonths: Integer
+  - billingAnchor: Date
+  - status: RentalStatus
+  --
+  + activate(): void
+  + updateDraft(cmd: RentalCmd): void
+  + extend(until: Date, reason: String): Amendment
+  + terminate(at: Date): void
+  + validateTerms(): ValidationResult
+  + toDocumentData(): DocumentData
+}
+class RoomTenancy <<entity>> {
+  - id: UUID
+  - fromDate: Date
+  - toDate: Date [0..1]
+  - rent: Money
+  --
+  + end(at: Date): void
+  + contains(at: Date): Boolean
+}
+class Amendment <<entity>> {
+  - id: UUID
+  - oldEndDate: Date
+  - newEndDate: Date
+  - reason: String
+  - recordedAt: DateTime
+}
+class ContractService <<service>> {
+  + createDeposit(cmd: DepositCmd): DepositContract
+  + cancelDeposit(id: UUID, reason: String): void
+  + convertDeposit(id: UUID, cmd: RentalCmd): RentalContract
+  + createRental(cmd: RentalCmd): RentalContract
+  + extend(id: UUID, until: Date): Amendment
+  + transferRoom(id: UUID, roomId: UUID, at: Date): RoomTenancy
+  + terminate(id: UUID, at: Date): TerminationRecord
+  + search(q: ScopedQuery): List<Contract>
+  + expiring(q: ScopedQuery): List<RentalContract>
+}
+class HandoverReport <<entity>> {
+  - id: UUID
+  - type: HandoverType
+  - occurredAt: DateTime
+  - roomCondition: String
+  - confirmed: Boolean
+  --
+  + addAsset(item: AssetCondition): void
+  + addMeter(item: MeterSnapshot): void
+  + confirm(): void
+}
+class AssetCondition <<value>> {
+  - condition: AssetState
+  - note: String [0..1]
+}
+class MeterSnapshot <<value>> {
+  - indexValue: Decimal
+  - recordedAt: DateTime
+}
+class TerminationRecord <<entity>> {
+  - id: UUID
+  - endedAt: Date
+  - depositHeld: Money
+  - refundDue: Money
+  - debtRemaining: Money
+  - status: SettlementStatus
+  --
+  + confirm(result: Settlement): void
+}
+class HandoverService <<service>> {
+  + create(tenancyId: UUID, type: HandoverType): HandoverReport
+  + confirm(reportId: UUID): void
+}
+class Service <<entity>> {
+  - id: UUID
+  - name: String
+  - unit: String
+  - method: ChargeMethod
+  - active: Boolean
+  - /defaultPrice: Money
+  --
+  + revisePrice(price: Money, at: DateTime): PriceRevision
+  + updateInfo(name: String, unit: String): void
+  + deactivate(): void
+  + configureMethod(method: ChargeMethod): void
+  + activate(): void
+}
+class BuildingService <<entity>> {
+  - id: UUID
+  - defaultForNewRoom: Boolean
+  - /unitPrice: Money [0..1]
+  - /prorate: Boolean
+  --
+  + reviseTerms(terms: PriceTerms, at: DateTime): PriceRevision
+  + setDefault(enabled: Boolean): void
+}
+class RoomService <<entity>> {
+  - id: UUID
+  - appliedFrom: Date
+  - defaultQuantity: Decimal
+  - /overridePrice: Money [0..1]
+  - /active: Boolean
+  --
+  + reviseTerms(terms: PriceTerms, at: DateTime): PriceRevision
+  + changeDefaultQuantity(q: Decimal): void
+  + setEnabled(enabled: Boolean, at: DateTime): void
+}
+class PriceRevision <<entity>> {
+  - id: UUID
+  - effectiveFrom: DateTime
+  - effectiveTo: DateTime [0..1]
+  - unitPrice: Money [0..1]
+  - prorate: Boolean [0..1]
+  - enabled: Boolean
+}
+class ServiceCatalogService <<service>> {
+  + list(q: ScopedQuery): List<Service>
+  + create(name: String, unit: String, method: ChargeMethod, terms: PriceTerms): Service
+  + configureBuilding(buildingId: UUID, serviceId: UUID, terms: PriceTerms): BuildingService
+  + revisePrice(owner: PricingOwner, terms: PriceTerms): PriceRevision
+  + applyDefaults(roomId: UUID): List<RoomService>
+  + applyToRoom(roomId: UUID, serviceId: UUID, terms: PriceTerms): RoomService
+}
+class PricingService <<service>> {
+  + quote(period: BillingPeriod, service: RoomService): ChargeQuote
+  + resolveRate(service: RoomService, at: DateTime): ResolvedRate
+  + buildContext(period: BillingPeriod, service: RoomService): ChargeContext
+}
+class BillingPeriod <<entity>> {
+  - id: UUID
+  - fromDate: Date
+  - toDate: Date
+  - cycleStart: Date
+  - cycleEnd: Date
+  - status: PeriodStatus
+  --
+  + seal(): void
+  + contains(at: Date): Boolean
+}
+class ServiceUsage <<entity>> {
+  - id: UUID
+  - quantity: Decimal [0..1]
+  - manualAmount: Money [0..1]
+  - recordedAt: DateTime
+  --
+  + recordQuantity(q: Decimal): void
+  + recordManual(amount: Money): void
+}
+class MeterReading <<entity>> {
+  - id: UUID
+  - startIndex: Decimal
+  - endIndex: Decimal
+  - /consumption: Decimal
+  --
+  + correctEnd(value: Decimal): void
+  + consumption(): Decimal
+}
+class PeriodAdjustment <<entity>> {
+  - id: UUID
+  - type: AdjustmentType
+  - description: String
+  - amount: Money
+  --
+  + revise(amount: Money): void
+}
+class MeterService <<service>> {
+  + record(cmd: ReadingCmd): MeterReading
+  + recordBatch(cmds: List<ReadingCmd>): BatchReadingResult
+  + correct(readingId: UUID, value: Decimal): void
+  + progress(q: ScopedQuery): ReadingProgressDto
+  + recordUsage(cmd: UsageCmd): ServiceUsage
+  + addAdjustment(cmd: AdjustmentCmd): PeriodAdjustment
+}
+class ChargeContext <<value>> {
+  + rate: Money {readOnly}
+  + quantity: Decimal [0..1] {readOnly}
+  + consumption: Decimal [0..1] {readOnly}
+  + prorateFactor: Decimal {readOnly}
+  + manualAmount: Money [0..1] {readOnly}
+}
+interface ChargeCalculator <<interface>> {
+  + calculate(c: ChargeContext): Money
+}
+class MeteredCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class FixedCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class QuantityCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class CustomCalculator <<strategy>> {
+  + calculate(c: ChargeContext): Money
+}
+class Money <<value>> {
+  - amount: Decimal {readOnly}
+  - currency: Currency {readOnly}
+  --
+  + add(other: Money): Money
+  + subtract(other: Money): Money
+  + multiply(q: Decimal): Money
+}
+class Invoice <<entity>> {
+  - id: UUID
+  - number: String
+  - dueDate: Date
+  - issuedAt: DateTime [0..1]
+  - lifecycle: InvoiceLifecycle
+  - paymentReference: String [0..1]
+  - issuedSnapshot: DocumentData [0..1]
+  - /paidAmount: Money
+  - /paymentStatus: InvoicePaymentStatus
+  --
+  + addLine(line: InvoiceLine): void
+  + total(): Money
+  + issue(at: DateTime): void
+  + isOverdue(at: Date): Boolean
+  + balance(): InvoiceBalance
+  + canReceive(amount: Money): Boolean
+  + updateLine(id: UUID, line: InvoiceLine): void
+  + removeLine(id: UUID): void
+}
+class InvoiceLine <<entity>> {
+  - id: UUID
+  - type: LineType
+  - description: String
+  - quantity: Decimal
+  - unitPrice: Money
+  - prorateFactor: Decimal
+  - amount: Money
+  - rateSnapshot: ResolvedRate [0..1]
+  --
+  + lineTotal(): Money
+}
+class InvoiceBalance <<value>> {
+  + total: Money {readOnly}
+  + paid: Money {readOnly}
+  --
+  + remaining(): Money
+  + isSettled(): Boolean
+}
+class BillingService <<service>> {
+  + nextPeriod(contract: RentalContract, after: Date): BillingWindow
+  + draft(period: BillingPeriod): Invoice
+  + draftBatch(periods: List<BillingPeriod>): List<Invoice>
+  + issue(invoiceId: UUID): void
+  + generateDue(host: Host): List<Invoice>
+  + dueSchedule(q: ScopedQuery): List<BillingWindow>
+  + searchInvoices(q: ScopedQuery): List<Invoice>
+}
+class FundingSource <<entity>> {
+  - id: UUID
+  - name: String
+  - type: FundingType
+  - active: Boolean
+  --
+  + accepts(m: PaymentMethod): Boolean
+  + updateName(name: String): void
+  + deactivate(): void
+  + activate(): void
+  + configureBank(details: BankDetails): void
+}
+class BankDetails <<value>> {
+  - bankCode: String
+  - accountNumber: String
+  - accountHolder: String
+}
+class SePayConnection <<entity>> {
+  - id: UUID
+  - providerAccountId: String
+  - webhookKeyRef: String
+  - enabled: Boolean
+  - connectedAt: DateTime
+  --
+  + disable(): void
+}
+class RoomPaymentPolicy <<entity>> {
+  - allowCash: Boolean
+  - allowTransfer: Boolean
+  --
+  + permits(m: PaymentMethod): Boolean
+  + update(allowCash: Boolean, allowTransfer: Boolean): void
+}
+class PaymentInstructions <<value>> {
+  + sourceId: UUID {readOnly}
+  + recipient: BankDetails {readOnly}
+  + reference: String {readOnly}
+}
+class BankTransfer <<entity>> {
+  - id: UUID
+  - externalId: String
+  - provider: String
+  - direction: TransferDirection
+  - amount: Money
+  - content: String
+  - occurredAt: DateTime
+  - receivedAt: DateTime
+  - status: MatchStatus
+  - reviewReason: ReviewReason [0..1]
+  - reviewNote: String [0..1]
+  - reviewedAt: DateTime [0..1]
+  - reviewedById: UUID [0..1]
+  --
+  + match(invoice: Invoice): void
+  + markForReview(reason: ReviewReason): void
+  + dismiss(note: String): void
+}
+class Payment <<entity>> {
+  - id: UUID
+  - amount: Money
+  - method: PaymentMethod
+  - paidAt: DateTime
+  - status: PaymentStatus
+  - idempotencyKey: String
+  --
+  + confirm(): void
+  + void(reason: String): void
+}
+class SePayAdapter <<adapter>> {
+  + verify(r: WebhookRequest): BankEvent
+  + makeQr(instructions: PaymentInstructions, amount: Money): QrCode
+}
+class PaymentService <<service>> {
+  + record(cmd: PayCmd): Payment
+  + reconcile(event: BankEvent): ReconcileResult
+  + reviewTransfer(cmd: ReviewTransferCmd): ReconcileResult
+  + instructions(invoiceId: UUID): PaymentInstructions
+  + makeQr(invoiceId: UUID): QrCode
+  + reverseRecording(paymentId: UUID, reason: String): CashEntry
+  + configureSePay(sourceId: UUID, keyRef: String): SePayConnection
+  + configureRoomPolicy(roomId: UUID, cmd: PaymentPolicyCmd): RoomPaymentPolicy
+  + unmatched(q: ScopedQuery): List<BankTransfer>
+  + createCashSource(name: String): FundingSource
+  + createBankSource(name: String, details: BankDetails): FundingSource
+}
+class CashEntry <<entity>> {
+  - id: UUID
+  - direction: CashDirection
+  - amount: Money
+  - affectsProfit: Boolean
+  - occurredAt: DateTime
+  - recordedAt: DateTime
+  - propertyScope: PropertyScope [0..1]
+  - origin: EntryOrigin
+  - note: String [0..1]
+  - idempotencyKey: String [0..1]
+  --
+  + reversal(reason: String): CashEntry
+}
+class CashCategory <<entity>> {
+  - id: UUID
+  - name: String
+  - direction: CashDirection
+  - defaultAffectsProfit: Boolean
+  - active: Boolean
+  --
+  + deactivate(): void
+}
+class EntryAttachment <<entity>> {
+  - id: UUID
+  - fileUrl: URL
+  - uploadedAt: DateTime
+}
+class FinanceService <<service>> {
+  + record(cmd: CashEntryCmd): CashEntry
+  + receiveDeposit(cmd: DepositCashCmd): CashEntry
+  + refundDeposit(cmd: DepositCashCmd): CashEntry
+  + attach(entryId: UUID, file: FileRef): EntryAttachment
+  + search(q: ScopedQuery): List<CashEntry>
+}
+class PropertyScope <<value>> {
+  + areaId: UUID [0..1] {readOnly}
+  + buildingId: UUID [0..1] {readOnly}
+  + roomId: UUID [0..1] {readOnly}
+}
+class Notification <<entity>> {
+  - id: UUID
+  - type: NotificationType
+  - title: String
+  - body: String
+  - createdAt: DateTime
+  - eventKey: String [0..1]
+  --
+  + addRecipient(account: Account): NotificationReceipt
+}
+class NotificationReceipt <<entity>> {
+  - id: UUID
+  - readAt: DateTime [0..1]
+  --
+  + markRead(at: DateTime): void
+}
+class DeliveryAttempt <<entity>> {
+  - attemptNo: Integer
+  - channel: ChannelType
+  - status: DeliveryStatus
+  - scheduledAt: DateTime
+  - attemptedAt: DateTime [0..1]
+  - leaseUntil: DateTime [0..1]
+  - error: String [0..1]
+  --
+  + claim(until: DateTime): void
+  + markSucceeded(): void
+  + markFailed(reason: String): void
+}
+class NotificationService <<service>> {
+  + manual(target: RecipientTarget, title: String, body: String): Notification
+  + enqueue(event: NotificationEvent): Notification
+  + scheduleReminders(at: Date): void
+  + history(q: ScopedQuery): List<Notification>
+  + inbox(p: Principal): List<NotificationReceipt>
+}
+class NotificationSender <<service>> {
+  + dispatchPending(at: DateTime): Integer
+  + retry(attempt: DeliveryAttempt): DeliveryAttempt
+  + reclaimExpired(at: DateTime): Integer
+}
+interface NotificationChannel <<interface>> {
+  + send(receipt: NotificationReceipt): SendResult
+}
+class EmailChannel <<adapter>> {
+  + send(receipt: NotificationReceipt): SendResult
+}
+class InAppChannel <<adapter>> {
+  + send(receipt: NotificationReceipt): SendResult
+}
+class DocumentTemplate <<entity>> {
+  - id: UUID
+  - name: String
+  - type: TemplateType
+  - description: String [0..1]
+  - isDefault: Boolean
+  - active: Boolean
+  --
+  + updateInfo(name: String, type: TemplateType): void
+  + addVersion(file: FileRef): TemplateVersion
+  + deactivate(): void
+}
+class TemplateVersion <<entity>> {
+  - id: UUID
+  - versionNo: Integer
+  - fileUrl: URL
+  - createdAt: DateTime
+  - detectedVariables: List<String>
+}
+class ExportedDocument <<entity>> {
+  - id: UUID
+  - fileUrl: URL
+  - generatedAt: DateTime
+  - source: DocumentSource
+  - dataSnapshot: DocumentData
+}
+class DocumentData <<value>> {
+  + type: DocumentType {readOnly}
+  + values: Map<String,String> {readOnly}
+}
+class TemplateVariable <<value>> {
+  + key: String {readOnly}
+  + description: String {readOnly}
+  + type: DocumentType {readOnly}
+}
+class DocumentService <<service>> {
+  + list(q: ScopedQuery): List<DocumentTemplate>
+  + upload(file: FileRef, type: TemplateType): DocumentTemplate
+  + replaceFile(templateId: UUID, file: FileRef): TemplateVersion
+  + setDefault(templateId: UUID): void
+  + supportedVariables(type: DocumentType): List<TemplateVariable>
+  + validateVariables(version: TemplateVersion): ValidationResult
+  + preview(cmd: ExportCmd): FileRef
+  + export(cmd: ExportCmd): ExportedDocument
+}
+class Plan <<entity>> {
+  - id: UUID
+  - name: String
+  - price: Money
+  - durationDays: Integer
+  - limits: PlanLimits
+  - active: Boolean
+  --
+  + revise(terms: PlanTerms): void
+  + stopSale(): void
+  + activate(): void
+}
+class Subscription <<entity>> {
+  - id: UUID
+  - startAt: DateTime
+  - endAt: DateTime
+  - paidPrice: Money
+  - limits: PlanLimits
+  - status: SubscriptionStatus
+  --
+  + isEffective(at: DateTime): Boolean
+}
+class PlanLimits <<value>> {
+  + maxBuildings: Integer {readOnly}
+  + maxRooms: Integer {readOnly}
+}
+class HostSettings <<entity>> {
+  - invoiceDueDays: Integer
+  - prorateMode: ProrateMode
+  - autoDraft: Boolean
+  - billingReminderEnabled: Boolean
+  - newInvoiceNotificationEnabled: Boolean
+  - paymentReminderDays: Integer
+  - contractReminderEnabled: Boolean
+  - contractReminderDays: List<Integer>
+  - emailEnabled: Boolean
+  - expiryThresholdDays: Integer
+  --
+  + update(policy: HostPolicy): void
+}
+class PlatformSetting <<entity>> {
+  - key: String
+  - value: String
+  - type: SettingType
+  - updatedAt: DateTime
+  --
+  + update(value: String): void
+}
+class SubscriptionService <<service>> {
+  + subscribe(host: Host, plan: Plan): Subscription
+  + renew(host: Host): Subscription
+  + changePlan(host: Host, plan: Plan): Subscription
+  + current(host: Host): Subscription
+  + checkLimit(host: Host, kind: ResourceKind): LimitResult
+  + warnExpiring(at: Date): void
+}
+class PlatformService <<service>> {
+  + createPlan(terms: PlanTerms): Plan
+  + updateSetting(key: String, value: String): void
+  + plans(activeOnly: Boolean): List<Plan>
+  + subscriptions(hostId: UUID): List<Subscription>
+}
+class ReportFilter <<value>> {
+  + fromDate: Date
+  + toDate: Date
+  + areaId: UUID [0..1]
+  + buildingId: UUID [0..1]
+  + roomId: UUID [0..1]
+  + sourceId: UUID [0..1]
+}
+class ReportService <<service>> {
+  + dashboard(p: Principal, f: ReportFilter): DashboardDto
+  + occupancy(p: Principal, f: ReportFilter): OccupancyDto
+  + finance(p: Principal, f: ReportFilter): FinanceDto
+  + exportReport(p: Principal, f: ReportFilter): FileRef
+}
+interface ReportingRepository <<interface>> {
+  + rooms(q: ScopedQuery, f: ReportFilter): OccupancyDto
+  + finance(q: ScopedQuery, f: ReportFilter): FinanceDto
+  + dashboard(q: ScopedQuery, f: ReportFilter): DashboardDto
+}
+class SqlReportingRepository <<adapter>> {
+  + rooms(q: ScopedQuery, f: ReportFilter): OccupancyDto
+  + finance(q: ScopedQuery, f: ReportFilter): FinanceDto
+  + dashboard(q: ScopedQuery, f: ReportFilter): DashboardDto
+}
+class DashboardDto <<DTO>> {
+  + vacantRooms: Integer
+  + occupiedRooms: Integer
+  + expiringRooms: Integer
+  + unpaidInvoiceCount: Integer
+  + unpaidAmount: Money
+  + totalIn: Money
+  + totalOut: Money
+  + profit: Money
+  + series: List<TimePoint>
+  + pendingTransfers: Integer
+}
+class OccupancyDto <<DTO>> {
+  + occupancyRate: Decimal
+  + vacantRentPotential: Money
+  + availableRooms: List<RoomView>
+  + expiringLeases: List<LeaseView>
+  + expiryGroups: Map<String,List<LeaseView>>
+  + byBuilding: List<BuildingOccupancy>
+  + series: List<TimePoint>
+}
+class FinanceDto <<DTO>> {
+  + totalIn: Money
+  + totalOut: Money
+  + revenue: Money
+  + expense: Money
+  + cashFlow: Money
+  + profit: Money
+  + byMonth: List<TimePoint>
+  + byBuilding: List<FinancialGroup>
+  + byRoom: List<FinancialGroup>
+  + costStructure: List<CategoryTotal>
+}
+class TimePoint <<value>> {
+  + at: Date {readOnly}
+  + totalIn: Money {readOnly}
+  + totalOut: Money {readOnly}
+  + profit: Money {readOnly}
+  + occupancyRate: Decimal {readOnly}
+}
+class PaymentController <<boundary>> {
+  + record(request: PayCmd): Payment
+  + webhook(request: WebhookRequest): WebhookResponse
+  + review(request: ReviewTransferCmd): ReconcileResult
+}
+interface UnitOfWork <<interface>> {
+  + begin(): void
+  + commit(): void
+  + rollback(): void
+}
+interface PaymentRepository <<interface>> {
+  + byKey(hostId: UUID, key: String): Payment [0..1]
+  + save(payment: Payment): void
+}
+interface InvoiceRepository <<interface>> {
+  + lock(hostId: UUID, id: UUID): Invoice
+  + save(invoice: Invoice): void
+}
+interface CashEntryRepository <<interface>> {
+  + save(entry: CashEntry): void
+}
+class SqlPaymentRepository <<adapter>> {
+  + byKey(hostId: UUID, key: String): Payment [0..1]
+  + save(payment: Payment): void
+}
+interface BankTransferRepository <<interface>> {
+  + upsert(event: BankEvent): BankTransfer
+  + lock(id: UUID): BankTransfer
+}
+interface NotificationRepository <<interface>> {
+  + save(notification: Notification): void
+  + claimPending(at: DateTime): List<DeliveryAttempt>
+}
+class ProfileInfo <<value>> {
+  + fullName: String
+  + phone: String [0..1]
+  + email: String
+  + address: String [0..1]
+  + avatarUrl: URL [0..1]
+}
+class BrandInfo <<value>> {
+  + businessName: String
+  + officeAddress: String
+  + phone: String
+  + email: String
+  + logoUrl: URL [0..1]
+}
+class Registration <<value>> {
+  + loginName: String
+  + password: String
+  + fullName: String
+  + email: String
+  + phone: String [0..1]
+}
+class PasswordChange <<value>> {
+  + oldPassword: String
+  + newPassword: String
+}
+class PasswordReset <<value>> {
+  + token: String
+  + newPassword: String
+}
+class CustomerInfo <<value>> {
+  + fullName: String
+  + phone: String [0..1]
+  + email: String [0..1]
+  + identityType: IdentityType [0..1]
+  + identityNo: String [0..1]
+  + birthDate: Date [0..1]
+  + address: String [0..1]
+  + note: String [0..1]
+}
+class VehicleInfo <<value>> {
+  + id: UUID [0..1]
+  + type: VehicleType
+  + plateNumber: String
+  + note: String [0..1]
+}
+class ResourceScope <<value>> {
+  + hostId: UUID [0..1]
+  + customerId: UUID [0..1]
+  + kind: String
+  + resourceId: UUID
+}
+class StayRange <<value>> {
+  + from: Date
+  + to: Date
+}
+class RoomInfo <<value>> {
+  + floorId: UUID
+  + code: String
+  + name: String
+  + area: Decimal
+  + defaultRent: Money
+  + defaultDeposit: Money
+}
+class FloorRoomDto <<value>> {
+  + floorId: UUID
+  + rooms: List<RoomView>
+}
+class RoomView <<value>> {
+  + id: UUID
+  + name: String
+  + status: RoomStatus
+  + defaultRent: Money
+}
+class AssetInspection <<value>> {
+  + condition: AssetState
+  + recordedAt: DateTime
+  + note: String [0..1]
+}
+class AssetHistoryDto <<value>> {
+  + placements: List<AssetPlacement>
+  + conditions: List<AssetConditionRecord>
+}
+class ContractParties <<value>> {
+  + hostName: String
+  + hostAddress: String
+  + customerName: String
+  + identityNo: String [0..1]
+}
+class DepositCmd <<value>> {
+  + customerId: UUID
+  + roomId: UUID
+  + reservedFrom: Date
+  + moveInDate: Date
+  + amountRequired: Money
+}
+class RentalCmd <<value>> {
+  + customerId: UUID
+  + roomId: UUID
+  + startDate: Date
+  + endDate: Date
+  + rent: Money
+  + depositRequired: Money
+  + cycleMonths: Integer
+}
+class Settlement <<value>> {
+  + depositHeld: Money
+  + refundDue: Money
+  + debtRemaining: Money
+}
+class ValidationResult <<value>> {
+  + valid: Boolean
+  + errors: List<String>
+}
+class PriceTerms <<value>> {
+  + unitPrice: Money [0..1]
+  + prorate: Boolean [0..1]
+  + enabled: Boolean
+}
+class PricingOwner <<value>> {
+  + serviceId: UUID [0..1]
+  + buildingServiceId: UUID [0..1]
+  + roomServiceId: UUID [0..1]
+}
+class ResolvedRate <<value>> {
+  + unitPrice: Money
+  + method: ChargeMethod
+  + prorate: Boolean
+  + basisDate: Date
+  + revisionIds: List<UUID>
+}
+class ChargeQuote <<value>> {
+  + amount: Money
+  + context: ChargeContext
+  + rate: ResolvedRate
+  + sourceId: UUID [0..1]
+}
+class ReadingCmd <<value>> {
+  + periodId: UUID
+  + roomServiceId: UUID
+  + endIndex: Decimal
+  + startIndex: Decimal [0..1]
+}
+class UsageCmd <<value>> {
+  + periodId: UUID
+  + roomServiceId: UUID
+  + quantity: Decimal [0..1]
+  + manualAmount: Money [0..1]
+}
+class AdjustmentCmd <<value>> {
+  + periodId: UUID
+  + type: AdjustmentType
+  + description: String
+  + amount: Money
+}
+class BatchReadingResult <<value>> {
+  + accepted: List<UUID>
+  + errors: Map<UUID,String>
+}
+class ReadingProgressDto <<value>> {
+  + required: Integer
+  + completed: Integer
+  + pendingRoomIds: List<UUID>
+}
+class BillingWindow <<value>> {
+  + cycleStart: Date
+  + cycleEnd: Date
+  + slices: List<BillingPeriod>
+}
+class PaymentPolicyCmd <<value>> {
+  + allowCash: Boolean
+  + allowTransfer: Boolean
+  + cashSourceId: UUID [0..1]
+  + bankSourceId: UUID [0..1]
+}
+class PayCmd <<value>> {
+  + invoiceId: UUID
+  + sourceId: UUID
+  + amount: Money
+  + paidAt: DateTime
+  + idempotencyKey: String
+}
+class ReviewTransferCmd <<value>> {
+  + transferId: UUID
+  + invoiceId: UUID [0..1]
+  + dismiss: Boolean
+  + note: String
+}
+class BankEvent <<value>> {
+  + externalId: String
+  + provider: String
+  + accountNumber: String
+  + direction: TransferDirection
+  + amount: Money
+  + content: String
+  + occurredAt: DateTime
+  + receivedAt: DateTime
+}
+class WebhookRequest <<value>> {
+  + headers: Map<String,String>
+  + body: String
+}
+class WebhookResponse <<value>> {
+  + statusCode: Integer
+  + success: Boolean
+}
+class ReconcileResult <<value>> {
+  + transferId: UUID
+  + paymentId: UUID [0..1]
+  + status: MatchStatus
+  + reason: ReviewReason [0..1]
+}
+class QrCode <<value>> {
+  + imageUrl: URL
+  + content: String
+}
+class CashEntryCmd <<value>> {
+  + direction: CashDirection
+  + amount: Money
+  + sourceId: UUID
+  + categoryId: UUID
+  + occurredAt: DateTime
+  + scope: PropertyScope [0..1]
+  + idempotencyKey: String
+}
+class DepositCashCmd <<value>> {
+  + contractId: UUID
+  + sourceId: UUID
+  + amount: Money
+  + occurredAt: DateTime
+  + terminationId: UUID [0..1]
+  + idempotencyKey: String
+}
+class FileRef <<value>> {
+  + url: URL
+  + mimeType: String
+  + sizeBytes: Integer
+}
+class RecipientTarget <<value>> {
+  + type: TargetType
+  + id: UUID [0..1]
+}
+class NotificationEvent <<value>> {
+  + hostId: UUID
+  + eventKey: String
+  + type: NotificationType
+  + title: String
+  + body: String
+  + accountIds: List<UUID>
+}
+class SendResult <<value>> {
+  + success: Boolean
+  + providerReference: String [0..1]
+  + error: String [0..1]
+}
+class DocumentSource <<value>> {
+  + contractId: UUID [0..1]
+  + invoiceId: UUID [0..1]
+  + handoverId: UUID [0..1]
+  + entryId: UUID [0..1]
+}
+class ExportCmd <<value>> {
+  + source: DocumentSource
+  + templateVersionId: UUID [0..1]
+}
+class PlanTerms <<value>> {
+  + name: String
+  + price: Money
+  + durationDays: Integer
+  + limits: PlanLimits
+}
+class HostPolicy <<value>> {
+  + invoiceDueDays: Integer
+  + prorateMode: ProrateMode
+  + autoDraft: Boolean
+  + billingReminderEnabled: Boolean
+  + newInvoiceNotificationEnabled: Boolean
+  + paymentReminderDays: Integer
+  + contractReminderEnabled: Boolean
+  + contractReminderDays: List<Integer>
+  + emailEnabled: Boolean
+  + expiryThresholdDays: Integer
+}
+class LimitResult <<value>> {
+  + allowed: Boolean
+  + currentCount: Integer
+  + maximum: Integer
+}
+class LeaseView <<value>> {
+  + contractId: UUID
+  + roomId: UUID
+  + endDate: Date
+  + daysRemaining: Integer
+}
+class BuildingOccupancy <<value>> {
+  + buildingId: UUID
+  + activeRooms: Integer
+  + occupiedRooms: Integer
+  + rate: Decimal
+}
+class FinancialGroup <<value>> {
+  + scopeId: UUID
+  + revenue: Money
+  + expense: Money
+  + profit: Money
+}
+class CategoryTotal <<value>> {
+  + categoryId: UUID
+  + amount: Money
+  + ratio: Decimal
+}
+class PropertyActivityRecord <<entity>> {
+  - id: UUID
+  - active: Boolean
+  - changedAt: DateTime
+}
+class RoomHistoryDto <<value>> {
+  + states: List<RoomStateRecord>
+  + stays: List<RoomTenancy>
+}
+enum AccountRole {
+  ADMIN
+  HOST
+  CUSTOMER
+}
+enum AccountStatus {
+  ACTIVE
+  LOCKED
+}
+enum IdentityType {
+  CCCD
+  PASSPORT
+}
+enum VehicleType {
+  MOTORBIKE
+  CAR
+  BICYCLE
+  OTHER
+}
+enum RoomStatus {
+  VACANT
+  RESERVED
+  OCCUPIED
+  MAINTENANCE
+}
+enum AssetState {
+  GOOD
+  DAMAGED
+  REPAIRING
+  RETIRED
+}
+enum DepositStatus {
+  DRAFT
+  RESERVED
+  CONVERTED
+  CANCELLED
+}
+enum RentalStatus {
+  DRAFT
+  ACTIVE
+  TERMINATED
+}
+enum HandoverType {
+  MOVE_IN
+  MOVE_OUT
+}
+enum SettlementStatus {
+  DRAFT
+  CONFIRMED
+  COMPLETED
+}
+enum ChargeMethod {
+  METERED
+  FIXED
+  QUANTITY
+  CUSTOM
+}
+enum PeriodStatus {
+  OPEN
+  SEALED
+}
+enum AdjustmentType {
+  FEE
+  DISCOUNT
+}
+enum InvoiceLifecycle {
+  DRAFT
+  ISSUED
+}
+enum InvoicePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+enum LineType {
+  RENT
+  METERED
+  FIXED
+  QUANTITY
+  CUSTOM
+  FEE
+  DISCOUNT
+}
+enum FundingType {
+  CASH
+  BANK
+}
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+}
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  VOIDED
+}
+enum TransferDirection {
+  IN
+  OUT
+}
+enum MatchStatus {
+  RECEIVED
+  MATCHED
+  NEEDS_REVIEW
+  DISMISSED
+}
+enum ReviewReason {
+  NO_REFERENCE
+  UNKNOWN_INVOICE
+  WRONG_SOURCE
+  NOT_ISSUED
+  OVERPAYMENT
+  REVERSED_RECORDING
+  OTHER
+}
+enum CashDirection {
+  IN
+  OUT
+}
+enum EntryOrigin {
+  INVOICE_PAYMENT
+  DEPOSIT_RECEIPT
+  DEPOSIT_REFUND
+  MANUAL
+  REVERSAL
+}
+enum NotificationType {
+  NEW_INVOICE
+  PAYMENT_DUE
+  OVERDUE
+  PAYMENT_CONFIRMED
+  CONTRACT_EXPIRY
+  BILLING_DUE
+  SUBSCRIPTION_EXPIRY
+  MANUAL
+}
+enum ChannelType {
+  IN_APP
+  EMAIL
+}
+enum DeliveryStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+enum TemplateType {
+  DEPOSIT_CONTRACT
+  RENTAL_CONTRACT
+  HANDOVER
+  INVOICE
+  RECEIPT
+  DISBURSEMENT
+}
+enum DocumentType {
+  DEPOSIT_CONTRACT
+  RENTAL_CONTRACT
+  HANDOVER
+  INVOICE
+  RECEIPT
+  DISBURSEMENT
+}
+enum SubscriptionStatus {
+  SCHEDULED
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+enum ProrateMode {
+  ACTUAL_MONTH_DAYS
+  THIRTY_DAY_MONTH
+}
+enum SettingType {
+  STRING
+  INTEGER
+  BOOLEAN
+  JSON
+}
+enum ResourceKind {
+  BUILDING
+  ROOM
+}
+enum Currency {
+  VND
+}
+enum TargetType {
+  CUSTOMER
+  ROOM
+  BUILDING
+  ALL_CUSTOMERS
+}
+Account "1" -- "0..1" Host : hostProfile
+Account "0..1" -- "0..1" Customer : access
+Host "1" -- "0..*" Customer : customers
+Customer "1" *-- "0..*" Vehicle : vehicles
+Account "1" -- "0..*" AuthSession : sessions
+Account "1" -- "0..*" PasswordResetToken : resetTokens
+AuthService ..> Account
+AuthService ..> Customer
+AuthService ..> AuthSession
+AuthService ..> PasswordResetToken
+CustomerService ..> Customer
+CustomerPortalService ..> Customer
+AuthorizationService ..> Principal
+AuthorizationService ..> ScopedQuery
+AuthorizationService ..> Account
+Host "1" -- "0..*" Area : areas
+Area "1" -- "0..*" Building : buildings
+Building "1" -- "0..*" Floor : floors
+Floor "1" -- "0..*" Room : rooms
+Room "1" -- "0..*" RoomStateRecord : history
+Area "0..1" *-- "1..*" PropertyActivityRecord : areaChanges
+Building "0..1" *-- "1..*" PropertyActivityRecord : buildingChanges
+PropertyService ..> Room
+OccupancyService ..> Room
+Host "1" -- "0..*" Asset : assets
+Asset "1" *-- "0..*" AssetPlacement : placements
+Room "1" -- "0..*" AssetPlacement : location
+Asset "1" *-- "0..*" AssetConditionRecord : inspections
+AssetPlacement "0..1" -- "0..*" AssetConditionRecord : atLocation
+Account "1" -- "0..*" AssetConditionRecord : recordedBy
+AssetService ..> Asset
+Host "1" -- "0..*" Contract : contracts
+Customer "1" -- "0..*" Contract : represents
+DepositContract --|> Contract
+RentalContract --|> Contract
+Room "1" -- "0..*" DepositContract : reservations
+DepositContract "0..1" -- "0..1" RentalContract : convertedTo
+RentalContract "1" *-- "0..*" RoomTenancy : stays
+Room "1" -- "0..*" RoomTenancy : history
+RentalContract "1" *-- "0..*" Amendment : extensions
+ContractService ..> RentalContract
+ContractService ..> OccupancyService
+RoomTenancy "1" -- "0..*" HandoverReport : reports
+HandoverReport "1" *-- "0..*" AssetCondition : assetItems
+HandoverReport "1" *-- "0..*" MeterSnapshot : meterItems
+Asset "1" -- "0..*" AssetCondition : snapshotOf
+RoomService "1" -- "0..*" MeterSnapshot : snapshotOf
+RentalContract "1" *-- "0..1" TerminationRecord : settlement
+HandoverService ..> HandoverReport
+Host "1" -- "0..*" Service : catalog
+Building "1" -- "0..*" BuildingService : defaults
+Service "1" -- "0..*" BuildingService : appliesTo
+Room "1" -- "0..*" RoomService : services
+Service "1" -- "0..*" RoomService : appliesTo
+Service "0..1" *-- "1..*" PriceRevision : catalogPrices
+BuildingService "0..1" *-- "1..*" PriceRevision : buildingPrices
+RoomService "0..1" *-- "1..*" PriceRevision : roomPrices
+ServiceCatalogService ..> Service
+PricingService ..> PriceRevision
+PricingService ..> RoomService
+RoomTenancy "1" -- "0..*" BillingPeriod : slices
+BillingPeriod "1" *-- "0..*" MeterReading : readings
+RoomService "1" -- "0..*" MeterReading : meter
+BillingPeriod "1" *-- "0..*" ServiceUsage : usage
+RoomService "1" -- "0..*" ServiceUsage : service
+BillingPeriod "1" *-- "0..*" PeriodAdjustment : adjustments
+MeterService ..> MeterReading
+MeterService ..> ServiceUsage
+MeterService ..> PeriodAdjustment
+BillingService ..> RentalContract
+PricingService ..> ChargeContext
+PricingService ..> ChargeCalculator
+ChargeCalculator ..> ChargeContext
+ChargeCalculator ..> Money
+MeteredCalculator ..|> ChargeCalculator
+FixedCalculator ..|> ChargeCalculator
+QuantityCalculator ..|> ChargeCalculator
+CustomCalculator ..|> ChargeCalculator
+BillingPeriod "1" -- "0..1" Invoice : invoice
+Invoice "1" *-- "0..*" InvoiceLine : lines
+Invoice "1" -- "0..*" Payment : payments
+Invoice ..> InvoiceBalance
+BillingService ..> Invoice
+BillingService ..> PricingService
+Host "1" -- "0..*" FundingSource : sources
+FundingSource "0..1" *-- "0..1" BankDetails : details
+FundingSource "1" *-- "0..1" SePayConnection : sepay
+Room "1" *-- "1" RoomPaymentPolicy : paymentPolicy
+FundingSource "0..1" -- "0..*" RoomPaymentPolicy : cashDefault
+FundingSource "0..1" -- "0..*" RoomPaymentPolicy : bankDefault
+Invoice "1" *-- "0..1" PaymentInstructions : instructions
+FundingSource "1" -- "0..*" BankTransfer : bankEvents
+FundingSource "1" -- "0..*" Payment : receivedVia
+Invoice "0..1" -- "0..*" BankTransfer : matchedInvoice
+BankTransfer "0..1" -- "0..1" Payment : origin
+SePayAdapter ..> BankTransfer
+PaymentService ..> Invoice
+PaymentService ..> SePayAdapter
+PaymentService ..> PaymentInstructions
+Payment "0..1" -- "0..1" CashEntry : originalReceipt
+FundingSource "1" -- "0..*" CashEntry : entries
+CashCategory "1" -- "0..*" CashEntry : category
+Contract "0..1" -- "0..*" CashEntry : depositEntries
+TerminationRecord "0..1" -- "0..*" CashEntry : settlementEntries
+CashEntry "1" *-- "0..*" EntryAttachment : evidence
+CashEntry "0..1" -- "0..1" CashEntry : reversalOf
+CashEntry "0..1" *-- "0..1" PropertyScope : historicalScope
+FinanceService ..> CashEntry
+Host "1" -- "0..*" CashCategory : cashCategories
+Host "1" -- "0..*" Notification : notifications
+Notification "1" *-- "0..*" NotificationReceipt : receipts
+Account "1" -- "0..*" NotificationReceipt : recipient
+NotificationReceipt "1" *-- "0..*" DeliveryAttempt : attempts
+NotificationService ..> Notification
+NotificationSender ..> DeliveryAttempt
+NotificationSender ..> NotificationChannel
+EmailChannel ..|> NotificationChannel
+InAppChannel ..|> NotificationChannel
+Host "1" -- "0..*" DocumentTemplate : templates
+DocumentTemplate "1" *-- "1..*" TemplateVersion : versions
+TemplateVersion "1" -- "0..*" ExportedDocument : usedVersion
+ExportedDocument "0..1" *-- "1" DocumentData : snapshot
+DocumentService ..> DocumentTemplate
+DocumentService ..> DocumentData
+DocumentService ..> TemplateVariable
+DocumentService ..> ExportedDocument
+Host "1" -- "0..*" Subscription : subscriptions
+Plan "1" -- "0..*" Subscription : plan
+Plan "0..1" *-- "1" PlanLimits : limits
+Subscription "0..1" *-- "1" PlanLimits : snapshotLimits
+Host "1" *-- "1" HostSettings : settings
+SubscriptionService ..> Subscription
+PlatformService ..> Plan
+PlatformService ..> PlatformSetting
+ReportService ..> ReportFilter
+ReportService ..> ReportingRepository
+SqlReportingRepository ..|> ReportingRepository
+ReportService ..> DashboardDto
+ReportService ..> OccupancyDto
+ReportService ..> FinanceDto
+DashboardDto ..> TimePoint
+PaymentController ..> PaymentService
+PaymentService ..> UnitOfWork
+PaymentService ..> AuthorizationService
+PaymentService ..> PaymentRepository
+PaymentService ..> InvoiceRepository
+PaymentService ..> CashEntryRepository
+PaymentService ..> BankTransferRepository
+PaymentService ..> NotificationRepository
+SqlPaymentRepository ..|> PaymentRepository
+InvoiceRepository ..> Invoice
+PaymentInstructions "0..1" *-- "1" BankDetails : recipientSnapshot
+@enduml

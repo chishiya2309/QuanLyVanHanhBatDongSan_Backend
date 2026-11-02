@@ -60,7 +60,11 @@ public class Asset {
     }
 
     public AssetConditionRecord recordCondition(AssetState condition, String note, Account actor, Instant at) {
-        var record = new AssetConditionRecord(this, condition, note, actor, at);
+        return recordCondition(condition, note, actor, at, null);
+    }
+
+    public AssetConditionRecord recordCondition(AssetState condition, String note, Account actor, Instant at, AssetPlacement placement) {
+        var record = new AssetConditionRecord(this, condition, note, actor, at, placement);
         this.condition = condition;
         this.updatedAt = at;
         return record;

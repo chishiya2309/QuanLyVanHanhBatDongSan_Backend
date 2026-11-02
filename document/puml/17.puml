@@ -1,0 +1,66 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 17. Điều phối transaction ghi nhận thanh toán
+class PaymentController <<boundary>> {
+  + record(request: PayCmd): Payment
+  + webhook(request: WebhookRequest): WebhookResponse
+  + review(request: ReviewTransferCmd): ReconcileResult
+}
+interface UnitOfWork <<interface>> {
+  + begin(): void
+  + commit(): void
+  + rollback(): void
+}
+interface PaymentRepository <<interface>> {
+  + byKey(hostId: UUID, key: String): Payment [0..1]
+  + save(payment: Payment): void
+}
+interface InvoiceRepository <<interface>> {
+  + lock(hostId: UUID, id: UUID): Invoice
+  + save(invoice: Invoice): void
+}
+interface CashEntryRepository <<interface>> {
+  + save(entry: CashEntry): void
+}
+interface BankTransferRepository <<interface>> {
+  + upsert(event: BankEvent): BankTransfer
+  + lock(id: UUID): BankTransfer
+}
+interface NotificationRepository <<interface>> {
+  + save(notification: Notification): void
+  + claimPending(at: DateTime): List<DeliveryAttempt>
+}
+class SqlPaymentRepository <<adapter>> {
+  + byKey(hostId: UUID, key: String): Payment [0..1]
+  + save(payment: Payment): void
+}
+class PaymentService <<reference>> {
+}
+class AuthorizationService <<reference>> {
+}
+PaymentController ..> PaymentService
+PaymentService ..> UnitOfWork
+PaymentService ..> AuthorizationService
+PaymentService ..> PaymentRepository
+PaymentService ..> InvoiceRepository
+PaymentService ..> CashEntryRepository
+PaymentService ..> BankTransferRepository
+PaymentService ..> NotificationRepository
+SqlPaymentRepository ..|> PaymentRepository
+PaymentController -[hidden]right- PaymentService
+PaymentService -[hidden]right- UnitOfWork
+AuthorizationService -[hidden]right- InvoiceRepository
+InvoiceRepository -[hidden]right- PaymentRepository
+BankTransferRepository -[hidden]right- CashEntryRepository
+CashEntryRepository -[hidden]right- NotificationRepository
+legend bottom
+1. Cùng UoW/kết nối: khóa Invoice -> kiểm tra idempotency/dư nợ -> Payment + CashEntry + Notification/Receipt/PENDING attempt -> commit.
+2. Webhook được xác thực trước khi vào nghiệp vụ; lưu BankTransfer durable kể cả chưa khớp. Duplicate trả kết quả đã có, không tạo Thu thứ hai.
+3. Repository/controller/service/strategy/DTO không mặc định có bảng. UnitOfWork có thể ánh xạ transaction framework khi triển khai.
+endlegend
+@enduml

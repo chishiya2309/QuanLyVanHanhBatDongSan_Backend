@@ -1,0 +1,82 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 08. Kỳ tính tiền và dữ liệu sử dụng
+class BillingPeriod <<entity>> {
+  - id: UUID
+  - fromDate: Date
+  - toDate: Date
+  - cycleStart: Date
+  - cycleEnd: Date
+  - status: PeriodStatus
+  --
+  + seal(): void
+  + contains(at: Date): Boolean
+}
+class ServiceUsage <<entity>> {
+  - id: UUID
+  - quantity: Decimal [0..1]
+  - manualAmount: Money [0..1]
+  - recordedAt: DateTime
+  --
+  + recordQuantity(q: Decimal): void
+  + recordManual(amount: Money): void
+}
+class MeterReading <<entity>> {
+  - id: UUID
+  - startIndex: Decimal
+  - endIndex: Decimal
+  - /consumption: Decimal
+  --
+  + correctEnd(value: Decimal): void
+  + consumption(): Decimal
+}
+class PeriodAdjustment <<entity>> {
+  - id: UUID
+  - type: AdjustmentType
+  - description: String
+  - amount: Money
+  --
+  + revise(amount: Money): void
+}
+class MeterService <<service>> {
+  + record(cmd: ReadingCmd): MeterReading
+  + recordBatch(cmds: List<ReadingCmd>): BatchReadingResult
+  + correct(readingId: UUID, value: Decimal): void
+  + progress(q: ScopedQuery): ReadingProgressDto
+  + recordUsage(cmd: UsageCmd): ServiceUsage
+  + addAdjustment(cmd: AdjustmentCmd): PeriodAdjustment
+}
+class RoomTenancy <<reference>> {
+}
+class RoomService <<reference>> {
+}
+class RentalContract <<reference>> {
+}
+class PricingService <<reference>> {
+}
+RoomTenancy "1" -- "0..*" BillingPeriod : slices
+BillingPeriod "1" *-- "0..*" MeterReading : readings
+RoomService "1" -- "0..*" MeterReading : meter
+BillingPeriod "1" *-- "0..*" ServiceUsage : usage
+RoomService "1" -- "0..*" ServiceUsage : service
+BillingPeriod "1" *-- "0..*" PeriodAdjustment : adjustments
+MeterService ..> MeterReading
+MeterService ..> ServiceUsage
+MeterService ..> PeriodAdjustment
+RoomTenancy -[hidden]right- BillingPeriod
+BillingPeriod -[hidden]right- RoomService
+PeriodAdjustment -[hidden]right- ServiceUsage
+ServiceUsage -[hidden]right- MeterReading
+RentalContract -[hidden]right- MeterService
+MeterService -[hidden]right- PricingService
+legend bottom
+1. BillingPeriod giữ phần kỳ và cycleStart/cycleEnd gốc. Chuyển phòng tách phần kỳ theo tenancy, giữ cùng mốc chu kỳ.
+2. ServiceUsage là số lượng/khoản tùy chỉnh của từng kỳ; defaultQuantity ở RoomService chỉ là gợi ý, không sửa dữ liệu quá khứ.
+3. MeterReading end >= start. Kỳ SEALED cấm sửa reading/usage/adjustment; CUSTOM và adjustment không cùng ghi một khoản phí.
+endlegend
+@enduml

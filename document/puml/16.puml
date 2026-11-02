@@ -1,0 +1,93 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam linetype ortho
+hide empty members
+title 16. Dashboard và báo cáo từ truy vấn
+class ReportFilter <<value>> {
+  + fromDate: Date
+  + toDate: Date
+  + areaId: UUID [0..1]
+  + buildingId: UUID [0..1]
+  + roomId: UUID [0..1]
+  + sourceId: UUID [0..1]
+}
+class ReportService <<service>> {
+  + dashboard(p: Principal, f: ReportFilter): DashboardDto
+  + occupancy(p: Principal, f: ReportFilter): OccupancyDto
+  + finance(p: Principal, f: ReportFilter): FinanceDto
+  + exportReport(p: Principal, f: ReportFilter): FileRef
+}
+interface ReportingRepository <<interface>> {
+  + rooms(q: ScopedQuery, f: ReportFilter): OccupancyDto
+  + finance(q: ScopedQuery, f: ReportFilter): FinanceDto
+  + dashboard(q: ScopedQuery, f: ReportFilter): DashboardDto
+}
+class SqlReportingRepository <<adapter>> {
+  + rooms(q: ScopedQuery, f: ReportFilter): OccupancyDto
+  + finance(q: ScopedQuery, f: ReportFilter): FinanceDto
+  + dashboard(q: ScopedQuery, f: ReportFilter): DashboardDto
+}
+class DashboardDto <<DTO>> {
+  + vacantRooms: Integer
+  + occupiedRooms: Integer
+  + expiringRooms: Integer
+  + unpaidInvoiceCount: Integer
+  + unpaidAmount: Money
+  + totalIn: Money
+  + totalOut: Money
+  + profit: Money
+  + series: List<TimePoint>
+  + pendingTransfers: Integer
+}
+class OccupancyDto <<DTO>> {
+  + occupancyRate: Decimal
+  + vacantRentPotential: Money
+  + availableRooms: List<RoomView>
+  + expiringLeases: List<LeaseView>
+  + expiryGroups: Map<String,List<LeaseView>>
+  + byBuilding: List<BuildingOccupancy>
+  + series: List<TimePoint>
+}
+class FinanceDto <<DTO>> {
+  + totalIn: Money
+  + totalOut: Money
+  + revenue: Money
+  + expense: Money
+  + cashFlow: Money
+  + profit: Money
+  + byMonth: List<TimePoint>
+  + byBuilding: List<FinancialGroup>
+  + byRoom: List<FinancialGroup>
+  + costStructure: List<CategoryTotal>
+}
+class TimePoint <<value>> {
+  + at: Date {readOnly}
+  + totalIn: Money {readOnly}
+  + totalOut: Money {readOnly}
+  + profit: Money {readOnly}
+  + occupancyRate: Decimal {readOnly}
+}
+class ScopedQuery <<reference>> {
+}
+ReportService ..> ReportFilter
+ReportService ..> ReportingRepository
+SqlReportingRepository ..|> ReportingRepository
+ReportService ..> DashboardDto
+ReportService ..> OccupancyDto
+ReportService ..> FinanceDto
+DashboardDto ..> TimePoint
+ReportFilter -[hidden]right- ReportService
+ReportService -[hidden]right- ReportingRepository
+DashboardDto -[hidden]right- OccupancyDto
+OccupancyDto -[hidden]right- SqlReportingRepository
+TimePoint -[hidden]right- FinanceDto
+FinanceDto -[hidden]right- ScopedQuery
+legend bottom
+1. DTO có biểu đồ, nhóm sắp trống, giá thuê tiềm năng, tỷ lệ theo tòa nhà, lợi nhuận theo tháng/phòng và cơ cấu chi phí.
+2. Cashflow gồm cọc; profit chỉ từ entries affectsProfit. Báo cáo phòng chỉ nhận chi phí trực tiếp; giao dịch chưa đối chiếu có chỉ số pending riêng.
+3. Query bắt buộc Host scope. Occupancy tái dựng từ tenancy, createdAt và history hoạt động tại mốc; mẫu số bằng 0 trả rate=0.
+endlegend
+@enduml
