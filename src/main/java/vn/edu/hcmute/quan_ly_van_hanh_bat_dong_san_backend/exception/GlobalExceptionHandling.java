@@ -33,6 +33,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePassword
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PasswordResetMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PropertyMessages;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -174,7 +175,7 @@ public class GlobalExceptionHandling {
         return response;
     }
 
-    @ExceptionHandler({AreaOperationException.class, BuildingOperationException.class})
+    @ExceptionHandler({AreaOperationException.class, BuildingOperationException.class, PropertyOperationException.class})
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ErrorResponse handlePropertyOperationException(RuntimeException exception, WebRequest request) {
         log.error("Property operation failed: {}", exception.getMessage(), exception.getCause());
@@ -390,6 +391,22 @@ public class GlobalExceptionHandling {
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(
             org.springframework.dao.DataIntegrityViolationException e, WebRequest request) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                    && violation.getConstraintName() != null) {
+                String name = violation.getConstraintName().toLowerCase(Locale.ROOT);
+                if (name.contains("uk_floor_building_level")) {
+                    ErrorResponse response = baseErrorResponse(CONFLICT, request);
+                    response.setMessage(PropertyMessages.FLOOR_LEVEL_DUPLICATE);
+                    return ResponseEntity.status(CONFLICT).body(response);
+                }
+                if (name.contains("uk_room_floor_code")) {
+                    ErrorResponse response = baseErrorResponse(CONFLICT, request);
+                    response.setMessage(PropertyMessages.ROOM_CODE_DUPLICATE);
+                    return ResponseEntity.status(CONFLICT).body(response);
+                }
+            }
+        }
         if (isHostAccount(request))
             return ResponseEntity.internalServerError().body(hostAccountError(INTERNAL_SERVER_ERROR,
                     HostAccountRoutes.failureMessage(requestPath(request)), request));

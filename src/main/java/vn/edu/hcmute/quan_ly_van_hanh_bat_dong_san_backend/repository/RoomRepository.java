@@ -1,0 +1,29 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Room;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface RoomRepository extends JpaRepository<Room, UUID> {
+
+    boolean existsByFloorIdAndCodeIgnoreCase(UUID floorId, String code);
+
+    @Query("SELECT COUNT(r) FROM Room r WHERE r.floor.building.area.host.id = :hostId")
+    long countByHostId(@Param("hostId") UUID hostId);
+
+    long countByFloor_Building_Area_Host_Id(UUID hostId);
+
+    List<Room> findAllByFloor_Building_IdOrderByFloor_LevelAscCodeAsc(UUID buildingId);
+
+    List<Room> findAllByFloorIdOrderByCodeAsc(UUID floorId);
+
+    Optional<Room> findByIdAndFloor_Building_Area_Host_Id(UUID id, UUID hostId);
+}
+

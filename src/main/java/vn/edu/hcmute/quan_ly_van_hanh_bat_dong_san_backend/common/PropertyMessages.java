@@ -1,0 +1,45 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common;
+
+public final class PropertyMessages {
+
+    // Tiền điều kiện & Xác thực quyền (Ngoại lệ 2c, 2d, 4c, 4d)
+    public static final String SESSION_INVALID = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại";
+    public static final String FORBIDDEN = "Bạn không có quyền thực hiện chức năng này";
+    public static final String BUILDING_REQUIRED = "Vui lòng chọn tòa nhà";
+    public static final String BUILDING_NOT_FOUND_OR_FORBIDDEN = "Tòa nhà không tồn tại hoặc không còn khả dụng";
+
+    // Quản lý tầng (Floors)
+    public static final String FLOOR_NAME_REQUIRED = "Vui lòng nhập tên tầng";
+    public static final String FLOOR_LEVEL_REQUIRED = "Vui lòng nhập cấp tầng hợp lệ";
+    public static final String FLOOR_LEVEL_DUPLICATE = "Cấp tầng đã tồn tại trong tòa nhà này";
+    public static final String FLOOR_INVALID = "Tầng được chọn không hợp lệ";
+    public static final String FLOOR_CREATE_SUCCESS = "Thêm tầng thành công";
+    public static final String FLOOR_UPDATE_SUCCESS = "Cập nhật tầng thành công";
+    public static final String FLOOR_CREATE_FAILED = "Thêm tầng không thành công. Vui lòng thử lại sau";
+    public static final String FLOOR_UPDATE_FAILED = "Cập nhật tầng không thành công. Vui lòng thử lại sau";
+    public static final String LOAD_FLOORS_FAILED = "Không thể tải danh sách tầng. Vui lòng thử lại sau";
+
+    // Quản lý phòng (Rooms)
+    public static final String ROOM_FLOOR_REQUIRED = "Vui lòng chọn tầng";
+    public static final String ROOM_CODE_REQUIRED = "Vui lòng nhập mã phòng";
+    public static final String ROOM_NAME_REQUIRED = "Vui lòng nhập tên phòng";
+    public static final String ROOM_AREA_REQUIRED = "Vui lòng nhập diện tích";
+    public static final String ROOM_AREA_MIN = "Diện tích phải lớn hơn 0";
+    public static final String ROOM_RENT_REQUIRED = "Vui lòng nhập giá thuê mặc định";
+    public static final String ROOM_RENT_MIN = "Giá thuê mặc định không được âm";
+    public static final String ROOM_DEPOSIT_REQUIRED = "Vui lòng nhập tiền cọc mặc định";
+    public static final String ROOM_DEPOSIT_MIN = "Tiền cọc mặc định không được âm";
+    public static final String ROOM_CODE_DUPLICATE = "Mã phòng đã tồn tại trong tầng này";
+    public static final String ROOM_PACKAGE_LIMIT_EXCEEDED = "Gói sử dụng hiện tại không cho phép tạo thêm phòng";
+    public static final String ROOM_PACKAGE_CHECK_FAILED = "Không thể kiểm tra giới hạn gói. Vui lòng thử lại sau";
+    public static final String ROOM_CREATE_SUCCESS = "Thêm phòng thành công";
+    public static final String ROOM_CREATE_FAILED = "Thêm phòng không thành công. Vui lòng thử lại sau";
+    public static final String LOAD_ROOMS_FAILED = "Không thể tải danh sách phòng. Vui lòng thử lại sau";
+
+    // Ngoại lệ đồng thời
+    public static final String DATA_CONCURRENT_CONFLICT = "Dữ liệu đã thay đổi. Vui lòng tải lại và thử lại";
+
+    private PropertyMessages() {
+    }
+}
+

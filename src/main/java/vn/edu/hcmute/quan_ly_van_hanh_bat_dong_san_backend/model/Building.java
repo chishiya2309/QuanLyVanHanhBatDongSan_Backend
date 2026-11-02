@@ -46,9 +46,9 @@ public class Building {
     @Builder.Default
     private List<PropertyActivityRecord> activityRecords = new ArrayList<>();
 
-    // Dự phòng liên kết với Floor khi làm tới module quản lý tầng
-    // @OneToMany(mappedBy = "building", fetch = FetchType.LAZY)
-    // private List<Floor> floors = new ArrayList<>();
+    @OneToMany(mappedBy = "building", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @Builder.Default
+    private List<Floor> floors = new ArrayList<>();
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -74,6 +74,11 @@ public class Building {
     }
 
     // --- Domain Methods theo UML v3 ---
+
+    public void addFloor(Floor floor) {
+        floors.add(floor);
+        floor.setBuilding(this);
+    }
 
     public void addActivityRecord(PropertyActivityRecord record) {
         activityRecords.add(record);
