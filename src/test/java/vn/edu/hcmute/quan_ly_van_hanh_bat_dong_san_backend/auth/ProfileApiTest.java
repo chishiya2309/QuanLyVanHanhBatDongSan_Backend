@@ -156,7 +156,13 @@ class ProfileApiTest {
                 Arguments.of(AccountRole.HOST, "{\"businessName\":null}", "businessName", HOST_NAME_REQUIRED),
                 Arguments.of(AccountRole.HOST, "{\"phoneNumber\":null}", "phoneNumber", PHONE_REQUIRED),
                 Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\" \"}", "phoneNumber", PHONE_REQUIRED),
-                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"0901234567\"}", "phoneNumber", PHONE_INVALID),
+                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"034798324\"}", "phoneNumber", PHONE_INVALID),
+                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"03479832430\"}", "phoneNumber", PHONE_INVALID),
+                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"0247983243\"}", "phoneNumber", PHONE_INVALID),
+                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"034 7983243\"}", "phoneNumber", PHONE_INVALID),
+                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"+84 347983243\"}", "phoneNumber", PHONE_INVALID),
+                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"+0123456789\"}", "phoneNumber", PHONE_INVALID),
+                Arguments.of(AccountRole.HOST, "{\"phoneNumber\":\"+1234567890123456\"}", "phoneNumber", PHONE_INVALID),
                 Arguments.of(AccountRole.ADMIN, "{\"phoneNumber\":\"bad\"}", "phoneNumber", PHONE_INVALID),
                 Arguments.of(AccountRole.ADMIN, "{\"phoneNumber\":42}", "phoneNumber", FIELD_PROTECTED));
     }
@@ -164,11 +170,32 @@ class ProfileApiTest {
     @Test void phoneUniquenessExcludesSelfAndAppliesOnlyBetweenHosts() throws Exception {
         fixture(AccountRole.HOST, "user"); fixture(AccountRole.HOST, "other");
         var grant = login("user");
-        update(grant, "{\"phoneNumber\":\"+84901234567\"}").andExpect(status().isOk());
-        update(grant, "{\"phoneNumber\":\"+84901234568\",\"businessName\":\"overwrite\"}")
+        update(grant, "{\"phoneNumber\":\"0901234567\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phoneNumber").value("+84901234567"));
+        update(grant, "{\"phoneNumber\":\"0901234568\",\"businessName\":\"overwrite\"}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.fieldErrors.phoneNumber").value(PHONE_DUPLICATE));
         fixture(AccountRole.ADMIN, "admin");
-        update(login("admin"), "{\"phoneNumber\":\"+84901234567\"}").andExpect(status().isOk());
+        update(login("admin"), "{\"phoneNumber\":\"0901234567\"}").andExpect(status().isOk());
+    }
+
+    @ParameterizedTest @EnumSource(value = AccountRole.class, names = {"ADMIN", "HOST"})
+    void domesticPhonesAreNormalizedInStorageAndPatchAndGetResponses(AccountRole role) throws Exception {
+        var account = fixture(role, "user");
+        var grant = login("user");
+        update(grant, "{\"phoneNumber\":\"  0347983243  \"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phoneNumber").value("+84347983243"));
+        String column = role == AccountRole.ADMIN ? "phone_number" : "business_phone";
+        assertEquals("+84347983243", state(role, account.getId()).get(column));
+        mvc.perform(get("/api/v1/profile").cookie(access(grant))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phoneNumber").value("+84347983243"));
+        update(grant, "{\"phoneNumber\":\"+84347983243\"}").andExpect(status().isOk());
+    }
+
+    @Test void multipartProfileNormalizesDomesticPhoneBeforeSaving() throws Exception {
+        var account = fixture(AccountRole.HOST, "user");
+        upload(login("user"), "{\"phoneNumber\":\"0989897676\"}", png()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phoneNumber").value("+84989897676"));
+        assertEquals("+84989897676", state(AccountRole.HOST, account.getId()).get("business_phone"));
     }
 
     @ParameterizedTest @EnumSource(AccountRole.class)
