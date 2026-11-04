@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.http.HttpStatus;
 import tools.jackson.databind.JsonNode;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PhoneNumbers;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ProfileFailure;
 import java.util.*;
@@ -57,7 +58,7 @@ public class ProfilePatchValidator {
         if (node == null) return new PatchField<>(false, null);
         if (node.isNull()) return new PatchField<>(true, null);
         if (!node.isString()) throw new ProfileFailure(HttpStatus.BAD_REQUEST, FIELD_PROTECTED, Map.of(name, FIELD_PROTECTED));
-        String value = node.asString().trim();
+        String value = name.equals("phoneNumber") ? PhoneNumbers.normalize(node.asString()) : node.asString().trim();
         if ((name.equals("fullName") || name.equals("businessName")) && value.length() > 255)
             throw new ProfileFailure(HttpStatus.BAD_REQUEST, FIELD_PROTECTED, Map.of(name, FIELD_PROTECTED));
         return new PatchField<>(true, value);
@@ -70,7 +71,7 @@ public class ProfilePatchValidator {
     private void phone(PatchField<String> phone, boolean required, Map<String, String> errors) {
         if (!phone.present()) return;
         if (required) required(phone, "phoneNumber", PHONE_REQUIRED, errors);
-        if (!errors.containsKey("phoneNumber") && phone.value() != null && !phone.value().matches("^\\+[1-9]\\d{1,14}$"))
+        if (!errors.containsKey("phoneNumber") && phone.value() != null && !PhoneNumbers.isValid(phone.value()))
             errors.put("phoneNumber", PHONE_INVALID);
     }
 

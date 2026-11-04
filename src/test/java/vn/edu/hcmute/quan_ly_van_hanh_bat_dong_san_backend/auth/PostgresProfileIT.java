@@ -56,7 +56,7 @@ class PostgresProfileIT extends ProfileApiTest {
         fixture(AccountRole.HOST, "user"); fixture(AccountRole.HOST, "other");
         var first = login("user"); var second = login("other");
         var results = race(() -> update(first, "{\"phoneNumber\":\"+84911111111\"}").andReturn(),
-                () -> update(second, "{\"phoneNumber\":\"+84911111111\"}").andReturn());
+                () -> update(second, "{\"phoneNumber\":\"0911111111\"}").andReturn());
         assertEquals(List.of(200, 409), results.stream().map(r -> r.getResponse().getStatus()).sorted().toList());
         var loser = results.stream().filter(r -> r.getResponse().getStatus() == 409).findFirst().orElseThrow();
         assertEquals(PHONE_DUPLICATE, json.readTree(loser.getResponse().getContentAsString()).get("message").asText());

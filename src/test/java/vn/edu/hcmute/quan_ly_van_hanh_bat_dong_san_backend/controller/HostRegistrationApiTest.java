@@ -117,7 +117,13 @@ class HostRegistrationApiTest {
     @ParameterizedTest
     @CsvSource({
             "email,not-an-email,Email không đúng định dạng",
-            "phoneNumber,0901234567,Số điện thoại không hợp lệ",
+            "phoneNumber,034798324,Số điện thoại không hợp lệ",
+            "phoneNumber,03479832430,Số điện thoại không hợp lệ",
+            "phoneNumber,0247983243,Số điện thoại không hợp lệ",
+            "phoneNumber,034 7983243,Số điện thoại không hợp lệ",
+            "phoneNumber,034-798-3243,Số điện thoại không hợp lệ",
+            "phoneNumber,034798324a,Số điện thoại không hợp lệ",
+            "phoneNumber,+1,Số điện thoại không hợp lệ",
             "phoneNumber,+0123456789,Số điện thoại không hợp lệ",
             "phoneNumber,+1234567890123456,Số điện thoại không hợp lệ",
             "phoneNumber,+84 901234567,Số điện thoại không hợp lệ",
@@ -162,6 +168,38 @@ class HostRegistrationApiTest {
     }
 
     @ParameterizedTest
+    @CsvSource({
+            "0347983243,+84347983243",
+            "0989897676,+84989897676",
+            "0547983243,+84547983243",
+            "0747983243,+84747983243",
+            "0847983243,+84847983243",
+            "'  0347983243  ',+84347983243",
+            "+84347983243,+84347983243",
+            "+442079460958,+442079460958"
+    })
+    void acceptsAndStoresNormalizedPhones(String input, String expected) throws Exception {
+        var request = valid();
+        request.put("phoneNumber", input);
+        submit(request).andExpect(status().isCreated());
+        assertEquals(expected, hosts.findAll().getFirst().getBusinessPhone());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0347983243,+84347983243", "+84347983243,0347983243"})
+    void detectsTheSamePhoneAcrossDomesticAndInternationalForms(String first, String second) throws Exception {
+        var request = valid();
+        request.put("phoneNumber", first);
+        submit(request).andExpect(status().isCreated());
+        request.put("email", "other@example.com");
+        request.put("phoneNumber", second);
+        submit(request).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.fieldErrors.phoneNumber").value(DUPLICATE_PHONE));
+        assertEquals(1, accounts.count());
+        assertEquals(1, hosts.count());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"email", "phoneNumber"})
     void mapsUniqueConstraintRaceToConflict(String duplicateField) throws Exception {
         CountDownLatch start = new CountDownLatch(1);
@@ -174,6 +212,7 @@ class HostRegistrationApiTest {
                             request.put("phoneNumber", number == 1 ? "+14155552671" : "+442079460958");
                         } else {
                             request.put("email", "host" + number + "@example.com");
+                            request.put("phoneNumber", number == 1 ? "0347983243" : "+84347983243");
                         }
                         return submit(request).andReturn();
                     })).toList();
@@ -219,9 +258,18 @@ class HostRegistrationApiTest {
     @Test
     void keepsOtherRoutesProtectedAndDocumentsEndpoint() throws Exception {
         mvc.perform(get("/user/1")).andExpect(status().isForbidden());
-        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+        var docs = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['" + PATH + "'].post.responses['201']").exists())
-                .andExpect(jsonPath("$.paths['" + PATH + "'].post.responses['409']").exists());
+                .andExpect(jsonPath("$.paths['" + PATH + "'].post.responses['409']").exists())
+                .andReturn().getResponse().getContentAsString();
+        var phoneSchema = json.readTree(docs).path("components").path("schemas")
+                .path("HostRegistrationRequest").path("properties").path("phoneNumber");
+        assertEquals("0347983243", phoneSchema.path("example").asText());
+        String pattern = phoneSchema.path("pattern").asText();
+        assertTrue("0347983243".matches(pattern));
+        assertTrue("+84347983243".matches(pattern));
+        assertTrue("+14155552671".matches(pattern));
+        assertFalse("034798324".matches(pattern));
     }
 
     private org.springframework.test.web.servlet.ResultActions submit(Map<String, Object> request) throws Exception {

@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.jspecify.annotations.NonNull;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PhoneNumbers;
 import java.util.Locale;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
 
@@ -21,8 +22,8 @@ public record HostRegistrationRequest(
         @Schema(example = "host@example.com") String email,
 
         @NotBlank(message = PHONE_REQUIRED)
-        @Pattern(regexp = "^\\+[1-9]\\d{1,14}$", message = INVALID_PHONE)
-        @Schema(description = "E.164: dấu + và tối đa 15 chữ số, bao gồm mã quốc gia", example = "+84901234567")
+        @Pattern(regexp = PhoneNumbers.INPUT_PATTERN, message = INVALID_PHONE)
+        @Schema(description = "Di động Việt Nam dạng 0[35789] và đủ 10 chữ số, hoặc số quốc tế E.164; chuẩn hóa về E.164 trước khi kiểm tra trùng và lưu", example = "0347983243")
         String phoneNumber,
 
         @NotBlank(message = PASSWORD_REQUIRED)
@@ -37,7 +38,7 @@ public record HostRegistrationRequest(
     public HostRegistrationRequest {
         fullName = fullName == null ? null : fullName.trim();
         email = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
-        phoneNumber = phoneNumber == null ? null : phoneNumber.trim();
+        phoneNumber = PhoneNumbers.normalize(phoneNumber);
     }
 
     @Override
