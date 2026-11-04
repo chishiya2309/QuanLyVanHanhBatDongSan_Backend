@@ -19,7 +19,7 @@ public class GoogleOAuthConfig {
             @Value("${GOOGLE_CLIENT_SECRET}") String secret, @Value("${AUTH_GOOGLE_REDIRECT_URI}") String redirect) {
         if (clientId.isBlank() || secret.isBlank()) throw new IllegalArgumentException("Google credentials are required");
         var registration = CommonOAuth2Provider.GOOGLE.getBuilder("google").clientId(clientId).clientSecret(secret)
-                .scope("openid").redirectUri(redirect).build();
+                .scope("openid", "email", "profile").redirectUri(redirect).build();
         return new InMemoryClientRegistrationRepository(registration);
     }
 

@@ -10,8 +10,9 @@ public class ExpiringAuthorizationRequests implements AuthorizationRequestReposi
     private static final String CREATED = ExpiringAuthorizationRequests.class.getName() + ".created";
     private final HttpSessionOAuth2AuthorizationRequestRepository delegate = new HttpSessionOAuth2AuthorizationRequestRepository();
     private final Clock clock;
+    private final vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.GoogleOnboardingTransactions onboarding;
 
-    public ExpiringAuthorizationRequests(Clock clock) { this.clock = clock; }
+    public ExpiringAuthorizationRequests(Clock clock, vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.GoogleOnboardingTransactions onboarding) { this.clock = clock; this.onboarding = onboarding; }
 
     @Override public OAuth2AuthorizationRequest loadAuthorizationRequest(HttpServletRequest request) {
         var session = request.getSession(false);
@@ -26,6 +27,8 @@ public class ExpiringAuthorizationRequests implements AuthorizationRequestReposi
         if (authorization != null) {
             request.getSession().setMaxInactiveInterval(300);
             request.getSession().setAttribute(CREATED, clock.instant());
+            Object previous = request.getSession().getAttribute(GoogleLoginHandlers.PENDING_ID);
+            if (previous instanceof java.util.UUID id) onboarding.cancel(id);
             request.getSession().removeAttribute(GoogleLoginHandlers.PENDING_ID);
         }
     }

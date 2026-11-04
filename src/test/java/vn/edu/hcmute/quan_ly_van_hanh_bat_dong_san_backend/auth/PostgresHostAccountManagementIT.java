@@ -22,7 +22,7 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAcc
 @SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
         "spring.datasource.driver-class-name=org.postgresql.Driver", "uc07.postgres-tests=true"})
 class PostgresHostAccountManagementIT extends HostAccountManagementApiTest {
-    @Autowired AuthenticationService authentication;
+    @Autowired vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.GoogleAuthenticationService authentication;
 
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) { PostgresAuthIT.database(registry); }
     @AfterAll static void stopContainer() { PostgresAuthIT.stopContainer(); }
@@ -70,7 +70,7 @@ class PostgresHostAccountManagementIT extends HostAccountManagementApiTest {
         identities.saveAndFlush(new ExternalIdentity(host, "verified-google-subject", clock.instant()));
         var cookie = access(login(admin));
         var results = race(() -> change(host.getId(), "lock", cookie).andReturn().getResponse().getStatus(), () -> {
-            try { return authentication.google("verified-google-subject").grant() == null ? 500 : 200; }
+            try { return authentication.google(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("verified-google-subject", null, false, null, null)).grant() == null ? 500 : 200; }
             catch (AuthFailure failure) { return failure.getStatus().value(); }
         });
         assertEquals(200, results.getFirst());

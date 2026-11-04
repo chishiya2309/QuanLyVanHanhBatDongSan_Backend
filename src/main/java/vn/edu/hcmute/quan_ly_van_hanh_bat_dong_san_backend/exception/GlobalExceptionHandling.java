@@ -429,6 +429,11 @@ public class GlobalExceptionHandling {
             response.setMessage(ChangePasswordMessages.CHANGE_PASSWORD_FAILURE);
             return ResponseEntity.status(INTERNAL_SERVER_ERROR).body(response);
         }
+        if (request.getDescription(false).equals("uri=/api/v1/auth/google/register")) {
+            Map<String, String> errors = duplicateFields(e);
+            if (!errors.isEmpty()) return ResponseEntity.status(CONFLICT)
+                    .body(fieldError(CONFLICT, errors.values().iterator().next(), errors, request));
+        }
         if (isUc02(request)) {
             boolean conflict = isConflict(e);
             ErrorResponse response = baseErrorResponse(conflict ? CONFLICT : INTERNAL_SERVER_ERROR, request);

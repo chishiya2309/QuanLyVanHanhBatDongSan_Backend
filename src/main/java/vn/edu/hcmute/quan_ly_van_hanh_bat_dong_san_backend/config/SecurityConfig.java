@@ -34,7 +34,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 public class SecurityConfig {
     private static final Set<String> AUTH_ROUTES = Set.of("/api/v1/auth/login", "/api/v1/auth/refresh",
             "/api/v1/auth/logout", "/api/v1/auth/csrf", "/api/v1/auth/register-host", "/api/v1/auth/google",
-            "/api/v1/auth/google/callback", "/api/v1/auth/google/link", "/api/v1/auth/forgot-password",
+            "/api/v1/auth/google/onboarding", "/api/v1/auth/google/register", "/api/v1/auth/google/set-password",
+            "/api/v1/auth/google/cancel", "/api/v1/auth/google/callback", "/api/v1/auth/google/link", "/api/v1/auth/forgot-password",
             "/api/v1/auth/reset-password/validate", "/api/v1/auth/reset-password");
 
     @Bean public PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
@@ -61,12 +62,14 @@ public class SecurityConfig {
 
     @Bean public SecurityFilterChain securityFilterChain(HttpSecurity http, AuthProperties properties, AuthCookies cookies,
             CsrfTokenRepository csrf, SecurityErrors errors, SessionService sessions, Clock clock,
-            ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers google, JwtDecoder decoder) {
+            ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers google, JwtDecoder decoder,
+            vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.GoogleOnboardingTransactions onboarding) {
         var regularAuthentication = new JwtAuthenticationProvider(decoder);
         regularAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticate(token)));
         var profileAuthentication = new JwtAuthenticationProvider(decoder);
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
-        http.addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
+        http.addFilterBefore(new GoogleAuthCacheControlFilter(), CsrfFilter.class)
+                .addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new AssetCacheControlFilter(), CsrfFilter.class)
                 .cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
@@ -100,10 +103,13 @@ public class SecurityConfig {
                                 ? profileAuthentication::authenticate : regularAuthentication::authenticate));
         if (properties.googleEnabled()) {
             var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations.getObject(), "/oauth2/authorization");
-            resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
+            resolver.setAuthorizationRequestCustomizer(builder -> {
+                OAuth2AuthorizationRequestCustomizers.withPkce().accept(builder);
+                builder.additionalParameters(parameters -> parameters.put("prompt", "select_account"));
+            });
             http.oauth2Login(config -> config
                     .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(resolver)
-                            .authorizationRequestRepository(new ExpiringAuthorizationRequests(clock)))
+                            .authorizationRequestRepository(new ExpiringAuthorizationRequests(clock, onboarding)))
                     .redirectionEndpoint(endpoint -> endpoint.baseUri("/api/v1/auth/google/callback"))
                     .successHandler(google).failureHandler(google));
         }

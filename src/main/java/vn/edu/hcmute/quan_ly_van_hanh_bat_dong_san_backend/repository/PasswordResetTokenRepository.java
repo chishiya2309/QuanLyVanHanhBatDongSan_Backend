@@ -22,4 +22,8 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     @Query("update PasswordResetToken t set t.invalidatedAt = :now where t.account.id = :accountId "
             + "and t.id <> :usedId and t.usedAt is null and t.invalidatedAt is null")
     void invalidateUnused(UUID accountId, UUID usedId, Instant now);
+    @Modifying(flushAutomatically = true)
+    @Query("update PasswordResetToken t set t.invalidatedAt = :now where t.account.id = :accountId "
+            + "and t.usedAt is null and t.invalidatedAt is null")
+    void invalidateAllUnused(UUID accountId, Instant now);
 }

@@ -25,7 +25,6 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.Authenticatio
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionGrant;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.AuthCookies;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.GoogleLoginHandlers;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config.AuthProperties;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.LoginRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AuthenticatedUserResponse;
@@ -36,7 +35,6 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ChangePasswor
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ChangePasswordRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChangePasswordMessages;
 import java.util.Map;
-import java.util.UUID;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
 
 @RestController
@@ -92,7 +90,7 @@ public class AuthController {
 
     @GetMapping("/google")
     @SecurityRequirements
-    @Operation(summary = "Bắt đầu đăng nhập Google", description = "Redirect tới Google; callback redirect Frontend với status=success/link_required/cancelled/error/account_locked, không chứa token.")
+    @Operation(summary = "Bắt đầu đăng nhập Google", description = "Redirect tới Google; callback redirect Frontend với status=success/onboarding_required/cancelled/error/account_locked/email_not_supported/conflict, không chứa token.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "302", description = "Redirect OAuth2 Authorization Code với PKCE")
     public void google(HttpServletResponse response) throws java.io.IOException {
         if (!properties.googleEnabled()) throw new AuthFailure(HttpStatus.SERVICE_UNAVAILABLE, GOOGLE_FAILURE);
@@ -102,15 +100,9 @@ public class AuthController {
 
     @PostMapping("/google/link")
     @SecurityRequirement(name = "csrfHeader")
-    @Operation(summary = "Xác nhận liên kết Google", description = "Cần HttpSession của luồng Google chưa liên kết và CSRF. Body chỉ có loginName/password; không nhận Google subject hay role.")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = LOGIN_SUCCESS)
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Thông tin xác nhận sai hoặc yêu cầu liên kết hết hạn/đã dùng")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = GOOGLE_CONFLICT)
-    public ApiResponse<AuthenticatedUserResponse> link(
-            @Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
-        var httpSession = request.getSession(false);
-        Object pending = httpSession == null ? null : httpSession.getAttribute(GoogleLoginHandlers.PENDING_ID);
-        return completeLogin(authentication.link(pending instanceof UUID id ? id : null, body), request, response);
+    @Operation(summary = "Luồng liên kết cũ đã ngừng hỗ trợ", description = "Bắt đầu lại bằng GET /api/v1/auth/google.", deprecated = true)
+    public void legacyGoogleLink() {
+        throw new AuthFailure(HttpStatus.GONE, GOOGLE_FLOW_CHANGED);
     }
 
     @PostMapping("/refresh")

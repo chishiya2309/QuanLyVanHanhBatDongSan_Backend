@@ -32,6 +32,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void googleOnboardingDocumentsBrowserContextAndOnlyEditableRequestFields() throws Exception {
+        var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
+        docs.andExpect(jsonPath("$.paths['/api/v1/auth/google/onboarding'].get.security").isEmpty());
+        for (String action : List.of("register", "set-password", "cancel")) {
+            docs.andExpect(jsonPath("$.paths['/api/v1/auth/google/" + action + "'].post.security[0].csrfHeader").isArray());
+        }
+        for (String schema : List.of("GoogleRegisterRequest", "GooglePasswordRequest")) {
+            String properties = "$.components.schemas." + schema + ".properties";
+            docs.andExpect(jsonPath(properties + ".flowId").exists())
+                    .andExpect(jsonPath(properties + ".password.writeOnly").value(true))
+                    .andExpect(jsonPath(properties + ".confirmPassword.writeOnly").value(true))
+                    .andExpect(jsonPath(properties + ".email").doesNotExist())
+                    .andExpect(jsonPath(properties + ".providerSubject").doesNotExist())
+                    .andExpect(jsonPath(properties + ".role").doesNotExist());
+        }
+        docs.andExpect(jsonPath("$.paths['/api/v1/auth/google/link'].post.deprecated").value(true));
+    }
+
     @Test void placementApiDocumentsCookieCsrfConflictsAndIndependentHistorySchemas() throws Exception {
         var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
         for (String suffix : List.of("placements", "transfers", "history")) {

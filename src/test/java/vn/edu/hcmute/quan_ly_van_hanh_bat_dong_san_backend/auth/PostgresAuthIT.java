@@ -28,7 +28,7 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMes
         "spring.datasource.driver-class-name=org.postgresql.Driver", "uc02.postgres-tests=true"})
 class PostgresAuthIT extends AuthApiTest {
     private static PostgreSQLContainer postgres;
-    @Autowired AuthenticationService authentication;
+    @Autowired vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.GoogleAuthenticationService authentication;
     @Autowired ExternalIdentityRepository identities;
     @Autowired vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionMaintenance maintenance;
 
@@ -57,7 +57,7 @@ class PostgresAuthIT extends AuthApiTest {
     }
 
     @Test void migrationsAndMappingsWorkOnPostgres() {
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), jdbc.queryForList(
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), jdbc.queryForList(
                 "select version from flyway_schema_history where success order by installed_rank", String.class));
     }
 
@@ -77,7 +77,7 @@ class PostgresAuthIT extends AuthApiTest {
 
     @Test void concurrentLinkConsumesOnePendingRequestExactlyOnce() throws Exception {
         fixture(AccountRole.ADMIN, "user");
-        UUID pending = authentication.google("subject").pendingId();
+        UUID pending = authentication.google(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("subject", "new@gmail.com", true, null, null)).pendingId();
         List<MvcResult> results = race(() -> link(pending));
         assertEquals(List.of(200, 401), results.stream().map(r -> r.getResponse().getStatus()).sorted().toList());
         assertEquals(1, identities.count());
@@ -87,7 +87,7 @@ class PostgresAuthIT extends AuthApiTest {
 
     @Test void independentPendingRequestsCannotBindTheSameIdentityTwice() throws Exception {
         fixture(AccountRole.ADMIN, "user");
-        UUID first = authentication.google("subject").pendingId(), second = authentication.google("subject").pendingId();
+        UUID first = authentication.google(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("subject", "new@gmail.com", true, null, null)).pendingId(), second = authentication.google(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("subject", "new@gmail.com", true, null, null)).pendingId();
         var counter = new java.util.concurrent.atomic.AtomicInteger();
         List<MvcResult> results = race(() -> link(counter.getAndIncrement() == 0 ? first : second));
         assertEquals(List.of(200, 409), results.stream().map(r -> r.getResponse().getStatus()).sorted().toList());
@@ -98,7 +98,7 @@ class PostgresAuthIT extends AuthApiTest {
 
     @Test void sessionInsertFailureReturns500WithoutCookiesOrPartialLink() throws Exception {
         fixture(AccountRole.ADMIN, "user");
-        UUID pending = authentication.google("subject").pendingId();
+        UUID pending = authentication.google(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("subject", "new@gmail.com", true, null, null)).pendingId();
         failInserts("auth_sessions");
         var result = link(pending);
         assertEquals(500, result.getResponse().getStatus());
@@ -113,7 +113,7 @@ class PostgresAuthIT extends AuthApiTest {
 
     @Test void identityInsertFailureRollsBackAndAllowsRetry() throws Exception {
         fixture(AccountRole.ADMIN, "user");
-        UUID pending = authentication.google("subject").pendingId();
+        UUID pending = authentication.google(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("subject", "new@gmail.com", true, null, null)).pendingId();
         failInserts("external_identities");
         assertEquals(500, link(pending).getResponse().getStatus());
         assertEquals(0, identities.count());
@@ -208,7 +208,7 @@ class PostgresAuthIT extends AuthApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content(payload())).andExpect(status().isOk()).andReturn();
         mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/refresh")).cookie(cookie(login, "crm_refresh")))
                 .andExpect(status().isOk());
-        authentication.google("unlinked-subject");
+        authentication.google(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("unlinked-subject", "new@gmail.com", true, null, null));
         clock.advance(java.time.Duration.ofDays(6));
         maintenance.removeExpiredRecords();
         assertEquals(0, jdbc.queryForObject("select count(*) from pending_external_logins", Integer.class));
@@ -222,8 +222,9 @@ class PostgresAuthIT extends AuthApiTest {
 
     private MvcResult link(UUID pending) throws Exception {
         var session = new MockHttpSession(); session.setAttribute(GoogleLoginHandlers.PENDING_ID, pending);
-        return mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/link").session(session))
-                .contentType(MediaType.APPLICATION_JSON).content(payload())).andReturn();
+        return mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/register").session(session))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("flowId", pending,
+                        "fullName", "Nhà An", "phoneNumber", "0347983243", "password", password, "confirmPassword", password)))).andReturn();
     }
 
     private String payload() { return json.writeValueAsString(Map.of("loginName", "user", "password", password)); }

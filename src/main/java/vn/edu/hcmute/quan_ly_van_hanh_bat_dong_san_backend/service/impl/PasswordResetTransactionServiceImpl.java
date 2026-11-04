@@ -63,6 +63,7 @@ public class PasswordResetTransactionServiceImpl implements PasswordResetTransac
         var now = clock.instant();
         if (!token.isValid(now) || !account.canLogin()) throw new PasswordResetFailure(REQUEST_INVALID);
         account.changePassword(newHash);
+        account.verifyEmail(now);
         token.consume(now);
         resetTokens.invalidateUnused(accountId, token.getId(), now);
         sessions.lockActiveByAccountId(accountId).forEach(session -> session.revoke(now));

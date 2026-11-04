@@ -43,9 +43,9 @@ class SessionPolicyTest {
     }
 
     @Test void pendingGoogleIdentityExpiresAndIsSingleUse() {
-        var pending = new PendingExternalLogin("subject", start);
-        assertTrue(pending.isValid(start.plusSeconds(299)));
-        assertFalse(pending.isValid(start.plusSeconds(300)));
+        var pending = new PendingExternalLogin(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.VerifiedGoogleIdentity("subject", "user@gmail.com", true, null, null), null, start);
+        assertTrue(pending.isValid(start.plusSeconds(899)));
+        assertFalse(pending.isValid(start.plusSeconds(900)));
         pending.consume(start.plusSeconds(1));
         assertFalse(pending.isValid(start.plusSeconds(2)));
     }

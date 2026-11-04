@@ -79,6 +79,13 @@ public class Account implements Persistable<UUID> {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
+    public void verifyEmail(Instant now) {
+        if (emailVerifiedAt == null) emailVerifiedAt = Objects.requireNonNull(now, "now");
+    }
+
     @JsonIgnore
     @OneToOne(mappedBy = "account")
     private Host hostProfile;
