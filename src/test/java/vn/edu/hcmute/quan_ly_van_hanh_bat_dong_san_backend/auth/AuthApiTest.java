@@ -399,7 +399,7 @@ class AuthApiTest {
     protected Account fixture(AccountRole role, String name) {
         Account account = accounts.saveAndFlush(new Account(name, passwordHash, role));
         if (role == AccountRole.HOST) hosts.saveAndFlush(new Host(account,
-                new BrandInfo(name, null, "+849" + Math.abs(name.hashCode()), name.toLowerCase() + "@example.com", null)));
+                new BrandInfo(name, null, "+849" + Math.abs(name.hashCode()), (name.contains("@") ? name.toLowerCase() : name.toLowerCase() + "@example.com"), null)));
         if (role == AccountRole.CUSTOMER) {
             Account owner = accounts.saveAndFlush(new Account("owner", passwordHash, AccountRole.HOST));
             Host host = hosts.saveAndFlush(new Host(owner, new BrandInfo("Owner", null, "+84901234567", "owner@example.com", null)));

@@ -13,7 +13,11 @@ public final class AuthMessages {
     public static final String LOGIN_FAILURE = "Đăng nhập không thành công. Vui lòng thử lại sau";
     public static final String GOOGLE_FAILURE = "Không thể đăng nhập bằng Google. Vui lòng thử lại sau";
     public static final String GOOGLE_CONFLICT = "Không thể liên kết tài khoản Google này";
-    public static final String PENDING_EXPIRED = "Yêu cầu liên kết đã hết hạn hoặc đã được sử dụng";
+    public static final String PENDING_EXPIRED = "Yêu cầu đăng nhập Google đã hết hạn hoặc đã được sử dụng. Vui lòng tiếp tục lại với Google";
+    public static final String GOOGLE_EMAIL_UNSUPPORTED = "Vui lòng chọn Gmail hoặc Google Workspace đã xác minh, hoặc đăng nhập bằng email và mật khẩu";
+    public static final String GOOGLE_FLOW_CHANGED = "Yêu cầu Google đã thay đổi. Vui lòng tiếp tục lại với Google";
+    public static final String GOOGLE_RESTART = "Email hoặc liên kết đã thay đổi. Vui lòng tiếp tục lại với Google";
+    public static final String GOOGLE_PASSWORD_UNCHANGED = "Mật khẩu mới phải khác mật khẩu hiện tại";
     public static final String SESSION_INVALID = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn";
     public static final String TOKEN_REUSED = "Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại";
     public static final String ACCESS_DENIED = "Bạn không có quyền truy cập tài nguyên này";

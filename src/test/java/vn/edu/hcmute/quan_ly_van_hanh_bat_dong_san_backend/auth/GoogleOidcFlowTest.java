@@ -48,7 +48,7 @@ class GoogleOidcFlowTest {
         provider.reset(); clock.reset();
         for (String table : List.of("password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
             jdbc.update("delete from " + table);
-        account = accounts.saveAndFlush(new Account("admin", hash, AccountRole.ADMIN));
+        account = accounts.saveAndFlush(new Account("admin@gmail.com", hash, AccountRole.ADMIN));
     }
 
     @Test void linkedGoogleLogsInThroughRealCodeTokenAndJwksFlow() throws Exception {
@@ -79,55 +79,94 @@ class GoogleOidcFlowTest {
         mvc.perform(get("/api/v1/auth/me").cookie(AuthApiTest.cookie(next, "crm_access"))).andExpect(status().isOk());
     }
 
-    @Test void firstGoogleLoginRequiresCrmOwnershipAndDoesNotAuthenticateViaHttpSession() throws Exception {
+    @Test void firstGoogleLoginSetsANewPasswordWithoutOldCredentials() throws Exception {
         Flow flow = begin();
-        callback(flow).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=link_required"));
+        callback(flow).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=onboarding_required"));
+        assertEquals(900, flow.session().getMaxInactiveInterval());
         mvc.perform(get("/api/v1/auth/me").session(flow.session())).andExpect(status().isUnauthorized());
-        var result = link(flow.session(), "crm-password").andExpect(status().isOk()).andReturn();
+        mvc.perform(get("/api/v1/auth/google/onboarding").session(flow.session()))
+                .andExpect(jsonPath("$.data.purpose").value("SET_PASSWORD"))
+                .andExpect(jsonPath("$.data.email").value("admin@gmail.com"));
+        complete(flow.session(), "crm-password").andExpect(status().isBadRequest());
+        var result = complete(flow.session(), "new-password").andExpect(status().isOk()).andReturn();
         assertEquals(1, identities.count()); assertEquals(1, accounts.count());
-        assertEquals(AccountRole.ADMIN, accounts.findById(account.getId()).orElseThrow().getRole());
-        assertEquals("google-subject-123", identities.findAll().getFirst().getProviderSubject());
+        var updated = accounts.findById(account.getId()).orElseThrow();
+        assertEquals(AccountRole.ADMIN, updated.getRole());
+        assertTrue(encoder.matches("new-password", updated.getPasswordHash()));
+        assertNotNull(updated.getEmailVerifiedAt());
         assertFalse(result.getResponse().getContentAsString().contains("subject"));
     }
 
-    @Test void incorrectConfirmationAndLockedAccountDoNotLinkOrCreateSessions() throws Exception {
-        Flow flow = begin(); callback(flow);
-        link(flow.session(), "wrong").andExpect(status().isUnauthorized());
+    @Test void newGoogleUserCreatesAHostOnlyAfterValidCompletion() throws Exception {
+        provider.email = "new@gmail.com";
+        Flow flow = begin(); callback(flow).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=onboarding_required"));
+        assertEquals(1, accounts.count()); assertEquals(0, identities.count());
+        UUID id = pending(flow.session());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/register").session(flow.session()))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                    "flowId", id, "fullName", "Nhà An", "phoneNumber", "0347983243", "password", " password123 ",
+                    "confirmPassword", " password123 ", "email", "forged@gmail.com", "role", "ADMIN"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.role").value("HOST"))
+                .andExpect(jsonPath("$.data.loginName").value("new@gmail.com"));
+        var created = accounts.findByLoginNameNorm("new@gmail.com").orElseThrow();
+        assertNotNull(created.getEmailVerifiedAt());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/login"))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("loginName", "NEW@GMAIL.COM", "password", " password123 "))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.accountId").value(created.getId().toString()));
+        callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=success"));
+        assertEquals(2, accounts.count()); assertEquals(1, identities.count());
+    }
+
+    @Test void verifiedEmailLinksWithoutChangingThePassword() throws Exception {
+        account.verifyEmail(clock.instant()); accounts.saveAndFlush(account);
+        callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=success"));
+        assertEquals(hash, accounts.findById(account.getId()).orElseThrow().getPasswordHash());
+        assertEquals(0, count("pending_external_logins"));
+    }
+
+    @Test void unverifiedAndThirdPartyEmailsCannotStartOnboarding() throws Exception {
+        provider.emailVerified = false;
+        callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=email_not_supported"));
+        provider.emailVerified = true; provider.email = "person@example.com";
+        callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=email_not_supported"));
+        assertEquals(0, count("pending_external_logins")); assertEquals(0, count("auth_sessions"));
+        provider.hostedDomain = "example.com";
+        callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=onboarding_required"));
+    }
+
+    @Test void lockedOrConflictingAccountDoesNotStartALink() throws Exception {
         jdbc.update("update accounts set status='LOCKED' where id=?", account.getId());
-        link(flow.session(), "crm-password").andExpect(status().isForbidden());
-        assertEquals(0, identities.count()); assertEquals(0, count("auth_sessions"));
-    }
-
-    @Test void pendingConfirmationIsBoundToBrowserExpiresAndCanOnlyBeConsumedOnce() throws Exception {
-        Flow flow = begin(); callback(flow);
-        UUID id = (UUID) flow.session().getAttribute(GoogleLoginHandlers.PENDING_ID);
-        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/link")).contentType(MediaType.APPLICATION_JSON)
-                .content(payload("crm-password"))).andExpect(status().isUnauthorized());
-        var copied = new MockHttpSession(); copied.setAttribute(GoogleLoginHandlers.PENDING_ID, id);
-        link(flow.session(), "crm-password").andExpect(status().isOk());
-        link(copied, "crm-password").andExpect(status().isUnauthorized());
-        assertEquals(1, count("auth_sessions"));
-    }
-
-    @Test void pendingConfirmationExpiresAtFiveMinutes() throws Exception {
-        Flow flow = begin(); callback(flow); clock.advance(Duration.ofMinutes(5));
-        link(flow.session(), "crm-password").andExpect(status().isUnauthorized());
-        assertEquals(0, identities.count());
-    }
-
-    @Test void identityLinkedInAnotherFlowReturnsConflict() throws Exception {
-        Flow flow = begin(); callback(flow);
-        var other = accounts.saveAndFlush(new Account("other", hash, AccountRole.ADMIN));
-        identities.saveAndFlush(new ExternalIdentity(other, "google-subject-123", clock.instant()));
-        link(flow.session(), "crm-password").andExpect(status().isConflict());
-        assertEquals(0, count("auth_sessions")); assertEquals(1, identities.count());
-    }
-
-    @Test void anAccountCannotLinkASecondGoogle() throws Exception {
+        callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=account_locked"));
+        jdbc.update("update accounts set status='ACTIVE' where id=?", account.getId());
         identities.saveAndFlush(new ExternalIdentity(account, "another-subject", clock.instant()));
+        callback(begin()).andExpect(redirectedUrl("http://localhost:3000/auth/callback?status=conflict"));
+        assertEquals(0, count("auth_sessions"));
+    }
+
+    @Test void pendingIsBoundToBrowserExpiresAndCanOnlyBeConsumedOnce() throws Exception {
         Flow flow = begin(); callback(flow);
-        link(flow.session(), "crm-password").andExpect(status().isConflict());
-        assertEquals(1, identities.count());
+        UUID id = pending(flow.session());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/set-password"))
+                .contentType(MediaType.APPLICATION_JSON).content(payload(id, "new-password"))).andExpect(status().isUnauthorized());
+        var copied = new MockHttpSession(); copied.setAttribute(GoogleLoginHandlers.PENDING_ID, id);
+        complete(flow.session(), "new-password").andExpect(status().isOk());
+        complete(copied, "new-password").andExpect(status().isUnauthorized());
+        assertEquals(1, count("auth_sessions"));
+        identities.deleteAll();
+        jdbc.update("update accounts set email_verified_at=null where id=?", account.getId());
+        Flow expired = begin(); callback(expired); clock.advance(Duration.ofMinutes(15));
+        complete(expired.session(), "another-password").andExpect(status().isUnauthorized());
+    }
+
+    @Test void cancelledAndReplacedOnboardingCannotBeSubmittedFromAnOldTab() throws Exception {
+        Flow first = begin(); callback(first); UUID old = pending(first.session());
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/cancel").session(first.session()))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("flowId", old)))).andExpect(status().isOk());
+        assertNotNull(jdbc.queryForObject("select consumed_at from pending_external_logins where id=?", Object.class, old));
+        Flow next = begin(); callback(next);
+        mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/set-password").session(next.session()))
+                .contentType(MediaType.APPLICATION_JSON).content(payload(old, "new-password"))).andExpect(status().isConflict());
+        assertEquals(0, identities.count());
     }
 
     @Test void cancellationAndInvalidStateDoNotExchangeCodeOrReturn500() throws Exception {
@@ -172,10 +211,14 @@ class GoogleOidcFlowTest {
     private ResultActions callback(Flow flow) throws Exception {
         return mvc.perform(get("/api/v1/auth/google/callback").session(flow.session()).param("state", flow.state()).param("code", "code"));
     }
-    private ResultActions link(MockHttpSession session, String password) throws Exception {
-        return mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/link").session(session)).contentType(MediaType.APPLICATION_JSON).content(payload(password)));
+    private UUID pending(MockHttpSession session) { return (UUID) session.getAttribute(GoogleLoginHandlers.PENDING_ID); }
+    private ResultActions complete(MockHttpSession session, String password) throws Exception {
+        return mvc.perform(CsrfTestClient.protect(mvc, post("/api/v1/auth/google/set-password").session(session))
+                .contentType(MediaType.APPLICATION_JSON).content(payload(pending(session), password)));
     }
-    private String payload(String password) { return json.writeValueAsString(Map.of("loginName", "admin", "password", password, "providerSubject", "untrusted")); }
+    private String payload(UUID id, String password) {
+        return json.writeValueAsString(Map.of("flowId", id, "password", password, "confirmPassword", password));
+    }
     private int count(String table) { return jdbc.queryForObject("select count(*) from " + table, Integer.class); }
     record Flow(MockHttpSession session, String state) {}
 
@@ -184,7 +227,7 @@ class GoogleOidcFlowTest {
         @Bean @Primary ClientRegistrationRepository fakeRegistration() {
             return new InMemoryClientRegistrationRepository(ClientRegistration.withRegistrationId("google")
                     .clientId("test-client").clientSecret("test-secret").clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                    .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).scope("openid")
+                    .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).scope("openid", "email", "profile")
                     .redirectUri("http://localhost/api/v1/auth/google/callback").authorizationUri(provider.issuer() + "/authorize")
                     .tokenUri(provider.issuer() + "/token").jwkSetUri(provider.issuer() + "/jwks")
                     .issuerUri(provider.issuer()).userNameAttributeName("sub").clientName("Test Google").build());

@@ -24,6 +24,9 @@ final class FakeOidcProvider {
     volatile Scenario scenario = Scenario.VALID;
     final AtomicInteger tokenRequests = new AtomicInteger();
     volatile boolean pkceVerified;
+    volatile String email = "admin@gmail.com";
+    volatile boolean emailVerified = true;
+    volatile String hostedDomain;
 
     FakeOidcProvider() {
         try {
@@ -37,7 +40,7 @@ final class FakeOidcProvider {
 
     String issuer() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
     void stop() { server.stop(0); }
-    void reset() { scenario = Scenario.VALID; tokenRequests.set(0); pkceVerified = false; }
+    void reset() { email = "admin@gmail.com"; emailVerified = true; hostedDomain = null; scenario = Scenario.VALID; tokenRequests.set(0); pkceVerified = false; }
     Map<String, String> authorize(String redirect) {
         Map<String, String> query = form(URI.create(redirect).getRawQuery());
         nonce = query.get("nonce"); challenge = query.get("code_challenge");
@@ -58,11 +61,12 @@ final class FakeOidcProvider {
                     .subject("google-subject-123").audience(scenario == Scenario.BAD_AUDIENCE ? "other-client" : "test-client")
                     .issueTime(Date.from(now.minusSeconds(5)))
                     .expirationTime(Date.from(scenario == Scenario.EXPIRED ? now.minusSeconds(3600) : now.plusSeconds(300)))
+                    .claim("email", email).claim("email_verified", emailVerified).claim("hd", hostedDomain).claim("name", "Nguyễn Văn An")
                     .claim("nonce", scenario == Scenario.BAD_NONCE ? "wrong" : nonce).build();
             var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(), claims);
             token.sign(new RSASSASigner(scenario == Scenario.WRONG_SIGNATURE ? otherKey : key));
             reply(exchange, 200, "{\"access_token\":\"transient-google-token\",\"token_type\":\"Bearer\","
-                    + "\"expires_in\":300,\"scope\":\"openid\",\"id_token\":\"" + token.serialize() + "\"}");
+                    + "\"expires_in\":300,\"scope\":\"openid email profile\",\"id_token\":\"" + token.serialize() + "\"}");
         } catch (Exception e) { reply(exchange, 500, "{\"error\":\"server_error\"}"); }
     }
 
