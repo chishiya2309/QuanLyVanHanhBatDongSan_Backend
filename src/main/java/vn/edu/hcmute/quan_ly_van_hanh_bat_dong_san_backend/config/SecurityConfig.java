@@ -72,6 +72,7 @@ public class SecurityConfig {
                 .addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new AssetCacheControlFilter(), CsrfFilter.class)
+                .addFilterBefore(new CatalogCacheControlFilter(), CsrfFilter.class)
                 .cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
 
                         .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
@@ -94,6 +95,7 @@ public class SecurityConfig {
                         .requestMatchers("/oauth2/authorization/google").permitAll()
                         .requestMatchers("/api/v1/admin/host-accounts", "/api/v1/admin/host-accounts/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/assets", "/api/v1/assets/**").hasRole("HOST")
+                        .requestMatchers("/api/v1/services", "/api/v1/services/**").hasRole("HOST")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))

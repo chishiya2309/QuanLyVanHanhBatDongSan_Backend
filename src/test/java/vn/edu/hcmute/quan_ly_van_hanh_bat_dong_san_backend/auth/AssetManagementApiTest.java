@@ -56,7 +56,7 @@ class AssetManagementApiTest {
         hostNumber = 0;
         clearAssets();
         for (String table : List.of("password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions",
-                "external_identities", "pending_external_logins", "vehicles", "customers", "hosts", "accounts"))
+                "external_identities", "pending_external_logins", "vehicles", "customers", "service_price_revisions", "catalog_services", "hosts", "accounts"))
             jdbc.update("delete from " + table);
     }
 

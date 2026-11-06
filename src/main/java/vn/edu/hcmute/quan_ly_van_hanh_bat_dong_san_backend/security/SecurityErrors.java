@@ -19,6 +19,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountMes
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetRoutes;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CatalogRoutes;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CatalogMessages;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
 
 @Component
@@ -32,6 +34,12 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                                    @NonNull AuthenticationException exception) throws IOException {
         AuthFailure failure = exception instanceof AuthFailure f ? f : null;
         String route = request.getRequestURI().substring(request.getContextPath().length());
+        if (CatalogRoutes.matches(route)) {
+            boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
+            write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
+                    missingScope ? CatalogMessages.FORBIDDEN : CatalogMessages.SESSION_INVALID);
+            return;
+        }
         if (AssetRoutes.matches(route)) {
             boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
             write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
@@ -68,6 +76,7 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                 exception.getClass().getSimpleName());
         String route = request.getRequestURI().substring(request.getContextPath().length());
         write(request, response, HttpStatus.FORBIDDEN, exception instanceof CsrfException ? CSRF_INVALID
+                : CatalogRoutes.matches(route) ? CatalogMessages.FORBIDDEN
                 : AssetRoutes.matches(route) ? AssetMessages.FORBIDDEN
                 : HostAccountRoutes.matches(route) ? HostAccountMessages.FORBIDDEN : ACCESS_DENIED);
     }

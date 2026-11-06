@@ -32,6 +32,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void serviceCatalogDocumentsRequiredInputsAndCookieCsrfTogether() throws Exception {
+        var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
+        for (String endpoint : List.of("/api/v1/services.get", "/api/v1/services.post", "/api/v1/services/{serviceId}.get",
+                "/api/v1/services/{serviceId}.put", "/api/v1/services/{serviceId}/status.patch")) {
+            int split = endpoint.lastIndexOf('.');
+            String method = endpoint.substring(split + 1);
+            String operation = "$.paths['" + endpoint.substring(0, split) + "']." + method;
+            docs.andExpect(jsonPath(operation + ".security[0].accessCookie").isArray());
+            for (var code : List.of("400", "401", "403", "404", "500"))
+                docs.andExpect(jsonPath(operation + ".responses['" + code + "']").exists());
+            if (method.equals("get")) docs.andExpect(jsonPath(operation + ".security[0].csrfHeader").doesNotExist());
+            else docs.andExpect(jsonPath(operation + ".security[0].csrfHeader").isArray());
+        }
+        docs.andExpect(jsonPath("$.components.schemas.CreateCatalogServiceRequest.required").value(org.hamcrest.Matchers.hasItems("name", "unit", "method", "defaultPrice")))
+                .andExpect(jsonPath("$.components.schemas.UpdateCatalogServiceRequest.required").value(org.hamcrest.Matchers.hasItems("name", "unit", "defaultPrice", "version")))
+                .andExpect(jsonPath("$.components.schemas.ChangeCatalogServiceStatusRequest.required").value(org.hamcrest.Matchers.hasItems("active", "version")))
+                .andExpect(jsonPath("$.components.schemas.UpdateCatalogServiceRequest.properties.method").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.CatalogServiceResponse.properties.pricingStatus").exists());
+    }
+
     @Test void googleOnboardingDocumentsBrowserContextAndOnlyEditableRequestFields() throws Exception {
         var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
         docs.andExpect(jsonPath("$.paths['/api/v1/auth/google/onboarding'].get.security").isEmpty());
