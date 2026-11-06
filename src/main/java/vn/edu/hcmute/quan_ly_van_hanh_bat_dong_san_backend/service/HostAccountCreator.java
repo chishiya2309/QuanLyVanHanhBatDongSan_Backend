@@ -18,6 +18,7 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.Registr
 public class HostAccountCreator {
     private final AccountRepository accounts;
     private final HostRepository hosts;
+    private final CatalogProvisioningService catalog;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Account create(String email, String fullName, String phone, String passwordHash) {
@@ -26,7 +27,8 @@ public class HostAccountCreator {
         if (hosts.existsByPhoneNumber(phone)) errors.put("phoneNumber", DUPLICATE_PHONE);
         if (!errors.isEmpty()) throw new DuplicateResourceException(errors);
         Account account = accounts.saveAndFlush(new Account(email, passwordHash, AccountRole.HOST));
-        hosts.saveAndFlush(new Host(account, new BrandInfo(fullName, null, phone, email, null)));
+        Host host = hosts.saveAndFlush(new Host(account, new BrandInfo(fullName, null, phone, email, null)));
+        catalog.provisionDefaults(host);
         return account;
     }
 }

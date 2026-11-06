@@ -317,7 +317,11 @@ class Service <<entity>> {
   - unit: String
   - method: ChargeMethod
   - active: Boolean
-  - /defaultPrice: Money
+  - systemCode: CatalogSystemCode [0..1]
+  - pricingStatus: PricingStatus
+  - priceInitializedAt: DateTime [0..1]
+  - version: Long
+  - /defaultPrice: Money [0..1]
   --
   + revisePrice(price: Money, at: DateTime): PriceRevision
   + updateInfo(name: String, unit: String): void
@@ -1432,7 +1436,7 @@ Building "1" -- "0..*" BuildingService : defaults
 Service "1" -- "0..*" BuildingService : appliesTo
 Room "1" -- "0..*" RoomService : services
 Service "1" -- "0..*" RoomService : appliesTo
-Service "0..1" *-- "1..*" PriceRevision : catalogPrices
+Service "0..1" *-- "0..*" PriceRevision : catalogPrices
 BuildingService "0..1" *-- "1..*" PriceRevision : buildingPrices
 RoomService "0..1" *-- "1..*" PriceRevision : roomPrices
 ServiceCatalogService ..> Service

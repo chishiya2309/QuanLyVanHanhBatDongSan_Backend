@@ -56,6 +56,14 @@ public class OpenApiConfig {
                 addSuccessExample(hostDetail.getGet(), Map.of("status", 200, "message", HostAccountMessages.DETAIL_SUCCESS, "data", detail));
             }
             if (api.getPaths() != null) api.getPaths().forEach((path, item) -> {
+                if (vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CatalogRoutes.matches(path)) {
+                    item.readOperationsMap().forEach((method, operation) -> {
+                        var requirement = new SecurityRequirement().addList("accessCookie");
+                        if (method != io.swagger.v3.oas.models.PathItem.HttpMethod.GET)
+                            requirement.addList("csrfHeader");
+                        operation.setSecurity(List.of(requirement));
+                    });
+                }
                 if (vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetRoutes.matches(path)) {
                     item.readOperationsMap().forEach((method, operation) -> {
                         var requirement = new SecurityRequirement().addList("accessCookie");

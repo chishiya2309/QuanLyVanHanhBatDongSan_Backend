@@ -37,7 +37,7 @@ class PostgresAssetManagementIT extends AssetManagementApiTest {
     @AfterEach void removeFaultsAfterTest() { removeFaults(); }
 
     @Test void flywaySchemaValidatesAndDatabaseConstraintsPreserveHistory() throws Exception {
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), jdbc.queryForList(
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9"), jdbc.queryForList(
                 "select version from flyway_schema_history where success order by installed_rank", String.class));
         var owner = account(AccountRole.HOST, "owner");
         var cookie = login(owner);

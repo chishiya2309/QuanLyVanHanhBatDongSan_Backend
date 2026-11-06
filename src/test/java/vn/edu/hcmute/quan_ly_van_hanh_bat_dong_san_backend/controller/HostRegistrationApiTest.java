@@ -48,6 +48,8 @@ class HostRegistrationApiTest {
 
     @BeforeEach
     void cleanDatabase() {
+        jdbc.update("delete from service_price_revisions");
+        jdbc.update("delete from catalog_services");
         hosts.deleteAll();
         accounts.deleteAll();
     }
@@ -73,6 +75,8 @@ class HostRegistrationApiTest {
         var account = accounts.findAll().getFirst();
         assertEquals(1, accounts.count());
         assertEquals(1, hosts.count());
+        assertEquals(2, jdbc.queryForObject("select count(*) from catalog_services where pricing_status='UNCONFIGURED' and not active", Integer.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from service_price_revisions", Integer.class));
         var host = hosts.findAll().getFirst();
         assertEquals("Nguyễn Văn An", host.getBusinessName());
         assertEquals("host@example.com", host.getBusinessEmail());

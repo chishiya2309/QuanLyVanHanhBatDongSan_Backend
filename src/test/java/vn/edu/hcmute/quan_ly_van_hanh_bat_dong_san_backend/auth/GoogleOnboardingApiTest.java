@@ -93,9 +93,12 @@ class GoogleOnboardingApiTest extends AuthApiTest {
         doThrow(new IllegalStateException("injected failure")).when(sessionService).create(any(UUID.class));
         var result = register(p, "0347983243").andExpect(status().isInternalServerError()).andReturn();
         assertNoAuthCookieChanges(result); assertEquals(0, accounts.count()); assertEquals(0, hosts.count());
+        assertEquals(0, jdbc.queryForObject("select count(*) from catalog_services", Integer.class));
         assertEquals(0, jdbc.queryForObject("select count(*) from external_identities", Integer.class));
         assertNull(jdbc.queryForObject("select consumed_at from pending_external_logins", Object.class));
         org.mockito.Mockito.reset(sessionService); register(p, "0347983243").andExpect(status().isOk());
+        assertEquals(2, jdbc.queryForObject("select count(*) from catalog_services where pricing_status='UNCONFIGURED' and not active", Integer.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from service_price_revisions", Integer.class));
     }
 
     @Test void sessionFailureRestoresOldPasswordSessionsAndResetTokens() throws Exception {
