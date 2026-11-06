@@ -13,11 +13,13 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import tools.jackson.core.JacksonException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CatalogRoutes;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.ServiceCatalogController;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.ServicePolicyController;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PolicyMessages;
 import java.time.Clock;
 import java.util.*;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CatalogMessages.*;
 
-@RestControllerAdvice(assignableTypes = ServiceCatalogController.class)
+@RestControllerAdvice(assignableTypes = {ServiceCatalogController.class, ServicePolicyController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
 @Slf4j
@@ -31,6 +33,8 @@ public class CatalogExceptionHandling {
     public ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException failure, HttpServletRequest request) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof CatalogFailure business) return business(business, request);
+        }
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof JacksonException mapping && !mapping.getPath().isEmpty()) {
                 var field = mapping.getPath().getLast().getPropertyName();
                 if (field != null) return error(HttpStatus.BAD_REQUEST, INVALID_DATA, Map.of(field, INVALID_DATA), request);
@@ -48,17 +52,21 @@ public class CatalogExceptionHandling {
     }
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> unexpected(Exception failure, HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        boolean policy = CatalogRoutes.isPolicy(path);
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof org.hibernate.exception.ConstraintViolationException constraint
-                    && Set.of("ex_service_prices_no_overlap", "ck_service_prices_time").contains(
+                    && Set.of("ex_service_prices_no_overlap", "ck_service_prices_time", "ex_building_prices_no_overlap", "ex_room_prices_no_overlap").contains(
                     constraint.getConstraintName() == null ? "" : constraint.getConstraintName()))
-                return error(HttpStatus.CONFLICT, PRICE_CONFLICT, Map.of(), request);
+                return error(HttpStatus.CONFLICT, policy ? PolicyMessages.TIME_CONFLICT : PRICE_CONFLICT, Map.of(), request);
+            if (policy && cause instanceof org.hibernate.exception.ConstraintViolationException constraint
+                    && "uk_building_service_config".equals(constraint.getConstraintName()))
+                return error(HttpStatus.CONFLICT, PolicyMessages.STALE, Map.of(), request);
             if (cause instanceof org.springframework.orm.ObjectOptimisticLockingFailureException
                     || cause instanceof jakarta.persistence.OptimisticLockException)
-                return error(HttpStatus.CONFLICT, STALE, Map.of(), request);
+                return error(HttpStatus.CONFLICT, policy ? PolicyMessages.STALE : STALE, Map.of(), request);
         }
         log.error("Catalog operation failed: exceptionType={}", failure.getClass().getSimpleName());
-        String path = request.getRequestURI().substring(request.getContextPath().length());
         return error(HttpStatus.INTERNAL_SERVER_ERROR, CatalogRoutes.failureMessage(request.getMethod(), path), Map.of(), request);
     }
     private ResponseEntity<ErrorResponse> error(HttpStatus status, String message, Map<String, String> fields, HttpServletRequest request) {

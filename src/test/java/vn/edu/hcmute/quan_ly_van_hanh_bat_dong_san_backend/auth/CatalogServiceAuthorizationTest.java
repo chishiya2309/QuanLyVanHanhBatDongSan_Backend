@@ -22,7 +22,7 @@ class CatalogServiceAuthorizationTest {
     private final CatalogServiceRepository services = mock(CatalogServiceRepository.class);
     private final PriceRevisionRepository revisions = mock(PriceRevisionRepository.class);
     private final AccountRepository accounts = mock(AccountRepository.class);
-    private final ServiceCatalogServiceImpl catalog = new ServiceCatalogServiceImpl(services, revisions, accounts, Clock.systemUTC());
+    private final ServiceCatalogServiceImpl catalog = new ServiceCatalogServiceImpl(services, revisions, accounts, Clock.systemUTC(), mock(vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PriceRevisionService.class));
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
     @Test void authenticationIsRequiredByEveryServiceOperation() { assertDenied(HttpStatus.UNAUTHORIZED); }
     @ParameterizedTest @EnumSource(value = AccountRole.class, names = {"ADMIN", "CUSTOMER"})

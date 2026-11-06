@@ -2,7 +2,6 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
@@ -50,7 +49,6 @@ public class Room {
     @Builder.Default
     private Boolean maintenance = false;
 
-    @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

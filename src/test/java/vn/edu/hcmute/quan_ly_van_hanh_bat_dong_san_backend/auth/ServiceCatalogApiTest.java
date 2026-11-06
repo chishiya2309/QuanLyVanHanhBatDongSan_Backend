@@ -59,7 +59,7 @@ class ServiceCatalogApiTest {
     @BeforeEach void clean() {
         clock.reset();
         hostNumber = 0;
-        for (var table : List.of("service_price_revisions", "catalog_services", "asset_condition_records", "asset_placements", "assets",
+        for (var table : List.of("service_price_revisions", "room_service_configs", "building_service_configs", "catalog_services", "asset_condition_records", "asset_placements", "assets",
                 "room_state_records", "rooms", "floors", "property_activity_records", "buildings", "areas",
                 "password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions", "external_identities",
                 "pending_external_logins", "vehicles", "customers", "hosts", "accounts")) jdbc.update("delete from " + table);

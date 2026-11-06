@@ -60,7 +60,7 @@ class ChangePasswordApiTest {
     void reset() {
         clock.reset();
         for (String table : List.of("password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions",
-                "external_identities", "pending_external_logins", "vehicles", "customers", "service_price_revisions", "catalog_services", "hosts", "accounts")) {
+                "external_identities", "pending_external_logins", "vehicles", "customers", "service_price_revisions", "room_service_configs", "building_service_configs", "catalog_services", "hosts", "accounts")) {
             jdbc.update("delete from " + table);
         }
     }

@@ -25,8 +25,10 @@ public class CatalogService {
     private String name;
     @Column(nullable = false, length = 50)
     private String unit;
-    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16, updatable = false)
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16)
     private ChargeMethod method;
+    @Column(name = "method_locked_at")
+    private Instant methodLockedAt;
     @Column(nullable = false)
     private boolean active;
     @Enumerated(EnumType.STRING) @Column(name = "pricing_status", nullable = false, length = 16)
@@ -71,11 +73,22 @@ public class CatalogService {
         this.unit = ModelValues.requiredText(unit, "unit");
     }
     public void initializePrice(Instant at) {
+        initializePrice(at, true);
+    }
+    public void initializePrice(Instant at, boolean activate) {
         if (pricingStatus != PricingStatus.UNCONFIGURED || systemCode == null)
             throw new IllegalStateException("Price already initialized");
         pricingStatus = PricingStatus.CONFIGURED;
         priceInitializedAt = Objects.requireNonNull(at);
-        active = true;
+        if (activate) active = true;
+    }
+    public void configureMethod(ChargeMethod value) {
+        Objects.requireNonNull(value);
+        if (value != method && methodLockedAt != null) throw new IllegalStateException("Method is locked by usage");
+        method = value;
+    }
+    public void markUsed(Instant at) {
+        if (methodLockedAt == null) methodLockedAt = Objects.requireNonNull(at);
     }
     public void setActive(boolean enabled) {
         if (enabled && pricingStatus != PricingStatus.CONFIGURED) throw new IllegalStateException("Price required");

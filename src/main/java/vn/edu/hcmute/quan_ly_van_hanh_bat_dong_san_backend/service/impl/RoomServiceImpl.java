@@ -46,6 +46,7 @@ public class RoomServiceImpl implements RoomService {
     private final HostRepository hostRepository;
     private final PackageLimitService packageLimitService;
     private final RoomOccupancyChecker roomOccupancyChecker;
+    private final vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomServiceApplicationService serviceApplications;
 
     @Override
     public List<RoomResponse> getRoomsByBuilding(UUID buildingId) {
@@ -111,7 +112,10 @@ public class RoomServiceImpl implements RoomService {
                 .build();
 
         try {
-            Room saved = roomRepository.save(room);
+            var defaults = serviceApplications.prepare(buildingId);
+            room.setCreatedAt(defaults.at());
+            Room saved = roomRepository.saveAndFlush(room);
+            serviceApplications.apply(saved, defaults);
             log.info("Thêm phòng thành công: roomId={}, code='{}', floorId={}, buildingId={}",
                     saved.getId(), saved.getCode(), floor.getId(), buildingId);
             return RoomResponse.from(saved, RoomStatus.VACANT);

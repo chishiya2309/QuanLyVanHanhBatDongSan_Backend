@@ -418,6 +418,13 @@ public class GlobalExceptionHandling {
         if (isHostAccount(request))
             return ResponseEntity.internalServerError().body(hostAccountError(INTERNAL_SERVER_ERROR,
                     HostAccountRoutes.failureMessage(requestPath(request)), request));
+        // Commit failures escape RoomServiceImpl's try/catch. Unknown persistence
+        // failures are server failures; known duplicate room/floor constraints above remain 409.
+        if (isRoomCreation(request)) {
+            ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
+            response.setMessage(PropertyMessages.ROOM_CREATE_FAILED);
+            return ResponseEntity.internalServerError().header("Cache-Control", "no-store").body(response);
+        }
         if (isPasswordReset(request))
             return handlePasswordResetFailure(
                     new PasswordResetFailure(INTERNAL_SERVER_ERROR, PasswordResetMessages.FAILURE, Map.of()), request);
@@ -470,9 +477,20 @@ public class GlobalExceptionHandling {
         return conflict;
     }
 
+    private boolean isRoomCreation(WebRequest request) {
+        return request instanceof org.springframework.web.context.request.ServletWebRequest servlet
+                && "POST".equals(servlet.getRequest().getMethod())
+                && requestPath(request).matches("/api/v1/buildings/[^/]+/rooms");
+    }
+
     @ExceptionHandler(Exception.class)
     @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ErrorResponse handleGenericException(Exception e, WebRequest request) {
+        if (isRoomCreation(request)) {
+            ErrorResponse response = baseErrorResponse(INTERNAL_SERVER_ERROR, request);
+            response.setMessage(PropertyMessages.ROOM_CREATE_FAILED);
+            return response;
+        }
         if (isHostAccount(request)) {
             log.error("Host account operation failed: exceptionType={}", e.getClass().getSimpleName());
             return hostAccountError(INTERNAL_SERVER_ERROR, HostAccountRoutes.failureMessage(requestPath(request)),

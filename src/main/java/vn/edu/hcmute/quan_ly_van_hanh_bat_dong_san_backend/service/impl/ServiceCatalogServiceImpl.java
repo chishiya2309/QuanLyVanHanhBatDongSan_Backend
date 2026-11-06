@@ -2,7 +2,6 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.*;
@@ -29,6 +28,7 @@ public class ServiceCatalogServiceImpl implements ServiceCatalogService {
     private final PriceRevisionRepository revisions;
     private final AccountRepository accounts;
     private final Clock clock;
+    private final vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PriceRevisionService pricing;
 
     @Override public List<CatalogServiceResponse> list() {
         UUID hostId = currentHost().getId();
@@ -69,21 +69,12 @@ public class ServiceCatalogServiceImpl implements ServiceCatalogService {
         var at = now();
         chronology(service, at);
         var previous = current(service, history(service, hostId), at, CONFLICT, PRICE_CONFLICT);
-        boolean initializing = service.getPricingStatus() == PricingStatus.UNCONFIGURED;
         boolean priceChanged = previous == null || previous.getUnitPrice().amount().compareTo(input.price().amount()) != 0;
         if (!priceChanged && service.getName().equals(input.name()) && service.getUnit().equals(input.unit()))
             return CatalogServiceResponse.from(service, previous);
         PriceRevision result = previous;
-        if (priceChanged) {
-            if (initializing) service.initializePrice(at);
-            else {
-                if (!at.isAfter(previous.getEffectiveFrom())) throw new CatalogFailure(CONFLICT, PRICE_CONFLICT);
-                previous.end(at);
-                revisions.flush();
-            }
-            result = revisions.save(new PriceRevision(service, input.price(), at,
-                    previous != null && previous.isProrate(), previous == null || previous.isEnabled()));
-        }
+        if (priceChanged) result = pricing.reviseCatalog(service, previous, input.price(),
+                previous != null && previous.isProrate(), at, true, PRICE_CONFLICT);
         service.updateInfo(input.name(), input.unit());
         service.changedAt(at);
         services.flush();
@@ -128,23 +119,7 @@ public class ServiceCatalogServiceImpl implements ServiceCatalogService {
         return revisions.historyForServices(hostId, List.of(service.getId()));
     }
     private PriceRevision current(CatalogService service, List<PriceRevision> history, Instant at, HttpStatus status, String message) {
-        if (service.getPricingStatus() == PricingStatus.UNCONFIGURED) {
-            if (service.getSystemCode() == null || service.isActive() || service.getPriceInitializedAt() != null || !history.isEmpty())
-                throw new CatalogFailure(status, message);
-            return null;
-        }
-        if (history.isEmpty() || !Objects.equals(service.getPriceInitializedAt(), history.getFirst().getEffectiveFrom()))
-            throw new CatalogFailure(status, message);
-        PriceRevision previous = null;
-        for (var price : history) {
-            if (price.getEffectiveFrom().isBefore(service.getCreatedAt()) || price.getEffectiveFrom().isAfter(at)
-                    || (price.getEffectiveTo() != null && !price.getEffectiveTo().isAfter(price.getEffectiveFrom()))
-                    || (previous != null && !Objects.equals(previous.getEffectiveTo(), price.getEffectiveFrom())))
-                throw new CatalogFailure(status, message);
-            previous = price;
-        }
-        if (previous.getEffectiveTo() != null || !previous.effectiveAt(at)) throw new CatalogFailure(status, message);
-        return previous;
+        return pricing.catalogCurrent(service, history, at, status, message);
     }
     private void chronology(CatalogService service, Instant at) {
         if (at.isBefore(service.getCreatedAt()) || at.isBefore(service.getUpdatedAt())) throw new CatalogFailure(CONFLICT, PRICE_CONFLICT);
@@ -163,18 +138,6 @@ public class ServiceCatalogServiceImpl implements ServiceCatalogService {
     }
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
     private Host currentHost() {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()
-                || !(authentication.getPrincipal() instanceof SessionIdentity identity)
-                || identity.sessionId() == null || identity.principal() == null || identity.principal().accountId() == null)
-            throw new CatalogFailure(UNAUTHORIZED, SESSION_INVALID);
-        var principal = identity.principal();
-        if (principal.role() != AccountRole.HOST || principal.hostId() == null) throw new CatalogFailure(HttpStatus.FORBIDDEN, CatalogMessages.FORBIDDEN);
-        var account = accounts.findById(principal.accountId()).orElseThrow(() -> new CatalogFailure(UNAUTHORIZED, SESSION_INVALID));
-        if (!account.canLogin()) throw new CatalogFailure(UNAUTHORIZED, SESSION_INVALID);
-        if (account.getRole() != AccountRole.HOST || account.getHostProfile() == null
-                || !Objects.equals(account.getHostProfile().getId(), principal.hostId()))
-            throw new CatalogFailure(HttpStatus.FORBIDDEN, CatalogMessages.FORBIDDEN);
-        return account.getHostProfile();
+        return vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.CatalogHostAccess.requireHost(accounts);
     }
 }
