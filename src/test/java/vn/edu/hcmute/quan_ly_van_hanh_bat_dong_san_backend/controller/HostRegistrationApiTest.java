@@ -49,6 +49,8 @@ class HostRegistrationApiTest {
     @BeforeEach
     void cleanDatabase() {
         jdbc.update("delete from service_price_revisions");
+        jdbc.update("delete from room_service_configs");
+        jdbc.update("delete from building_service_configs");
         jdbc.update("delete from catalog_services");
         hosts.deleteAll();
         accounts.deleteAll();

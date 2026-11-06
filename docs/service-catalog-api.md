@@ -10,6 +10,8 @@ Mỗi Host được cấp `ELECTRICITY` (Điện, kWh, METERED) và `WATER` (Nư
 
 PUT đầu tiên với đầy đủ tên/đơn vị/giá/version tạo revision, chuyển CONFIGURED và bật dịch vụ nguyên tử. Giá 0 là một mức miễn phí do Host chủ động nhập. CONFIGURED không quay về UNCONFIGURED; thiếu lịch sử khi đã CONFIGURED là lỗi dữ liệu. Dịch vụ tự thêm luôn có revision ban đầu và active=true. GET không provision hoặc sửa dữ liệu.
 
+Nếu Host nhập giá đầu qua PATCH policy UC20 thì chỉ chuyển CONFIGURED, vẫn giữ active=false. Host phải bật qua endpoint trạng thái UC19 trước khi tạo cấu hình áp dụng mới. Hai cách nhập giá đầu dùng chung lịch sử, không có giá độc lập giữa hai use case.
+
 ## REST API
 
 Tất cả endpoint chỉ dành cho HOST. Dịch vụ không tồn tại và dịch vụ Host khác cùng trả 404. Không nhận hostId/accountId từ client. Thành công dùng `{status,message,data}`; lỗi dùng `{timestamp,status,path,error,message,fieldErrors}`. Tất cả response có `Cache-Control: no-store`.
@@ -81,7 +83,9 @@ Lỗi không gắn với trường có fieldErrors={}. Không trả SQL/stack tr
 
 ## Lịch sử, version và transaction
 
-Giá chỉ nằm trong `PriceRevision`, không có cột defaultPrice sửa độc lập. Khoảng `[effectiveFrom,effectiveTo)` liên tiếp từ revision đầu, đúng một khoảng mở. Mốc price_initialized_at lưu lần thiết lập đầu để phát hiện mất revision đầu kể cả khi giá hiện tại còn tồn tại. Sửa tên/đơn vị không tạo revision. Đổi giá khép và flush revision cũ trước khi insert revision mới trong cùng transaction. Nội dung giá và điều kiện cũ bất biến; enabled=true/prorate=false ở revision đầu, các revision sau giữ các điều kiện này.
+UC20 mở rộng lịch sử bằng migration V10 và dùng chung PriceRevisionService. API UC19 giữ nguyên hợp đồng; phương pháp tính chỉ sửa qua UC20 khi chưa có dấu khóa sử dụng. Khi UC19 sửa giá, cờ ngày lẻ đã thiết lập qua UC20 được giữ nguyên. Revision cấp dưới dùng owner riêng, không bị truy vấn giá danh mục chọn nhầm. Xem [UC20](UC20.md).
+
+Giá chỉ nằm trong `PriceRevision`, không có cột defaultPrice sửa độc lập. Khoảng `[effectiveFrom,effectiveTo)` liên tiếp từ revision đầu, đúng một khoảng mở. Mốc price_initialized_at lưu lần thiết lập đầu để phát hiện mất revision đầu kể cả khi giá hiện tại còn tồn tại. Sửa tên/đơn vị không tạo revision. Đổi giá khép và flush revision cũ trước khi insert revision mới trong cùng transaction. Nội dung giá và điều kiện cũ bất biến. Revision đầu qua UC19 có enabled=true/prorate=false; UC20 có thể chọn prorate hợp lệ ngay khi nhập giá đầu. UC19 đổi giá luôn giữ enabled/prorate của revision trước.
 
 Mọi mutation khóa PESSIMISTIC_WRITE trên dịch vụ thuộc Host, kiểm tra version, sau đó lấy Clock UTC chuẩn hóa microsecond. `@Version` tăng khi aggregate thực sự thay đổi; mutation_counter nội bộ bảo đảm tăng cả với thay đổi chỉ ở revision hoặc cùng timestamp. DTO trả version sau flush. Hai request cùng version chỉ một request thành công. Từ chối đồng hồ lùi và mốc đổi giá không lớn hơn effectiveFrom hiện tại, không cộng thời gian giả.
 
@@ -89,11 +93,11 @@ Tắt/bật danh mục chỉ đổi active, không sửa/khép/tạo giá, khôn
 
 `ServiceCatalogService.resolveRateAt(serviceId, basisAt)` là truy vấn nội bộ có kiểm tra Host, trả CatalogRate bất biến gồm basisAt, revisionId, Money, prorate, enabled. Không loại giá vì active hiện tại=false. Thiếu/gap lịch sử hoặc không có revision tại basisAt trả lỗi, không lấy giá hiện tại thay thế.
 
-Khi tích hợp tính phí, basisAt là đầu chu kỳ hợp đồng gốc. Giá đổi giữa kỳ chỉ được chọn từ chu kỳ tiếp theo của từng hợp đồng; ngày lập hóa đơn không quyết định đơn giá. Ưu tiên phòng → tòa nhà → danh mục và ngoại lệ cấu hình mới giữa kỳ thuộc phạm vi mở rộng; UC19 không triển khai calculator, hóa đơn hoặc Entity/API áp dụng dịch vụ tòa nhà/phòng.
+Khi tích hợp tính phí, basisAt là đầu chu kỳ hợp đồng gốc. Giá đổi giữa kỳ chỉ được chọn từ chu kỳ tiếp theo của từng hợp đồng; ngày lập hóa đơn không quyết định đơn giá. UC20 đã bổ sung Entity cấu hình và resolver kế thừa phòng → tòa nhà → danh mục. Ngoại lệ cấu hình mới giữa kỳ và calculator/hóa đơn vẫn thuộc phạm vi triển khai sau.
 
 ## Migration và kiểm thử
 
-V9 tạo catalog_services/service_price_revisions, FK không cascade, UNIQUE(host_id,system_code), CHECK giá/thời gian/trạng thái và exclusion constraint với btree_gist chống chồng khoảng. PostgreSQL phải cho phép tạo extension. UNCONFIGURED chỉ hợp lệ cho mã hệ thống, active=false; tính đầy đủ/tiếp nối lịch sử được kiểm tra trong Service. API không sửa/xóa lịch sử, không đặt giá quá khứ/tương lai hoặc đổi method.
+V9 tạo catalog_services/service_price_revisions, FK không cascade, UNIQUE(host_id,system_code), CHECK giá/thời gian/trạng thái và exclusion constraint với btree_gist chống chồng khoảng. V10 mở rộng owner của revision mà không đổi lịch sử UC19. PostgreSQL phải cho phép tạo extension. UNCONFIGURED chỉ hợp lệ cho mã hệ thống, active=false; tính đầy đủ/tiếp nối lịch sử được kiểm tra trong Service. Các API UC19 không sửa/xóa lịch sử, không đặt giá quá khứ/tương lai hoặc đổi method; thay đổi method được kiểm soát qua UC20.
 
 Chạy tại thư mục backend:
 

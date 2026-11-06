@@ -55,7 +55,7 @@ class ProfileApiTest {
     @BeforeAll void prepareHash() { hash = encoder.encode(password); }
     @BeforeEach void reset() {
         clock.reset(); org.mockito.Mockito.reset(images);
-        for (String table : List.of("password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "service_price_revisions", "catalog_services", "hosts", "accounts"))
+        for (String table : List.of("password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions", "external_identities", "pending_external_logins", "vehicles", "customers", "service_price_revisions", "room_service_configs", "building_service_configs", "catalog_services", "hosts", "accounts"))
             jdbc.update("delete from " + table);
         when(images.upload(any(), any())).thenAnswer(call -> "profiles/hosts/" + call.getArgument(0) + "/" + UUID.randomUUID() + ".png");
         when(images.presign(anyString())).thenReturn("https://private.example.test/logo?signature=fixture");

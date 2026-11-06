@@ -15,6 +15,7 @@ class Service <<entity>> {
   - systemCode: CatalogSystemCode [0..1]
   - pricingStatus: PricingStatus
   - priceInitializedAt: DateTime [0..1]
+  - methodLockedAt: DateTime [0..1]
   - version: Long
   - /defaultPrice: Money [0..1]
   --
@@ -26,16 +27,18 @@ class Service <<entity>> {
 }
 class BuildingService <<entity>> {
   - id: UUID
+  - initializedAt: DateTime
   - defaultForNewRoom: Boolean
   - /unitPrice: Money [0..1]
-  - /prorate: Boolean
+  - /prorate: Boolean [0..1]
   --
   + reviseTerms(terms: PriceTerms, at: DateTime): PriceRevision
   + setDefault(enabled: Boolean): void
 }
 class RoomService <<entity>> {
   - id: UUID
-  - appliedFrom: Date
+  - appliedAt: DateTime
+  - initializedAt: DateTime
   - defaultQuantity: Decimal
   - /overridePrice: Money [0..1]
   - /active: Boolean
@@ -87,9 +90,11 @@ ServiceCatalogService -[hidden]right- PricingService
 legend bottom
 1. PriceRevision có đúng một composite owner: Service hoặc BuildingService hoặc RoomService (XOR). Bội số 0..1 ở mỗi owner không cho phép nhiều owner cùng lúc.
 2. Giá hiệu lực: phòng > tòa nhà > danh mục; null ở mức dưới nghĩa là kế thừa. Nội dung revision không ghi đè, khoảng hiệu lực không chồng.
-3. Giá theo đầu chu kỳ hợp đồng gốc; sửa giữa kỳ áp dụng kỳ tiếp theo. Cấu hình mới giữa kỳ dùng revision ban đầu và ghi basisDate.
+3. Giá theo đầu chu kỳ hợp đồng gốc; sửa giữa kỳ áp dụng kỳ tiếp theo. Ngoại lệ cấu hình mới giữa kỳ thuộc nghiệp vụ kỳ tính phí tương lai; không dùng giá hiện tại để lấp lịch sử thiếu.
 4. UC19: Service được ánh xạ thành CatalogService, thuộc một Host. Điện/Nước cấp sẵn UNCONFIGURED, active=false, chưa có revision; Host phải nhập giá, không tự gán 0.
 5. CONFIGURED có ít nhất một revision, đúng một khoảng chưa kết thúc; không quay về UNCONFIGURED. Nhập giá đầu tự bật; tắt danh mục không đổi revision.enabled hoặc cấu hình phòng.
-6. UC19 chỉ triển khai owner danh mục; cấu hình tòa nhà/phòng và PricingService là phạm vi mở rộng. method chỉ chọn khi tạo trong API UC19.
+6. UC20 ánh xạ BuildingService/RoomService thành BuildingServiceConfig/RoomServiceConfig; chỉ đổi method khi methodLockedAt chưa có. Không coi tạo cấu hình là sử dụng.
+7. UC20 nhập giá đầu giữ trạng thái tắt; UC19 giữ hành vi tự bật. Chọn tòa nhà có tính bổ sung; defaultForNewRoom không tạo revision giá.
+8. Phòng mới tự áp dụng dịch vụ đủ điều kiện, cùng transaction tạo phòng; giá/ngày lẻ null để kế thừa, defaultQuantity=0. Các mốc áp dụng dùng DateTime UTC.
 endlegend
 @enduml

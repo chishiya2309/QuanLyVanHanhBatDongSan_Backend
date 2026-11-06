@@ -320,6 +320,7 @@ class Service <<entity>> {
   - systemCode: CatalogSystemCode [0..1]
   - pricingStatus: PricingStatus
   - priceInitializedAt: DateTime [0..1]
+  - methodLockedAt: DateTime [0..1]
   - version: Long
   - /defaultPrice: Money [0..1]
   --
@@ -331,16 +332,18 @@ class Service <<entity>> {
 }
 class BuildingService <<entity>> {
   - id: UUID
+  - initializedAt: DateTime
   - defaultForNewRoom: Boolean
   - /unitPrice: Money [0..1]
-  - /prorate: Boolean
+  - /prorate: Boolean [0..1]
   --
   + reviseTerms(terms: PriceTerms, at: DateTime): PriceRevision
   + setDefault(enabled: Boolean): void
 }
 class RoomService <<entity>> {
   - id: UUID
-  - appliedFrom: Date
+  - appliedAt: DateTime
+  - initializedAt: DateTime
   - defaultQuantity: Decimal
   - /overridePrice: Money [0..1]
   - /active: Boolean

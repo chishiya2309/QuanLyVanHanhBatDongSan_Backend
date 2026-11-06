@@ -56,11 +56,14 @@ class AssetManagementApiTest {
         hostNumber = 0;
         clearAssets();
         for (String table : List.of("password_reset_tokens", "admin_profiles", "refresh_token_history", "auth_sessions",
-                "external_identities", "pending_external_logins", "vehicles", "customers", "service_price_revisions", "catalog_services", "hosts", "accounts"))
+                "external_identities", "pending_external_logins", "vehicles", "customers", "service_price_revisions", "room_service_configs", "building_service_configs", "catalog_services", "hosts", "accounts"))
             jdbc.update("delete from " + table);
     }
 
     @AfterEach void clearAssets() {
+        jdbc.update("delete from service_price_revisions where room_service_config_id is not null or building_service_config_id is not null");
+        jdbc.update("delete from room_service_configs");
+        jdbc.update("delete from building_service_configs");
         jdbc.update("delete from asset_condition_records");
         jdbc.update("delete from asset_placements");
         jdbc.update("delete from assets");

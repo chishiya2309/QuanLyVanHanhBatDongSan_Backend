@@ -6,3 +6,4 @@
 - [UC17 – Quản lý thông tin tài sản: phân trang, tìm kiếm, tình trạng và kiểm thử](docs/UC17.md)
 - [UC18 – Bố trí tài sản, chuyển phòng và hai loại lịch sử](docs/UC18.md)
 - [UC19 – Danh mục dịch vụ, thiết lập giá Điện/Nước và lịch sử giá](docs/service-catalog-api.md)
+- [UC20 – Chính sách tính, kế thừa và tự áp dụng dịch vụ cho phòng mới](docs/UC20.md)

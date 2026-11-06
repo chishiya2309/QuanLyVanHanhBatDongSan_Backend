@@ -32,6 +32,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void policyDocumentsPartialFieldsAndCookieCsrfTogether() throws Exception {
+        var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
+        var path = "$.paths['/api/v1/services/{serviceId}/policy']";
+        for (var method : List.of("get", "patch")) {
+            docs.andExpect(jsonPath(path + "." + method + ".security[0].accessCookie").isArray());
+            for (var status : List.of("200","400","401","403","404","500"))
+                docs.andExpect(jsonPath(path + "." + method + ".responses['" + status + "']").exists());
+        }
+        docs.andExpect(jsonPath(path + ".patch.security[0].csrfHeader").isArray())
+                .andExpect(jsonPath(path + ".patch.responses['409']").exists())
+                .andExpect(jsonPath(path + ".get.security[0].csrfHeader").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.UpdateServicePolicyRequest.required").value(org.hamcrest.Matchers.contains("version")))
+                .andExpect(jsonPath("$.components.schemas.UpdateServicePolicyRequest.properties.supplied").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.UpdateServicePolicyRequest.properties.buildings.minItems").value(1))
+                .andExpect(jsonPath("$.components.schemas.ServicePolicyResponse.properties.buildingConfigurations.type").value("array"));
+    }
+
     @Test void serviceCatalogDocumentsRequiredInputsAndCookieCsrfTogether() throws Exception {
         var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
         for (String endpoint : List.of("/api/v1/services.get", "/api/v1/services.post", "/api/v1/services/{serviceId}.get",

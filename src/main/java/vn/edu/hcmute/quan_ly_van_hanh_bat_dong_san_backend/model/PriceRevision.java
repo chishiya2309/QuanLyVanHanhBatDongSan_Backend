@@ -16,18 +16,24 @@ import java.util.UUID;
 public class PriceRevision {
     @Id @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "service_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "service_id", updatable = false)
     private CatalogService catalogService;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "building_service_config_id", updatable = false)
+    private BuildingServiceConfig buildingServiceConfig;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "room_service_config_id", updatable = false)
+    private RoomServiceConfig roomServiceConfig;
     @Column(name = "effective_from", nullable = false, updatable = false)
     private Instant effectiveFrom;
     @Column(name = "effective_to")
     private Instant effectiveTo;
     @Convert(converter = MoneyVndConverter.class)
-    @Column(name = "unit_price", nullable = false, updatable = false, precision = 19, scale = 0)
+    @Column(name = "unit_price", updatable = false, precision = 19, scale = 0)
     private Money unitPrice;
-    @Column(nullable = false, updatable = false)
-    private boolean prorate;
+    @Column(updatable = false)
+    private Boolean prorate;
     @Column(nullable = false, updatable = false)
     private boolean enabled;
 
@@ -39,6 +45,26 @@ public class PriceRevision {
         this.prorate = prorate;
         this.enabled = enabled;
     }
+    public static PriceRevision forBuilding(BuildingServiceConfig owner, Money price, Boolean prorate, boolean enabled, Instant at) {
+        var revision = terms(price, prorate, enabled, at);
+        revision.buildingServiceConfig = Objects.requireNonNull(owner);
+        return revision;
+    }
+    public static PriceRevision forRoom(RoomServiceConfig owner, Money price, Boolean prorate, boolean enabled, Instant at) {
+        var revision = terms(price, prorate, enabled, at);
+        revision.roomServiceConfig = Objects.requireNonNull(owner);
+        return revision;
+    }
+    private static PriceRevision terms(Money price, Boolean prorate, boolean enabled, Instant at) {
+        var revision = new PriceRevision();
+        revision.unitPrice = price;
+        revision.prorate = prorate;
+        revision.enabled = enabled;
+        revision.effectiveFrom = Objects.requireNonNull(at);
+        return revision;
+    }
+    /** Catalog-only convenience retained for UC19. Nullable inheritance uses getProrate(). */
+    public boolean isProrate() { return Boolean.TRUE.equals(prorate); }
     public void end(Instant at) {
         if (effectiveTo != null || !at.isAfter(effectiveFrom)) throw new IllegalArgumentException("Invalid revision end");
         effectiveTo = at;
