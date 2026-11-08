@@ -32,6 +32,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SwaggerCsrfTest {
     @Autowired MockMvc mvc;
 
+    @Test void customerDocumentsRequireCookieAndCsrfInTheSameSecurityObject() throws Exception {
+        var docs=mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
+        for(var path:List.of("/api/v1/customers","/api/v1/customers/{customerId}",
+                "/api/v1/customers/{customerId}/vehicles","/api/v1/customers/{customerId}/vehicles/{vehicleId}")) {
+            String base="$.paths['"+path+"']";
+            String write=path.endsWith("}")?"put":"post";
+            docs.andExpect(jsonPath(base+".get.security[0].accessCookie").isArray())
+                    .andExpect(jsonPath(base+".get.security[0].csrfHeader").doesNotExist())
+                    .andExpect(jsonPath(base+"."+write+".security[0].accessCookie").isArray())
+                    .andExpect(jsonPath(base+"."+write+".security[0].csrfHeader").isArray());
+        }
+    }
+
     @Test void policyDocumentsPartialFieldsAndCookieCsrfTogether() throws Exception {
         var docs = mvc.perform(get("/v3/api-docs/backend-service")).andExpect(status().isOk());
         var path = "$.paths['/api/v1/services/{serviceId}/policy']";

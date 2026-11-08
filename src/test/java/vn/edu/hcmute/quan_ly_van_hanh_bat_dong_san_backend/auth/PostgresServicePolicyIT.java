@@ -31,7 +31,7 @@ class PostgresServicePolicyIT extends ServicePolicyApiTest {
         jdbc.execute("DROP FUNCTION IF EXISTS uc20_test_failure()");
     }
     @Test void mappingsAndMigrationsValidateOnRealPostgres() {
-        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10"),
+        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10","11"),
                 jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class));
     }
     @ParameterizedTest @ValueSource(strings = {"create", "terms", "default", "catalog"})
