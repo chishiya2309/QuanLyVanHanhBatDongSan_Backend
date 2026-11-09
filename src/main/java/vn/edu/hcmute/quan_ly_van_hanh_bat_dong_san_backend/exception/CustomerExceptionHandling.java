@@ -11,14 +11,16 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.core.JacksonException;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerAccountMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerRoutes;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.CustomerAccountController;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.CustomerController;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Customer;
 import java.time.Clock;
 import java.util.*;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerMessages.*;
 
-@RestControllerAdvice(assignableTypes = CustomerController.class)
+@RestControllerAdvice(assignableTypes = {CustomerController.class, CustomerAccountController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
 @Slf4j
@@ -65,6 +67,9 @@ public class CustomerExceptionHandling {
             if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
                     && "23505".equals(violation.getSQLState()) && "uk_customers_host_identity".equals(violation.getConstraintName()))
                 return error(HttpStatus.CONFLICT, IDENTITY_DUPLICATE, Map.of("identityNo", IDENTITY_DUPLICATE), request);
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                    && "23505".equals(violation.getSQLState()) && "uk_accounts_login_name_norm".equals(violation.getConstraintName()))
+                return error(HttpStatus.CONFLICT, CustomerAccountMessages.EMAIL_DUPLICATE, Map.of("email", CustomerAccountMessages.EMAIL_DUPLICATE), request);
             if (cause instanceof org.springframework.orm.ObjectOptimisticLockingFailureException optimistic) {
                 boolean customer = Customer.class.getName().equals(optimistic.getPersistentClassName());
                 return stale(customer, path, request);
@@ -76,6 +81,9 @@ public class CustomerExceptionHandling {
         return error(HttpStatus.INTERNAL_SERVER_ERROR, CustomerRoutes.failureMessage(request.getMethod(), path), Map.of(), request);
     }
     private ResponseEntity<ErrorResponse> stale(boolean customer, String path, HttpServletRequest request) {
+        if (CustomerRoutes.account(path)) {
+            return error(HttpStatus.CONFLICT, CustomerAccountMessages.CUSTOMER_STALE, Map.of("customerVersion", CustomerAccountMessages.CUSTOMER_STALE), request);
+        }
         String field = customer && CustomerRoutes.vehicle(path) ? "customerVersion" : "version";
         String message = customer || !CustomerRoutes.vehicle(path) ? STALE : VEHICLE_STALE;
         return error(HttpStatus.CONFLICT, message, Map.of(field, message), request);
