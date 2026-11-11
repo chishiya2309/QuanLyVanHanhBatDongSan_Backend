@@ -26,7 +26,8 @@ class ModelMappingTest {
                         Account.class, Host.class, Customer.class, Vehicle.class,
                         Area.class, Building.class, PropertyActivityRecord.class,
                         Floor.class, Room.class, RoomStateRecord.class,
-                        Asset.class, AssetPlacement.class, AssetConditionRecord.class)
+                        Asset.class, AssetPlacement.class, AssetConditionRecord.class,
+                        Contract.class, DepositContract.class)
                 .setProperty("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect")
                 .setProperty("hibernate.boot.allow_jdbc_metadata_access", "false")
                 .setProperty("jakarta.persistence.validation.mode", "none")
@@ -45,11 +46,12 @@ class ModelMappingTest {
 
     @Test
     void bootsAllMappingsAndExportsUniquenessConstraintsWithoutDatabase() {
-        assertEquals(13, sessionFactory.getMetamodel().getEntities().size());
+        assertEquals(15, sessionFactory.getMetamodel().getEntities().size());
         assertTrue(schema.toString().contains("uk_accounts_login_name_norm"));
         assertTrue(schema.toString().contains("uk_hosts_business_email"));
         assertTrue(schema.toString().contains("uk_hosts_business_phone"));
         assertTrue(schema.toString().contains("uk_customers_host_identity"));
+        assertTrue(schema.toString().contains("uk_contracts_host_number"));
         assertFalse(schema.toString().toLowerCase().contains("on delete cascade"));
     }
 

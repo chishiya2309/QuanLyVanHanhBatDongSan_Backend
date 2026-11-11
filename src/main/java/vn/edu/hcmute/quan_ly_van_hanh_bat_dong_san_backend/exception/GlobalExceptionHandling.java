@@ -497,7 +497,7 @@ public class GlobalExceptionHandling {
                     request);
         }
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, request);
-        log.error("Request failed: exceptionType={}", e.getClass().getSimpleName());
+        log.error("Request failed: exceptionType={}, message={}", e.getClass().getSimpleName(), e.getMessage(), e);
         errorResponse.setMessage(isPasswordReset(request) ? PasswordResetMessages.FAILURE
                 : isProfile(request) ? ProfileMessages.SAVE_FAILURE
                         : isLogout(request)
