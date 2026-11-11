@@ -1,12 +1,18 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.DepositStatus;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.DepositContractRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomOccupancyChecker;
 
 import java.util.UUID;
 
 @Component
+@RequiredArgsConstructor
 public class DefaultRoomOccupancyChecker implements RoomOccupancyChecker {
+
+    private final DepositContractRepository depositContractRepository;
 
     @Override
     public boolean hasActiveContractOrReservation(UUID roomId) {
@@ -15,14 +21,15 @@ public class DefaultRoomOccupancyChecker implements RoomOccupancyChecker {
 
     @Override
     public boolean hasActiveTenancy(UUID roomId) {
-        // Mặc định trả về false khi các module hợp đồng (UC2x/UC3x) chưa phát sinh bảng room_tenancies trong DB
+        // Mặc định trả về false khi module hợp đồng thuê (UC27/UC28) chưa phát sinh bảng room_tenancies trong DB
         return false;
     }
 
     @Override
     public boolean hasActiveReservation(UUID roomId) {
-        // Mặc định trả về false khi các module đặt cọc (UC2x/UC3x) chưa phát sinh bảng deposit_contracts trong DB
-        return false;
+        if (roomId == null) {
+            return false;
+        }
+        return depositContractRepository.existsByRoom_IdAndStatus(roomId, DepositStatus.RESERVED);
     }
 }
-

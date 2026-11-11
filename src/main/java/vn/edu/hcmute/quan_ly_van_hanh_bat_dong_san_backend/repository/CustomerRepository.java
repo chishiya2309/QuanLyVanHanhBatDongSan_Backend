@@ -10,10 +10,12 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.IdentityType;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 public interface CustomerRepository extends JpaRepository<Customer, UUID> {
     Optional<Customer> findByAccountId(UUID accountId);
-
     Optional<Customer> findByIdAndHostId(UUID id, UUID hostId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -49,4 +51,7 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
             """)
     long countIdentity(@Param("hostId") UUID hostId, @Param("type") IdentityType type,
                        @Param("number") String number, @Param("excludedId") UUID excludedId);
+    Optional<Customer> findByIdAndHost_Id(UUID id, UUID hostId);
+
+    List<Customer> findAllByHost_IdOrderByFullNameAsc(UUID hostId);
 }
