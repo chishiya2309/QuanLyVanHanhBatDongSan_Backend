@@ -36,6 +36,11 @@ import java.util.UUID;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Customer {
+    @jakarta.persistence.Version
+    @Column(nullable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private Long version;
+
     @Id
     @Column(nullable = false, updatable = false)
     private UUID id = UUID.randomUUID();
@@ -76,6 +81,7 @@ public class Customer {
 
     @OneToMany(mappedBy = "customer", fetch = FetchType.LAZY,
             cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
     private List<Vehicle> vehicles = new ArrayList<>();
 
     public Customer(Host host, CustomerInfo info) {

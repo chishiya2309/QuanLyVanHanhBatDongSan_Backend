@@ -15,6 +15,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.*;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.Date;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerRoutes;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.HostAccountRoutes;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetMessages;
@@ -38,6 +40,12 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
             boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
             write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
                     missingScope ? CatalogMessages.FORBIDDEN : CatalogMessages.SESSION_INVALID);
+            return;
+        }
+        if (CustomerRoutes.matches(route)) {
+            boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
+            write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
+                    missingScope ? CustomerMessages.FORBIDDEN : CustomerMessages.SESSION_INVALID);
             return;
         }
         if (AssetRoutes.matches(route)) {
@@ -77,6 +85,7 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
         String route = request.getRequestURI().substring(request.getContextPath().length());
         write(request, response, HttpStatus.FORBIDDEN, exception instanceof CsrfException ? CSRF_INVALID
                 : CatalogRoutes.matches(route) ? CatalogMessages.FORBIDDEN
+                : CustomerRoutes.matches(route) ? CustomerMessages.FORBIDDEN
                 : AssetRoutes.matches(route) ? AssetMessages.FORBIDDEN
                 : HostAccountRoutes.matches(route) ? HostAccountMessages.FORBIDDEN : ACCESS_DENIED);
     }
