@@ -13,6 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContractMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CancelDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.DepositContractFilterRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateDepositContractRequest;
@@ -560,6 +561,150 @@ class DepositContractServiceTest {
 
         PropertyOperationException ex = assertThrows(PropertyOperationException.class, () -> service.createDepositContract(req));
         assertEquals(DepositContractMessages.SYNC_ROOM_STATE_ERROR, ex.getMessage());
+    }
+
+    // ==========================================
+    // UC25: HỦY ĐẶT CỌC TEST SUITE
+    // ==========================================
+
+    @Test
+    @DisplayName("UC25-01: Hủy hợp đồng RESERVED thành công - Kích hoạt UC16 trả phòng về VACANT")
+    void uc25_cancelReservedContract_success() {
+        UUID contractId = UUID.randomUUID();
+        DepositContract contract = new DepositContract();
+        ReflectionTestUtils.setField(contract, "id", contractId);
+        contract.setHost(host);
+        contract.setCustomer(customer);
+        contract.setRoom(room1);
+        contract.setStatus(DepositStatus.RESERVED);
+        contract.setContractNumber("HDC-20261111-0001");
+        contract.setAmountRequired(new BigDecimal("3000000"));
+        contract.setReservedFrom(LocalDate.now());
+        contract.setMoveInDate(LocalDate.now().plusDays(7));
+
+        when(depositContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(depositContractRepository.save(any(DepositContract.class))).thenAnswer(i -> i.getArgument(0));
+
+        CancelDepositContractRequest req = CancelDepositContractRequest.builder()
+                .reason("Khách đổi ý không thuê nữa")
+                .build();
+
+        DepositContractResponse response = service.cancelDepositContract(contractId, req);
+
+        assertNotNull(response);
+        assertEquals(DepositStatus.CANCELLED, response.getStatus());
+        assertEquals("Khách đổi ý không thuê nữa", response.getCancelReason());
+        assertNotNull(response.getCancelledAt());
+
+        // Kiểm tra UC16 đã được kích hoạt hoàn trả phòng về VACANT
+        verify(roomStateSyncService, times(1)).syncRoomState(
+                eq(room1),
+                eq(RoomStatus.RESERVED),
+                eq(RoomStatus.VACANT),
+                contains("HDC-20261111-0001: Khách đổi ý không thuê nữa"),
+                eq(actorAccount)
+        );
+    }
+
+    @Test
+    @DisplayName("UC25-02: Hủy hợp đồng DRAFT thành công - Không gọi UC16")
+    void uc25_cancelDraftContract_success_doesNotCallUC16() {
+        UUID contractId = UUID.randomUUID();
+        DepositContract contract = new DepositContract();
+        ReflectionTestUtils.setField(contract, "id", contractId);
+        contract.setHost(host);
+        contract.setCustomer(customer);
+        contract.setRoom(room1);
+        contract.setStatus(DepositStatus.DRAFT);
+        contract.setContractNumber("HDC-20261111-DRAFT");
+        contract.setAmountRequired(new BigDecimal("2000000"));
+        contract.setReservedFrom(LocalDate.now());
+        contract.setMoveInDate(LocalDate.now().plusDays(5));
+
+        when(depositContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(depositContractRepository.save(any(DepositContract.class))).thenAnswer(i -> i.getArgument(0));
+
+        CancelDepositContractRequest req = CancelDepositContractRequest.builder()
+                .reason("Hủy bản nháp")
+                .build();
+
+        DepositContractResponse response = service.cancelDepositContract(contractId, req);
+
+        assertNotNull(response);
+        assertEquals(DepositStatus.CANCELLED, response.getStatus());
+        assertEquals("Hủy bản nháp", response.getCancelReason());
+        assertNotNull(response.getCancelledAt());
+
+        // Hợp đồng DRAFT chưa giữ chỗ, KHÔNG được gọi syncRoomState
+        verify(roomStateSyncService, never()).syncRoomState(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("UC25-03: Ngoại lệ 6a - Lý do hủy để trống hoặc chỉ có khoảng trắng ném BadRequestException")
+    void uc25_cancelContract_emptyReason_throwsBadRequest() {
+        UUID contractId = UUID.randomUUID();
+        CancelDepositContractRequest req = CancelDepositContractRequest.builder()
+                .reason("   ")
+                .build();
+
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> service.cancelDepositContract(contractId, req));
+        assertEquals(DepositContractMessages.CANCEL_REASON_REQUIRED, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("UC25-04: Ngoại lệ 4b - Hợp đồng đã CONVERTED ném ConflictException")
+    void uc25_cancelContract_alreadyConverted_throwsConflict() {
+        UUID contractId = UUID.randomUUID();
+        DepositContract contract = new DepositContract();
+        ReflectionTestUtils.setField(contract, "id", contractId);
+        contract.setHost(host);
+        contract.setStatus(DepositStatus.CONVERTED);
+
+        when(depositContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+
+        CancelDepositContractRequest req = CancelDepositContractRequest.builder()
+                .reason("Khách báo hủy")
+                .build();
+
+        ConflictException ex = assertThrows(ConflictException.class,
+                () -> service.cancelDepositContract(contractId, req));
+        assertEquals(DepositContractMessages.CONTRACT_ALREADY_CONVERTED, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("UC25-05: Ngoại lệ 4c - Hợp đồng đã CANCELLED trước đó ném ConflictException")
+    void uc25_cancelContract_alreadyCancelled_throwsConflict() {
+        UUID contractId = UUID.randomUUID();
+        DepositContract contract = new DepositContract();
+        ReflectionTestUtils.setField(contract, "id", contractId);
+        contract.setHost(host);
+        contract.setStatus(DepositStatus.CANCELLED);
+
+        when(depositContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+
+        CancelDepositContractRequest req = CancelDepositContractRequest.builder()
+                .reason("Hủy tiếp")
+                .build();
+
+        ConflictException ex = assertThrows(ConflictException.class,
+                () -> service.cancelDepositContract(contractId, req));
+        assertEquals(DepositContractMessages.CONTRACT_ALREADY_CANCELLED, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("UC25-06: Ngoại lệ 3e - Không tìm thấy hợp đồng thuộc Host ném ResourceNotFoundException")
+    void uc25_cancelContract_notFound_throwsResourceNotFound() {
+        UUID contractId = UUID.randomUUID();
+        when(depositContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.empty());
+
+        CancelDepositContractRequest req = CancelDepositContractRequest.builder()
+                .reason("Hủy hợp đồng lạ")
+                .build();
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                () -> service.cancelDepositContract(contractId, req));
+        assertEquals(DepositContractMessages.CONTRACT_NOT_FOUND, ex.getMessage());
     }
 }
 

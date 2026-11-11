@@ -16,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContractMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CancelDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.DepositContractFilterRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.QuickCreateCustomerRequest;
@@ -74,6 +75,27 @@ public class DepositContractController {
             @Valid @RequestBody UpdateDepositContractRequest request) {
         DepositContractResponse response = depositContractService.updateDepositContract(id, request);
         return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(), DepositContractMessages.UPDATE_SUCCESS, response));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @Operation(summary = "Hủy hợp đồng đặt cọc (UC25)", description = "Hủy hợp đồng đặt cọc, ghi nhận lý do và kích hoạt UC16 giải phóng phòng về trạng thái VACANT (nếu đang RESERVED)")
+    @ApiResponses(value = {
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Hủy hợp đồng đặt cọc thành công"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Lý do hủy đặt cọc không hợp lệ", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Bạn không có quyền thực hiện chức năng này", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Hợp đồng đặt cọc không tồn tại hoặc không thuộc quyền quản lý", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Hợp đồng đã chuyển thành hợp đồng thuê hoặc đã bị hủy trước đó", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Lỗi hệ thống khi đồng bộ trạng thái phòng", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<DepositContractResponse>> cancelDepositContract(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody CancelDepositContractRequest request) {
+        DepositContractResponse response = depositContractService.cancelDepositContract(id, request);
+        String successMsg = response.getStatus() == DepositStatus.CANCELLED && response.getRoomId() != null
+                ? DepositContractMessages.CANCEL_SUCCESS
+                : DepositContractMessages.CANCEL_DRAFT_SUCCESS;
+        return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(), successMsg, response));
     }
 
     @GetMapping("/{id}")

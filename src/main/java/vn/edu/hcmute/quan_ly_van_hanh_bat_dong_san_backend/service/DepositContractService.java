@@ -2,6 +2,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CancelDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.DepositContractFilterRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.QuickCreateCustomerRequest;
@@ -18,6 +19,8 @@ public interface DepositContractService {
     DepositContractResponse createDepositContract(CreateDepositContractRequest request);
 
     DepositContractResponse updateDepositContract(UUID id, UpdateDepositContractRequest request);
+
+    DepositContractResponse cancelDepositContract(UUID id, CancelDepositContractRequest request);
 
     DepositContractResponse getDepositContractDetail(UUID id);
 

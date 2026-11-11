@@ -26,5 +26,10 @@ public final class DepositContractMessages {
     public static final String GET_LIST_SUCCESS = "Tải danh sách hợp đồng đặt cọc thành công";
     public static final String GET_AVAILABLE_ROOMS_SUCCESS = "Tải danh sách phòng khả dụng thành công";
     public static final String GET_AVAILABLE_CUSTOMERS_SUCCESS = "Tải danh sách khách thuê thành công";
+    public static final String CANCEL_REASON_REQUIRED = "Vui lòng nhập lý do hủy đặt cọc";
+    public static final String CONTRACT_ALREADY_CONVERTED = "Hợp đồng đặt cọc đã được chuyển thành hợp đồng thuê chính thức, không thể hủy đặt cọc";
+    public static final String CONTRACT_ALREADY_CANCELLED = "Hợp đồng đặt cọc này đã bị hủy trước đó";
+    public static final String CANCEL_SUCCESS = "Hủy hợp đồng đặt cọc thành công, phòng đã chuyển về trạng thái Đang trống";
+    public static final String CANCEL_DRAFT_SUCCESS = "Hủy hợp đồng đặt cọc thành công";
 }
 

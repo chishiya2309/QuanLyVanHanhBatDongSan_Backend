@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.IdentityType;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CancelDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateDepositContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.DepositContractFilterRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.QuickCreateCustomerRequest;
@@ -221,6 +222,67 @@ public class DepositContractServiceImpl implements DepositContractService {
                     id, oldRoom.getCode(), newRoom.getCode());
             return DepositContractResponse.from(updated);
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DepositContractResponse cancelDepositContract(UUID id, CancelDepositContractRequest request) {
+        UUID hostId = getCurrentHostId();
+        Account currentAccount = getCurrentAccount();
+        log.info("Bắt đầu hủy hợp đồng đặt cọc: id={}, hostId={}", id, hostId);
+
+        // 1. Kiểm tra lý do hủy
+        String reason = request != null && request.getReason() != null ? request.getReason().trim() : "";
+        if (reason.isEmpty()) {
+            throw new BadRequestException(DepositContractMessages.CANCEL_REASON_REQUIRED);
+        }
+
+        // 2. Tìm hợp đồng và áp dụng Khóa bi quan để chống Race Condition (Ngoại lệ 3e)
+        DepositContract contract = depositContractRepository.findByIdAndHost_IdForUpdate(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(DepositContractMessages.CONTRACT_NOT_FOUND));
+
+        // 3. Kiểm tra trạng thái hợp đồng (Ngoại lệ 4b, 4c)
+        DepositStatus previousStatus = contract.getStatus();
+        if (previousStatus == DepositStatus.CONVERTED) {
+            throw new ConflictException(DepositContractMessages.CONTRACT_ALREADY_CONVERTED);
+        }
+        if (previousStatus == DepositStatus.CANCELLED) {
+            throw new ConflictException(DepositContractMessages.CONTRACT_ALREADY_CANCELLED);
+        }
+        if (!contract.canCancel()) {
+            throw new ConflictException("Hợp đồng đặt cọc không ở trạng thái hợp lệ để hủy");
+        }
+
+        // 4. Cập nhật trạng thái hợp đồng sang CANCELLED
+        contract.cancel(reason);
+        DepositContract saved = depositContractRepository.save(contract);
+
+        // 5. Kích hoạt UC16 - Đồng bộ trạng thái phòng về VACANT
+        // QUAN TRỌNG: Chỉ hoàn trả trạng thái phòng khi trước đó hợp đồng đang RESERVED.
+        // Nếu hợp đồng đang ở trạng thái DRAFT (chưa từng giữ chỗ phòng), không gọi UC16 để tránh sai lệch lịch sử phòng.
+        if (previousStatus == DepositStatus.RESERVED) {
+            Room room = contract.getRoom();
+            if (room != null) {
+                try {
+                    roomStateSyncService.syncRoomState(
+                            room,
+                            RoomStatus.RESERVED,
+                            RoomStatus.VACANT,
+                            "Hủy hợp đồng đặt cọc " + contract.getContractNumber() + ": " + reason,
+                            currentAccount
+                    );
+                    log.info("Đã đồng bộ trạng thái phòng {} về VACANT sau khi hủy hợp đồng {}", room.getCode(), contract.getContractNumber());
+                } catch (Exception e) {
+                    log.error("Lỗi khi đồng bộ trạng thái phòng khi hủy hợp đồng đặt cọc: {}", e.getMessage(), e);
+                    throw new PropertyOperationException(DepositContractMessages.SYNC_ROOM_STATE_ERROR, e);
+                }
+            }
+        } else {
+            log.info("Hợp đồng id={} ở trạng thái DRAFT, hủy hợp đồng mà không cần hoàn trả trạng thái phòng", id);
+        }
+
+        log.info("Hủy hợp đồng đặt cọc thành công: id={}, contractNumber={}", saved.getId(), saved.getContractNumber());
+        return DepositContractResponse.from(saved);
     }
 
     @Override
