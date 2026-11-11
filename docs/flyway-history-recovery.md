@@ -1,5 +1,9 @@
 # Khôi phục lịch sử Flyway UC21 bị thiếu
 
+> Sự cố sau merge UC24: nếu gặp `Found more than one migration with version 11`,
+> xem [bản sửa trùng version V11](flyway-version-collision.md). Tài liệu dưới đây
+> ghi nhận lần khôi phục trước đó; sau bản sửa mới, SQL đặt cọc dùng V11.1.
+
 ## Nguyên nhân
 
 Ngày 11/11/2026, `mvn spring-boot:run` dừng tại `flywayInitializer` với lỗi

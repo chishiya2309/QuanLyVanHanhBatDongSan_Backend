@@ -1,0 +1,27 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.auth;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class FlywayMigrationDiscoveryTest {
+    @Test
+    void discoversSqlAndJavaMigrationsWithUniqueVersions() {
+        // Resolve the real runtime classpath, without executing PostgreSQL SQL on H2.
+        var migrations = Flyway.configure()
+                .dataSource("jdbc:h2:mem:flyway-discovery-" + UUID.randomUUID(), "sa", "")
+                .load().info().all();
+
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1"),
+                Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
+        assertEquals("JDBC", migrations[10].getType().name());
+        assertEquals("db.migration.V11__customer_vehicle_management", migrations[10].getScript());
+        assertEquals("SQL", migrations[11].getType().name());
+        assertEquals("V11_1__deposit_contracts.sql", migrations[11].getScript());
+    }
+}
