@@ -28,7 +28,7 @@ class PostgresPasswordResetIT extends PasswordResetApiTest {
     }
 
     @Test void migrationAddsOnlyTokenHashesWithForeignKeyAndUniqueConstraint() {
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"), jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class));
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1"), jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class));
         assertEquals(List.of("id", "account_id", "token_hash", "created_at", "expires_at", "used_at", "invalidated_at"),
                 jdbc.queryForList("select column_name from information_schema.columns where table_name='password_reset_tokens' order by ordinal_position", String.class));
     }
