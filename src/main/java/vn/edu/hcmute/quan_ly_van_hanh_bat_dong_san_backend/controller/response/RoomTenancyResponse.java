@@ -1,0 +1,40 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response;
+
+import lombok.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RoomTenancy;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.UUID;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class RoomTenancyResponse {
+    private UUID id;
+    private UUID roomId;
+    private String roomCode;
+    private String roomName;
+    private LocalDate fromDate;
+    private LocalDate toDate;
+    private BigDecimal rent;
+
+    public static RoomTenancyResponse from(RoomTenancy tenancy) {
+        if (tenancy == null) {
+            return null;
+        }
+        var room = tenancy.getRoom();
+        return RoomTenancyResponse.builder()
+                .id(tenancy.getId())
+                .roomId(room != null ? room.getId() : null)
+                .roomCode(room != null ? room.getCode() : null)
+                .roomName(room != null ? room.getName() : null)
+                .fromDate(tenancy.getFromDate())
+                .toDate(tenancy.getToDate())
+                .rent(tenancy.getRent())
+                .build();
+    }
+}
+

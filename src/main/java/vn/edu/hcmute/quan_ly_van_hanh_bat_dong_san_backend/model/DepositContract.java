@@ -54,6 +54,14 @@ public class DepositContract extends Contract {
         return this.status == DepositStatus.DRAFT || this.status == DepositStatus.RESERVED;
     }
 
+    public boolean canConvertToRental() {
+        return this.status == DepositStatus.RESERVED;
+    }
+
+    public void markConverted() {
+        this.status = DepositStatus.CONVERTED;
+    }
+
     public void cancel(String reason) {
         this.status = DepositStatus.CANCELLED;
         this.cancelReason = reason != null ? reason.trim() : null;
@@ -74,4 +82,3 @@ public class DepositContract extends Contract {
         }
     }
 }
-

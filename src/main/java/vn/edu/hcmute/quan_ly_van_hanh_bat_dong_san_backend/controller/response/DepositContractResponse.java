@@ -34,10 +34,16 @@ public class DepositContractResponse {
     private ContractParties partySnapshot;
     private Instant cancelledAt;
     private String cancelReason;
+    private UUID convertedToRentalId;
+    private String convertedToRentalNumber;
     private Instant createdAt;
     private Instant updatedAt;
 
     public static DepositContractResponse from(DepositContract dc) {
+        return from(dc, null, null);
+    }
+
+    public static DepositContractResponse from(DepositContract dc, UUID convertedToRentalId, String convertedToRentalNumber) {
         var room = dc.getRoom();
         var floor = room != null ? room.getFloor() : null;
         var building = floor != null ? floor.getBuilding() : null;
@@ -62,6 +68,8 @@ public class DepositContractResponse {
                 .partySnapshot(dc.getPartySnapshot())
                 .cancelledAt(dc.getCancelledAt())
                 .cancelReason(dc.getCancelReason())
+                .convertedToRentalId(convertedToRentalId)
+                .convertedToRentalNumber(convertedToRentalNumber)
                 .createdAt(dc.getCreatedAt())
                 .updatedAt(dc.getUpdatedAt())
                 .build();

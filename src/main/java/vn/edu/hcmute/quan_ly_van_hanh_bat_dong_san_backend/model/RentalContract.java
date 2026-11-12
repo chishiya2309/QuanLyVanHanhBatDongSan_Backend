@@ -1,0 +1,61 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model;
+
+import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+@Entity
+@Table(name = "rental_contracts", indexes = {
+        @Index(name = "idx_rental_contracts_status", columnList = "status"),
+        @Index(name = "idx_rental_contracts_deposit_id", columnList = "deposit_id")
+})
+@PrimaryKeyJoinColumn(name = "id")
+@DiscriminatorValue("RENTAL")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+public class RentalContract extends Contract {
+
+    @Column(name = "start_date", nullable = false)
+    private LocalDate startDate;
+
+    @Column(name = "end_date", nullable = false)
+    private LocalDate endDate;
+
+    @Column(name = "deposit_required", nullable = false, precision = 18, scale = 2)
+    private BigDecimal depositRequired = BigDecimal.ZERO;
+
+    @Column(name = "cycle_months", nullable = false)
+    private Integer cycleMonths = 1;
+
+    @Column(name = "billing_anchor", nullable = false)
+    private Integer billingAnchor = 1;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 30)
+    private RentalStatus status = RentalStatus.ACTIVE;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deposit_id", unique = true)
+    private DepositContract convertedFrom;
+
+    @OneToMany(mappedBy = "rentalContract", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<RoomTenancy> tenancies = new ArrayList<>();
+
+    public void addTenancy(RoomTenancy tenancy) {
+        if (tenancies == null) {
+            tenancies = new ArrayList<>();
+        }
+        tenancies.add(tenancy);
+        tenancy.setRentalContract(this);
+    }
+}
+
