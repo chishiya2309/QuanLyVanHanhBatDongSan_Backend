@@ -73,6 +73,7 @@ public class SecurityConfig {
                 .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new AssetCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new CatalogCacheControlFilter(), CsrfFilter.class)
+                .addFilterBefore(new CustomerCacheControlFilter(), CsrfFilter.class)
                 .cors(_ -> {}).csrf(config -> config.csrfTokenRepository(csrf)
 
                         .withObjectPostProcessor(new ObjectPostProcessor<CsrfFilter>() {
@@ -96,6 +97,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/admin/host-accounts", "/api/v1/admin/host-accounts/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/assets", "/api/v1/assets/**").hasRole("HOST")
                         .requestMatchers("/api/v1/services", "/api/v1/services/**").hasRole("HOST")
+                        .requestMatchers("/api/v1/customers", "/api/v1/customers/**").hasRole("HOST")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))

@@ -25,6 +25,11 @@ import java.util.UUID;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Vehicle {
+    @jakarta.persistence.Version
+    @Column(nullable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private Long version;
+
     @Id
     @Column(nullable = false, updatable = false)
     private UUID id = UUID.randomUUID();
