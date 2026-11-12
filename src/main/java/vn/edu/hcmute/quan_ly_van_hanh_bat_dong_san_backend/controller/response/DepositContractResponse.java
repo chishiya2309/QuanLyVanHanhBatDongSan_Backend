@@ -32,6 +32,8 @@ public class DepositContractResponse {
     private LocalDate moveInDate;
     private String note;
     private ContractParties partySnapshot;
+    private Instant cancelledAt;
+    private String cancelReason;
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -58,6 +60,8 @@ public class DepositContractResponse {
                 .moveInDate(dc.getMoveInDate())
                 .note(dc.getNote())
                 .partySnapshot(dc.getPartySnapshot())
+                .cancelledAt(dc.getCancelledAt())
+                .cancelReason(dc.getCancelReason())
                 .createdAt(dc.getCreatedAt())
                 .updatedAt(dc.getUpdatedAt())
                 .build();

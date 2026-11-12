@@ -5,6 +5,7 @@ import lombok.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractParties;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 
 @Entity
@@ -39,8 +40,24 @@ public class DepositContract extends Contract {
     @Column(name = "note", columnDefinition = "text")
     private String note;
 
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
+    @Column(name = "cancel_reason", columnDefinition = "text")
+    private String cancelReason;
+
     public boolean canModify() {
         return this.status == DepositStatus.DRAFT || this.status == DepositStatus.RESERVED;
+    }
+
+    public boolean canCancel() {
+        return this.status == DepositStatus.DRAFT || this.status == DepositStatus.RESERVED;
+    }
+
+    public void cancel(String reason) {
+        this.status = DepositStatus.CANCELLED;
+        this.cancelReason = reason != null ? reason.trim() : null;
+        this.cancelledAt = Instant.now();
     }
 
     public void updateDetails(Customer customer, Room room, BigDecimal amountRequired,
