@@ -16,8 +16,10 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContrac
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ConvertDepositToRentalRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AmendmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
@@ -51,6 +53,8 @@ class RentalContractServiceTest {
         private HostRepository hostRepository;
         private CustomerRepository customerRepository;
         private RoomOccupancyChecker roomOccupancyChecker;
+        private AmendmentRepository amendmentRepository;
+        private RoomTenancyRepository roomTenancyRepository;
 
         private RentalContractServiceImpl service;
 
@@ -73,6 +77,8 @@ class RentalContractServiceTest {
         hostRepository = mock(HostRepository.class);
         customerRepository = mock(CustomerRepository.class);
         roomOccupancyChecker = mock(RoomOccupancyChecker.class);
+        amendmentRepository = mock(AmendmentRepository.class);
+        roomTenancyRepository = mock(RoomTenancyRepository.class);
 
         service = new RentalContractServiceImpl(
                 rentalContractRepository,
@@ -83,7 +89,9 @@ class RentalContractServiceTest {
                 roomStateSyncService,
                 hostRepository,
                 customerRepository,
-                roomOccupancyChecker
+                roomOccupancyChecker,
+                amendmentRepository,
+                roomTenancyRepository
         );
 
         hostId = UUID.randomUUID();
@@ -637,5 +645,206 @@ class RentalContractServiceTest {
                 ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
                                 () -> service.getRentalContractDetail(otherContractId));
                 assertEquals(RentalContractMessages.CONTRACT_NOT_FOUND, ex.getMessage());
+        }
+
+        // =========================================================================
+        // UC29: TEST CASES (Gia hạn hợp đồng thuê)
+        // =========================================================================
+
+        @Test
+        @DisplayName("TC-UC29-04: Ngoại lệ 6b - Lý do gia hạn để trống ném BadRequestException")
+        void testExtendRentalContract_BlankReason() {
+                UUID contractId = UUID.randomUUID();
+                ExtendRentalContractRequest req = ExtendRentalContractRequest.builder()
+                                .newEndDate(LocalDate.of(2027, 12, 1))
+                                .reason("   ")
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.extendRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.EXTEND_REASON_REQUIRED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC29-03: Ngoại lệ 3f - Hợp đồng không tồn tại hoặc của Host khác ném ResourceNotFoundException")
+        void testExtendRentalContract_NotFound() {
+                UUID contractId = UUID.randomUUID();
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.empty());
+
+                ExtendRentalContractRequest req = ExtendRentalContractRequest.builder()
+                                .newEndDate(LocalDate.of(2027, 12, 1))
+                                .reason("Gia hạn 1 năm")
+                                .build();
+
+                ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                                () -> service.extendRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.CONTRACT_NOT_FOUND, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC29-06: Ngoại lệ 4d - Hợp đồng đã thanh lý TERMINATED ném ConflictException")
+        void testExtendRentalContract_TerminatedConflict() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.TERMINATED);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                ExtendRentalContractRequest req = ExtendRentalContractRequest.builder()
+                                .newEndDate(LocalDate.of(2027, 12, 1))
+                                .reason("Khách muốn thuê tiếp")
+                                .build();
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.extendRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.EXTEND_TERMINATED_CONTRACT, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC29-05: Ngoại lệ 6a - newEndDate <= oldEndDate ném BadRequestException")
+        void testExtendRentalContract_EndDateNotAfterOldEndDate() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setEndDate(LocalDate.of(2027, 1, 1));
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                ExtendRentalContractRequest req = ExtendRentalContractRequest.builder()
+                                .newEndDate(LocalDate.of(2027, 1, 1))
+                                .reason("Gia hạn cùng ngày")
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.extendRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.EXTEND_END_DATE_INVALID, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC29-07: Ngoại lệ 8c - Phòng có lịch cọc giữ chỗ trong khoảng gia hạn mới ném ConflictException")
+        void testExtendRentalContract_DepositConflict() {
+                UUID contractId = UUID.randomUUID();
+                LocalDate oldEnd = LocalDate.of(2027, 1, 1);
+                LocalDate newEnd = LocalDate.of(2027, 7, 1);
+
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setEndDate(oldEnd);
+
+                RoomTenancy tenancy = new RoomTenancy();
+                tenancy.setId(UUID.randomUUID());
+                tenancy.setRoom(room);
+                tenancy.setToDate(oldEnd);
+                rc.addTenancy(tenancy);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(depositContractRepository.existsConflictingDepositReservation(room.getId(), oldEnd, newEnd))
+                                .thenReturn(true);
+
+                ExtendRentalContractRequest req = ExtendRentalContractRequest.builder()
+                                .newEndDate(newEnd)
+                                .reason("Gia hạn 6 tháng")
+                                .build();
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.extendRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.ROOM_CONFLICT_IN_EXTENSION, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC29-08: Luồng chính - Gia hạn thành công tạo Amendment, cập nhật endDate và RoomTenancy")
+        void testExtendRentalContract_Success() {
+                UUID contractId = UUID.randomUUID();
+                LocalDate oldEnd = LocalDate.of(2027, 1, 1);
+                LocalDate newEnd = LocalDate.of(2027, 7, 1);
+
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setContractNumber("HDT-20261113-0099");
+                rc.setHost(host);
+                rc.setCustomer(customer);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.of(2026, 1, 1));
+                rc.setEndDate(oldEnd);
+
+                RoomTenancy tenancy = new RoomTenancy();
+                tenancy.setId(UUID.randomUUID());
+                tenancy.setRoom(room);
+                tenancy.setFromDate(LocalDate.of(2026, 1, 1));
+                tenancy.setToDate(oldEnd);
+                tenancy.setRent(new BigDecimal("5000000"));
+                rc.addTenancy(tenancy);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(depositContractRepository.existsConflictingDepositReservation(room.getId(), oldEnd, newEnd))
+                                .thenReturn(false);
+                when(roomTenancyRepository.existsConflictingTenancy(room.getId(), contractId, oldEnd, newEnd))
+                                .thenReturn(false);
+                when(rentalContractRepository.save(any(RentalContract.class))).thenAnswer(inv -> inv.getArgument(0));
+
+                ExtendRentalContractRequest req = ExtendRentalContractRequest.builder()
+                                .newEndDate(newEnd)
+                                .reason("Khách tiếp tục ở thêm 6 tháng")
+                                .build();
+
+                RentalContractResponse response = service.extendRentalContract(contractId, req);
+
+                assertNotNull(response);
+                assertEquals(newEnd, rc.getEndDate());
+                assertEquals(newEnd, tenancy.getToDate());
+                assertEquals(RentalStatus.ACTIVE, rc.getStatus());
+                assertEquals(1, rc.getAmendments().size());
+
+                Amendment amendment = rc.getAmendments().get(0);
+                assertEquals(oldEnd, amendment.getOldEndDate());
+                assertEquals(newEnd, amendment.getNewEndDate());
+                assertEquals("Khách tiếp tục ở thêm 6 tháng", amendment.getReason());
+                assertEquals(actorAccount, amendment.getCreatedBy());
+        }
+
+        @Test
+        @DisplayName("TC-UC29-11: getContractAmendments trả về danh sách phụ lục của hợp đồng")
+        void testGetContractAmendments_Success() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+
+                when(rentalContractRepository.findByIdAndHost_Id(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                Amendment a1 = Amendment.builder()
+                                .id(UUID.randomUUID())
+                                .rentalContract(rc)
+                                .oldEndDate(LocalDate.of(2027, 1, 1))
+                                .newEndDate(LocalDate.of(2027, 7, 1))
+                                .reason("Gia hạn lần 1")
+                                .createdBy(actorAccount)
+                                .build();
+
+                when(amendmentRepository.findAllByRentalContract_IdOrderByRecordedAtDesc(contractId))
+                                .thenReturn(List.of(a1));
+
+                List<AmendmentResponse> result = service.getContractAmendments(contractId);
+
+                assertNotNull(result);
+                assertEquals(1, result.size());
+                assertEquals(a1.getId(), result.get(0).getId());
+                assertEquals("Gia hạn lần 1", result.get(0).getReason());
         }
 }

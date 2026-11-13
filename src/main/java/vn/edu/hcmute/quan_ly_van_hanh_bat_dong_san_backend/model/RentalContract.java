@@ -51,12 +51,33 @@ public class RentalContract extends Contract {
     @OneToMany(mappedBy = "rentalContract", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<RoomTenancy> tenancies = new ArrayList<>();
 
+    @OneToMany(mappedBy = "rentalContract", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("recordedAt DESC")
+    private List<Amendment> amendments = new ArrayList<>();
+
     public void addTenancy(RoomTenancy tenancy) {
         if (tenancies == null) {
             tenancies = new ArrayList<>();
         }
         tenancies.add(tenancy);
         tenancy.setRentalContract(this);
+    }
+
+    public Amendment extend(LocalDate until, String reason, Account actor) {
+        Amendment amendment = Amendment.builder()
+                .rentalContract(this)
+                .oldEndDate(this.endDate)
+                .newEndDate(until)
+                .reason(reason != null ? reason.trim() : null)
+                .recordedAt(java.time.Instant.now())
+                .createdBy(actor)
+                .build();
+        if (this.amendments == null) {
+            this.amendments = new ArrayList<>();
+        }
+        this.amendments.add(amendment);
+        this.endDate = until;
+        return amendment;
     }
 
     public boolean isDraft() {

@@ -34,6 +34,7 @@ public class RentalContractResponse {
     private String convertedFromDepositNumber;
     private ContractParties partySnapshot;
     private List<RoomTenancyResponse> tenancies;
+    private List<AmendmentResponse> amendments;
     private UUID currentRoomId;
     private String currentRoomCode;
     private String currentRoomName;
@@ -50,6 +51,10 @@ public class RentalContractResponse {
         var deposit = rc.getConvertedFrom();
         List<RoomTenancyResponse> tenancyResponses = rc.getTenancies() != null
                 ? rc.getTenancies().stream().map(RoomTenancyResponse::from).collect(Collectors.toList())
+                : Collections.emptyList();
+
+        List<AmendmentResponse> amendmentResponses = rc.getAmendments() != null
+                ? rc.getAmendments().stream().map(AmendmentResponse::from).collect(Collectors.toList())
                 : Collections.emptyList();
 
         // Lấy lượt ở mới nhất làm thông tin phòng hiện tại
@@ -71,6 +76,7 @@ public class RentalContractResponse {
                 .convertedFromDepositNumber(deposit != null ? deposit.getContractNumber() : null)
                 .partySnapshot(rc.getPartySnapshot())
                 .tenancies(tenancyResponses)
+                .amendments(amendmentResponses)
                 .currentRoomId(currentTenancy != null ? currentTenancy.getRoomId() : null)
                 .currentRoomCode(currentTenancy != null ? currentTenancy.getRoomCode() : null)
                 .currentRoomName(currentTenancy != null ? currentTenancy.getRoomName() : null)
