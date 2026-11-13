@@ -1,6 +1,8 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -34,6 +36,10 @@ public interface RoomRepository extends JpaRepository<Room, UUID> {
 
     @Query("SELECT r FROM Room r WHERE r.id = :id AND r.floor.building.area.host.id = :hostId")
     Optional<Room> findByIdAndHostId(@Param("id") UUID id, @Param("hostId") UUID hostId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Room r WHERE r.id = :roomId AND r.floor.building.area.host.id = :hostId")
+    Optional<Room> findByIdAndHostIdForUpdate(@Param("roomId") UUID roomId, @Param("hostId") UUID hostId);
 
     @Query("""
         SELECT r FROM Room r

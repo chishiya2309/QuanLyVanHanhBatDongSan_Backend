@@ -1,0 +1,26 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.stereotype.Repository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RentalContract;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface RentalContractRepository extends JpaRepository<RentalContract, UUID>, JpaSpecificationExecutor<RentalContract> {
+
+    Optional<RentalContract> findByIdAndHost_Id(UUID id, UUID hostId);
+
+    boolean existsByConvertedFrom_Id(UUID depositContractId);
+
+    Optional<RentalContract> findByConvertedFrom_Id(UUID depositContractId);
+
+    Optional<RentalContract> findByConvertedFrom_IdAndHost_Id(UUID depositContractId, UUID hostId);
+
+    Page<RentalContract> findAllByHost_Id(UUID hostId, Pageable pageable);
+}
+

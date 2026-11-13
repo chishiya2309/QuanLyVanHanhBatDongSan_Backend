@@ -5,6 +5,7 @@ import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -56,6 +57,9 @@ public class DepositContractServiceImpl implements DepositContractService {
     private final AccountRepository accountRepository;
     private final RoomStateSyncService roomStateSyncService;
     private final RoomOccupancyChecker roomOccupancyChecker;
+
+    @Autowired(required = false)
+    private RentalContractRepository rentalContractRepository;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -291,6 +295,13 @@ public class DepositContractServiceImpl implements DepositContractService {
         UUID hostId = getCurrentHostId();
         DepositContract contract = depositContractRepository.findByIdAndHost_Id(id, hostId)
                 .orElseThrow(() -> new ResourceNotFoundException(DepositContractMessages.CONTRACT_NOT_FOUND));
+        if (contract.getStatus() == DepositStatus.CONVERTED && rentalContractRepository != null) {
+            var rentalOpt = rentalContractRepository.findByConvertedFrom_IdAndHost_Id(contract.getId(), hostId);
+            if (rentalOpt.isPresent()) {
+                var rental = rentalOpt.get();
+                return DepositContractResponse.from(contract, rental.getId(), rental.getContractNumber());
+            }
+        }
         return DepositContractResponse.from(contract);
     }
 
@@ -337,7 +348,16 @@ public class DepositContractServiceImpl implements DepositContractService {
         };
 
         Page<DepositContract> page = depositContractRepository.findAll(spec, safePageable);
-        return page.map(DepositContractResponse::from);
+        return page.map(dc -> {
+            if (dc.getStatus() == DepositStatus.CONVERTED && rentalContractRepository != null) {
+                var rentalOpt = rentalContractRepository.findByConvertedFrom_IdAndHost_Id(dc.getId(), hostId);
+                if (rentalOpt.isPresent()) {
+                    var rental = rentalOpt.get();
+                    return DepositContractResponse.from(dc, rental.getId(), rental.getContractNumber());
+                }
+            }
+            return DepositContractResponse.from(dc);
+        });
     }
 
     @Override
