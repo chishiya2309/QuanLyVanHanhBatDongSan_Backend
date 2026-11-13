@@ -4,6 +4,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
@@ -11,7 +16,9 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContrac
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ConvertDepositToRentalRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
@@ -494,5 +501,141 @@ class RentalContractServiceTest {
 
                 RuntimeException ex = assertThrows(RuntimeException.class, () -> service.createRentalContract(req));
                 assertTrue(ex.getMessage().contains(RentalContractMessages.SYNC_ROOM_STATE_ERROR));
+        }
+
+        // =========================================================================
+        // UC28: TEST CASES (Tra cứu và theo dõi hợp đồng thuê)
+        // =========================================================================
+
+        @Test
+        @DisplayName("TC-UC28-06: Ngoại lệ 3g - startDateFrom > startDateTo ném BadRequestException")
+        void testSearchRentalContracts_InvalidDateRange() {
+                RentalContractFilterRequest filter = RentalContractFilterRequest.builder()
+                                .startDateFrom(LocalDate.of(2027, 1, 1))
+                                .startDateTo(LocalDate.of(2026, 1, 1))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.searchRentalContracts(filter, PageRequest.of(0, 10)));
+                assertEquals(RentalContractMessages.DATE_RANGE_INVALID, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC28-03: Host tìm kiếm hợp đồng thành công trả về Page<RentalContractResponse>")
+        @SuppressWarnings("unchecked")
+        void testSearchRentalContracts_Success() {
+                RentalContract rc = new RentalContract();
+                rc.setId(UUID.randomUUID());
+                rc.setContractNumber("HDT-20261113-0001");
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setHost(host);
+                rc.setCustomer(customer);
+                rc.setStartDate(LocalDate.of(2026, 11, 1));
+                rc.setEndDate(LocalDate.of(2027, 11, 1));
+
+                Page<RentalContract> page = new PageImpl<>(List.of(rc), PageRequest.of(0, 10), 1);
+                when(rentalContractRepository.findAll(any(Specification.class), any(Pageable.class)))
+                                .thenReturn(page);
+
+                RentalContractFilterRequest filter = RentalContractFilterRequest.builder()
+                                .keyword("Nguyen")
+                                .status(RentalStatus.ACTIVE)
+                                .build();
+
+                Page<RentalContractResponse> result = service.searchRentalContracts(filter, PageRequest.of(0, 10));
+
+                assertNotNull(result);
+                assertEquals(1, result.getTotalElements());
+                assertEquals("HDT-20261113-0001", result.getContent().get(0).getContractNumber());
+        }
+
+        @Test
+        @DisplayName("TC-UC28-08 & 09: Theo dõi hợp đồng sắp hết hạn trả về urgencyLevel chính xác")
+        void testGetExpiringRentalContracts_Success() {
+                LocalDate today = LocalDate.now();
+
+                // Hợp đồng 1: còn 5 ngày -> CRITICAL
+                RentalContract rc1 = new RentalContract();
+                rc1.setId(UUID.randomUUID());
+                rc1.setContractNumber("HDT-EXP-01");
+                rc1.setStatus(RentalStatus.ACTIVE);
+                rc1.setHost(host);
+                rc1.setCustomer(customer);
+                rc1.setEndDate(today.plusDays(5));
+
+                // Hợp đồng 2: còn 12 ngày -> WARNING
+                RentalContract rc2 = new RentalContract();
+                rc2.setId(UUID.randomUUID());
+                rc2.setContractNumber("HDT-EXP-02");
+                rc2.setStatus(RentalStatus.ACTIVE);
+                rc2.setHost(host);
+                rc2.setCustomer(customer);
+                rc2.setEndDate(today.plusDays(12));
+
+                Page<RentalContract> page = new PageImpl<>(List.of(rc1, rc2), PageRequest.of(0, 10), 2);
+                when(rentalContractRepository.findExpiringContracts(eq(hostId), eq(RentalStatus.ACTIVE), eq(today), any(LocalDate.class), any(Pageable.class)))
+                                .thenReturn(page);
+
+                Page<ExpiringRentalContractResponse> result = service.getExpiringRentalContracts(30, PageRequest.of(0, 10));
+
+                assertNotNull(result);
+                assertEquals(2, result.getTotalElements());
+
+                ExpiringRentalContractResponse exp1 = result.getContent().get(0);
+                assertEquals(5, exp1.getDaysRemaining());
+                assertEquals("CRITICAL", exp1.getUrgencyLevel());
+
+                ExpiringRentalContractResponse exp2 = result.getContent().get(1);
+                assertEquals(12, exp2.getDaysRemaining());
+                assertEquals("WARNING", exp2.getUrgencyLevel());
+        }
+
+        @Test
+        @DisplayName("TC-UC28-08-COUNT: Đếm số lượng hợp đồng sắp hết hạn")
+        void testCountExpiringRentalContracts_Success() {
+                when(rentalContractRepository.countExpiringContracts(eq(hostId), eq(RentalStatus.ACTIVE), any(LocalDate.class), any(LocalDate.class)))
+                                .thenReturn(3L);
+
+                long count = service.countExpiringRentalContracts(30);
+                assertEquals(3L, count);
+        }
+
+        @Test
+        @DisplayName("TC-UC28-10: Cổng Customer getMyRentalContracts chỉ lấy hợp đồng của chính mình")
+        void testGetMyRentalContracts_CustomerRole() {
+                UUID customerId = UUID.randomUUID();
+                Principal principal = new Principal(accountId, AccountRole.CUSTOMER, null, customerId);
+                SessionIdentity identity = new SessionIdentity(UUID.randomUUID(), principal, null);
+                var auth = UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of());
+                SecurityContextHolder.getContext().setAuthentication(auth);
+
+                RentalContract rc = new RentalContract();
+                rc.setId(UUID.randomUUID());
+                rc.setContractNumber("HDT-CUST-001");
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setHost(host);
+                rc.setCustomer(customer);
+
+                Page<RentalContract> page = new PageImpl<>(List.of(rc), PageRequest.of(0, 10), 1);
+                when(rentalContractRepository.findAllByCustomer_Id(eq(customerId), any(Pageable.class)))
+                                .thenReturn(page);
+
+                Page<RentalContractResponse> result = service.getMyRentalContracts(PageRequest.of(0, 10));
+
+                assertNotNull(result);
+                assertEquals(1, result.getTotalElements());
+                assertEquals("HDT-CUST-001", result.getContent().get(0).getContractNumber());
+        }
+
+        @Test
+        @DisplayName("TC-UC28-12: Multi-tenancy - Host A xem hợp đồng Host B trả về 404 CONTRACT_NOT_FOUND")
+        void testGetRentalContractDetail_HostIsolationNotFound() {
+                UUID otherContractId = UUID.randomUUID();
+                when(rentalContractRepository.findByIdAndHost_Id(otherContractId, hostId))
+                                .thenReturn(Optional.empty());
+
+                ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                                () -> service.getRentalContractDetail(otherContractId));
+                assertEquals(RentalContractMessages.CONTRACT_NOT_FOUND, ex.getMessage());
         }
 }

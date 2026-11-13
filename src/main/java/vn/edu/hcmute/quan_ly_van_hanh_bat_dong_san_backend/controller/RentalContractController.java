@@ -8,9 +8,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,9 +23,9 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Up
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableCustomerForDepositResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableRoomForDepositResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ErrorResponse;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RentalStatus;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RentalContractService;
 
 import java.util.List;
@@ -34,13 +34,13 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/rental-contracts")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('HOST')")
 @Tag(name = "Rental Contracts", description = "Quản lý hợp đồng thuê (UC26, UC27, UC28)")
 public class RentalContractController {
 
         private final RentalContractService rentalContractService;
 
         @PostMapping
+        @PreAuthorize("hasRole('HOST')")
         @Operation(summary = "Lập hợp đồng thuê trực tiếp (UC27 - Luồng chính)", description = "Lập hợp đồng thuê với phòng VACANT, kích hoạt UC16 chuyển phòng sang OCCUPIED")
         @ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Tạo hợp đồng thuê thành công"),
@@ -60,6 +60,7 @@ public class RentalContractController {
         }
 
         @PutMapping("/{id}")
+        @PreAuthorize("hasRole('HOST')")
         @Operation(summary = "Cập nhật thông tin hợp đồng thuê đang hiệu lực (UC27 - Luồng thay thế 2)", description = "Chỉnh sửa tiền cọc, chu kỳ thanh toán, ngày chốt hóa đơn của hợp đồng ACTIVE")
         @ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Cập nhật thông tin hợp đồng thuê thành công"),
@@ -78,6 +79,7 @@ public class RentalContractController {
         }
 
         @PutMapping("/{id}/draft")
+        @PreAuthorize("hasRole('HOST')")
         @Operation(summary = "Cập nhật hợp đồng thuê ở trạng thái Nháp (UC27 - Luồng thay thế 1)")
         @ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Cập nhật hợp đồng thuê nháp thành công"),
@@ -94,6 +96,7 @@ public class RentalContractController {
         }
 
         @PostMapping("/convert-from-deposit/{depositId}")
+        @PreAuthorize("hasRole('HOST')")
         @Operation(summary = "Chuyển đặt cọc thành hợp đồng thuê (UC26 - Luồng chính)", description = "Chuyển đổi hợp đồng đặt cọc ở trạng thái RESERVED sang hợp đồng thuê ACTIVE, tạo RoomTenancy và đồng bộ phòng sang OCCUPIED (UC16)")
         @ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Chuyển hợp đồng đặt cọc thành hợp đồng thuê thành công"),
@@ -114,6 +117,7 @@ public class RentalContractController {
         }
 
         @GetMapping("/{id}")
+        @PreAuthorize("hasAnyRole('HOST', 'CUSTOMER')")
         @Operation(summary = "Xem chi tiết hợp đồng thuê", description = "Lấy thông tin chi tiết của hợp đồng thuê cùng thông tin phòng hiện tại và danh sách các lượt ở")
         @ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Tải thông tin hợp đồng thuê thành công"),
@@ -125,35 +129,53 @@ public class RentalContractController {
                         @PathVariable("id") UUID id) {
                 RentalContractResponse response = rentalContractService.getRentalContractDetail(id);
                 return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
-                                "Tải thông tin hợp đồng thuê thành công", response));
+                                RentalContractMessages.GET_DETAIL_SUCCESS, response));
         }
 
         @GetMapping
+        @PreAuthorize("hasRole('HOST')")
         @Operation(summary = "Danh sách và tra cứu hợp đồng thuê (UC28)", description = "Tìm kiếm và phân trang danh sách hợp đồng thuê")
         public ResponseEntity<ApiResponse<Page<RentalContractResponse>>> searchRentalContracts(
-                        @RequestParam(value = "keyword", required = false) String keyword,
-                        @RequestParam(value = "status", required = false) RentalStatus status,
-                        @RequestParam(value = "areaId", required = false) UUID areaId,
-                        @RequestParam(value = "buildingId", required = false) UUID buildingId,
-                        @RequestParam(value = "roomId", required = false) UUID roomId,
-                        @RequestParam(value = "page", defaultValue = "0") int page,
-                        @RequestParam(value = "size", defaultValue = "20") int size) {
-                RentalContractFilterRequest filter = new RentalContractFilterRequest();
-                filter.setKeyword(keyword);
-                filter.setStatus(status);
-                filter.setAreaId(areaId);
-                filter.setBuildingId(buildingId);
-                filter.setRoomId(roomId);
-                filter.setPage(page);
-                filter.setSize(size);
-
-                Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+                        @ModelAttribute RentalContractFilterRequest filter,
+                        @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
                 Page<RentalContractResponse> result = rentalContractService.searchRentalContracts(filter, pageable);
                 return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
                                 RentalContractMessages.GET_LIST_SUCCESS, result));
         }
 
+        @GetMapping("/expiring")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Theo dõi hợp đồng thuê sắp hết hạn (UC28)", description = "Lấy danh sách các hợp đồng ACTIVE sắp hết hạn trong vòng n ngày (mặc định 30)")
+        public ResponseEntity<ApiResponse<Page<ExpiringRentalContractResponse>>> getExpiringRentalContracts(
+                        @RequestParam(value = "days", defaultValue = "30") int days,
+                        @PageableDefault(size = 20) Pageable pageable) {
+                Page<ExpiringRentalContractResponse> response = rentalContractService.getExpiringRentalContracts(days, pageable);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.GET_EXPIRING_SUCCESS, response));
+        }
+
+        @GetMapping("/expiring-count")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Đếm số lượng hợp đồng sắp hết hạn (UC28)")
+        public ResponseEntity<ApiResponse<Long>> countExpiringRentalContracts(
+                        @RequestParam(value = "days", defaultValue = "30") int days) {
+                long count = rentalContractService.countExpiringRentalContracts(days);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                "Đếm số lượng hợp đồng sắp hết hạn thành công", count));
+        }
+
+        @GetMapping("/my-contracts")
+        @PreAuthorize("hasRole('CUSTOMER')")
+        @Operation(summary = "Customer xem hợp đồng thuê của chính mình (UC28)", description = "Lấy danh sách các hợp đồng thuê mà khách hàng đăng nhập đứng tên đại diện")
+        public ResponseEntity<ApiResponse<Page<RentalContractResponse>>> getMyRentalContracts(
+                        @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+                Page<RentalContractResponse> response = rentalContractService.getMyRentalContracts(pageable);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.GET_LIST_SUCCESS, response));
+        }
+
         @GetMapping("/available-rooms")
+        @PreAuthorize("hasRole('HOST')")
         @Operation(summary = "Lấy danh sách phòng khả dụng để lập hợp đồng thuê", description = "Trả về các phòng đang trống (VACANT) thuộc quyền quản lý của Host")
         public ResponseEntity<ApiResponse<List<AvailableRoomForDepositResponse>>> getAvailableRooms() {
                 List<AvailableRoomForDepositResponse> rooms = rentalContractService.getAvailableRooms();
@@ -162,6 +184,7 @@ public class RentalContractController {
         }
 
         @GetMapping("/available-customers")
+        @PreAuthorize("hasRole('HOST')")
         @Operation(summary = "Lấy danh sách khách thuê của Host", description = "Trả về danh sách các khách thuê đại diện sẵn sàng để lập hợp đồng thuê")
         public ResponseEntity<ApiResponse<List<AvailableCustomerForDepositResponse>>> getAvailableCustomers() {
                 List<AvailableCustomerForDepositResponse> customers = rentalContractService.getAvailableCustomers();

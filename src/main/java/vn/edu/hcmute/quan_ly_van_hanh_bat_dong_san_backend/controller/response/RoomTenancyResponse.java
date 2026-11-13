@@ -17,6 +17,7 @@ public class RoomTenancyResponse {
     private UUID roomId;
     private String roomCode;
     private String roomName;
+    private String buildingName;
     private LocalDate fromDate;
     private LocalDate toDate;
     private BigDecimal rent;
@@ -26,11 +27,14 @@ public class RoomTenancyResponse {
             return null;
         }
         var room = tenancy.getRoom();
+        var floor = room != null ? room.getFloor() : null;
+        var building = floor != null ? floor.getBuilding() : null;
         return RoomTenancyResponse.builder()
                 .id(tenancy.getId())
                 .roomId(room != null ? room.getId() : null)
                 .roomCode(room != null ? room.getCode() : null)
                 .roomName(room != null ? room.getName() : null)
+                .buildingName(building != null ? building.getName() : null)
                 .fromDate(tenancy.getFromDate())
                 .toDate(tenancy.getToDate())
                 .rent(tenancy.getRent())
