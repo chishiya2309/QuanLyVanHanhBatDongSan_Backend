@@ -17,11 +17,16 @@ class FlywayMigrationDiscoveryTest {
                 .dataSource("jdbc:h2:mem:flyway-discovery-" + UUID.randomUUID(), "sa", "")
                 .load().info().all();
 
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13"),
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15"),
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
         assertEquals("db.migration.V11__customer_vehicle_management", migrations[10].getScript());
         assertEquals("SQL", migrations[11].getType().name());
         assertEquals("V11_1__deposit_contracts.sql", migrations[11].getScript());
+        // V14 already exists in the shared database for UC29; UC36 must never claim it.
+        assertEquals("V14__rental_contract_amendments.sql", migrations[14].getScript());
+        assertEquals(2066763689, migrations[14].getChecksum());
+        assertEquals("V15__room_service_configuration.sql", migrations[15].getScript());
+        assertEquals(1006642772, migrations[15].getChecksum());
     }
 }

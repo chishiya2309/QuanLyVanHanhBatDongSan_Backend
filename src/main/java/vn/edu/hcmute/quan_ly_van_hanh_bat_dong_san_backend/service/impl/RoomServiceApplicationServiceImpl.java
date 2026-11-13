@@ -67,7 +67,7 @@ public class RoomServiceApplicationServiceImpl implements RoomServiceApplication
             var config = buildingConfigs.findScoped(defaults.buildingId(), serviceId, hostId).orElseThrow(this::invalid);
             if (!owner.isActive() || !config.isDefaultForNewRoom()) throw invalid();
             if (roomConfigs.existsByRoomIdAndCatalogServiceId(room.getId(), serviceId)) continue;
-            var applied = roomConfigs.save(new RoomServiceConfig(room, owner, defaults.at()));
+            var applied = roomConfigs.save(new RoomServiceConfig(room, owner, defaults.at(), RoomServiceSource.BUILDING_INHERITED));
             revisions.save(PriceRevision.forRoom(applied, null, null, true, defaults.at()));
         }
         revisions.flush();
