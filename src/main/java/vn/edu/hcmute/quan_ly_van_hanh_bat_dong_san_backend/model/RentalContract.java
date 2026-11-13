@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractParties;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -57,5 +58,43 @@ public class RentalContract extends Contract {
         tenancies.add(tenancy);
         tenancy.setRentalContract(this);
     }
-}
 
+    public boolean isDraft() {
+        return this.status == RentalStatus.DRAFT;
+    }
+
+    public boolean isActive() {
+        return this.status == RentalStatus.ACTIVE;
+    }
+
+    public boolean isTerminated() {
+        return this.status == RentalStatus.TERMINATED;
+    }
+
+    public void updateDraftDetails(Customer customer, BigDecimal depositRequired,
+            LocalDate startDate, LocalDate endDate,
+            Integer cycleMonths, Integer billingAnchor,
+            ContractParties snapshot) {
+        setCustomer(customer);
+        this.depositRequired = depositRequired != null ? depositRequired : BigDecimal.ZERO;
+        this.startDate = startDate;
+        this.endDate = endDate;
+        this.cycleMonths = cycleMonths != null ? cycleMonths : 1;
+        this.billingAnchor = billingAnchor != null ? billingAnchor : 1;
+        if (snapshot != null) {
+            setPartySnapshot(snapshot);
+        }
+    }
+
+    public void updateActiveDetails(BigDecimal depositRequired, Integer cycleMonths, Integer billingAnchor) {
+        if (depositRequired != null) {
+            this.depositRequired = depositRequired;
+        }
+        if (cycleMonths != null) {
+            this.cycleMonths = cycleMonths;
+        }
+        if (billingAnchor != null) {
+            this.billingAnchor = billingAnchor;
+        }
+    }
+}

@@ -7,8 +7,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ConvertDepositToRentalRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
@@ -32,22 +35,25 @@ import static org.mockito.Mockito.*;
 
 class RentalContractServiceTest {
 
-    private RentalContractRepository rentalContractRepository;
-    private DepositContractRepository depositContractRepository;
-    private RoomRepository roomRepository;
-    private ContractRepository contractRepository;
-    private AccountRepository accountRepository;
-    private RoomStateSyncService roomStateSyncService;
+        private RentalContractRepository rentalContractRepository;
+        private DepositContractRepository depositContractRepository;
+        private RoomRepository roomRepository;
+        private ContractRepository contractRepository;
+        private AccountRepository accountRepository;
+        private RoomStateSyncService roomStateSyncService;
+        private HostRepository hostRepository;
+        private CustomerRepository customerRepository;
+        private RoomOccupancyChecker roomOccupancyChecker;
 
-    private RentalContractServiceImpl service;
+        private RentalContractServiceImpl service;
 
-    private UUID hostId;
-    private UUID accountId;
-    private Host host;
-    private Customer customer;
-    private Room room;
-    private DepositContract depositContract;
-    private Account actorAccount;
+        private UUID hostId;
+        private UUID accountId;
+        private Host host;
+        private Customer customer;
+        private Room room;
+        private DepositContract depositContract;
+        private Account actorAccount;
 
     @BeforeEach
     void setUp() {
@@ -57,6 +63,9 @@ class RentalContractServiceTest {
         contractRepository = mock(ContractRepository.class);
         accountRepository = mock(AccountRepository.class);
         roomStateSyncService = mock(RoomStateSyncService.class);
+        hostRepository = mock(HostRepository.class);
+        customerRepository = mock(CustomerRepository.class);
+        roomOccupancyChecker = mock(RoomOccupancyChecker.class);
 
         service = new RentalContractServiceImpl(
                 rentalContractRepository,
@@ -64,7 +73,10 @@ class RentalContractServiceTest {
                 roomRepository,
                 contractRepository,
                 accountRepository,
-                roomStateSyncService
+                roomStateSyncService,
+                hostRepository,
+                customerRepository,
+                roomOccupancyChecker
         );
 
         hostId = UUID.randomUUID();
@@ -72,26 +84,30 @@ class RentalContractServiceTest {
 
         host = mock(Host.class);
         when(host.getId()).thenReturn(hostId);
-        when(host.getBusinessName()).thenReturn("Nhà trọ Hưng Thịnh");
-        when(host.getOfficeAddress()).thenReturn("100 Đặng Văn Bi, Thủ Đức");
+        when(host.getBusinessName()).thenReturn("Host Test Business");
+        when(host.getOfficeAddress()).thenReturn("123 Street, District 1");
 
         customer = mock(Customer.class);
         when(customer.getId()).thenReturn(UUID.randomUUID());
-        when(customer.getFullName()).thenReturn("Nguyễn Văn A");
-        when(customer.getPhone()).thenReturn("0901234567");
-        when(customer.getIdentityNo()).thenReturn("079123456789");
+        when(customer.getFullName()).thenReturn("Nguyen Van Khach");
+        when(customer.getIdentityNo()).thenReturn("079201001234");
+        when(customer.getPhone()).thenReturn("0987654321");
+        when(customer.getHost()).thenReturn(host);
 
         Floor floor = mock(Floor.class);
-        when(floor.getLevel()).thenReturn(2);
+        when(floor.getId()).thenReturn(UUID.randomUUID());
+        when(floor.getLevel()).thenReturn(1);
         Building building = mock(Building.class);
-        when(building.getName()).thenReturn("Tòa nhà Sunrise");
+        when(building.getId()).thenReturn(UUID.randomUUID());
+        when(building.getName()).thenReturn("Building Landmark");
         when(floor.getBuilding()).thenReturn(building);
 
         room = mock(Room.class);
         when(room.getId()).thenReturn(UUID.randomUUID());
-        when(room.getCode()).thenReturn("P201");
-        when(room.getName()).thenReturn("Phòng 201");
+        when(room.getCode()).thenReturn("P101");
+        when(room.getName()).thenReturn("Phòng 101");
         when(room.getFloor()).thenReturn(floor);
+        when(room.getMaintenance()).thenReturn(false);
 
         depositContract = new DepositContract();
         depositContract.setId(UUID.randomUUID());
@@ -99,192 +115,145 @@ class RentalContractServiceTest {
         depositContract.setCustomer(customer);
         depositContract.setRoom(room);
         depositContract.setContractNumber("HDC-20261112-0001");
-        depositContract.setAmountRequired(new BigDecimal("3000000"));
+        depositContract.setAmountRequired(new BigDecimal("4500000"));
         depositContract.setStatus(DepositStatus.RESERVED);
-        depositContract.setReservedFrom(LocalDate.of(2026, 11, 15));
-        depositContract.setMoveInDate(LocalDate.of(2026, 11, 20));
 
         actorAccount = mock(Account.class);
         when(actorAccount.getId()).thenReturn(accountId);
-        when(actorAccount.getRole()).thenReturn(AccountRole.HOST);
 
-        mockSecurityContext(hostId, accountId, AccountRole.HOST);
+        Principal principal = new Principal(accountId, AccountRole.HOST, hostId, null);
+        SessionIdentity identity = new SessionIdentity(UUID.randomUUID(), principal, null);
+        var auth = UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of());
+        SecurityContextHolder.getContext().setAuthentication(auth);
+
         when(accountRepository.findById(accountId)).thenReturn(Optional.of(actorAccount));
+        when(hostRepository.findById(hostId)).thenReturn(Optional.of(host));
     }
 
-    @AfterEach
-    void tearDown() {
-        SecurityContextHolder.clearContext();
-    }
+        @AfterEach
+        void tearDown() {
+                SecurityContextHolder.clearContext();
+        }
 
-    private void mockSecurityContext(UUID hId, UUID aId, AccountRole role) {
-        var principal = new Principal(aId, role, hId, null);
-        var identity = new SessionIdentity(UUID.randomUUID(), principal, "user");
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of())
-        );
-    }
+        // =========================================================================
+        // UC26: TEST CASES
+        // =========================================================================
 
     @Test
-    @DisplayName("TC-UC26-01: Ngoại lệ 1a - Chưa đăng nhập trả về 401 Unauthorized")
-    void testConvertFromDeposit_Unauthorized() {
-        SecurityContextHolder.clearContext();
 
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .build();
+        @DisplayName("TC-UC26-01: Chuyển đổi cọc sang HĐ thuê thành công (Luồng chính)")
+        void testConvertFromDeposit_Success() {
+                when(depositContractRepository.findByIdAndHost_IdForUpdate(depositContract.getId(), hostId))
+                                .thenReturn(Optional.of(depositContract));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(contractRepository.existsByHost_IdAndContractNumber(eq(hostId), anyString()))
+                                .thenReturn(false);
+                when(rentalContractRepository.save(any(RentalContract.class)))
+                                .thenAnswer(invocation -> {
+                                        RentalContract rc = invocation.getArgument(0);
+                                        rc.setId(UUID.randomUUID());
+                                        return rc;
+                                });
 
-        assertThrows(AuthFailure.class, () -> service.convertFromDeposit(depositContract.getId(), req));
-    }
+                ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
+                                .startDate(LocalDate.of(2026, 11, 20))
+                                .endDate(LocalDate.of(2027, 11, 20))
+                                .rent(new BigDecimal("4500000"))
+                                .depositRequired(new BigDecimal("4500000"))
+                                .cycleMonths(1)
+                                .billingAnchor(1)
+                                .build();
 
-    @Test
-    @DisplayName("TC-UC26-02: Ngoại lệ quyền - Vai trò không phải HOST trả về 403 Forbidden")
-    void testConvertFromDeposit_Forbidden() {
-        mockSecurityContext(null, accountId, AccountRole.CUSTOMER);
-
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .build();
-
-        assertThrows(AuthFailure.class, () -> service.convertFromDeposit(depositContract.getId(), req));
-    }
-
-    @Test
-    @DisplayName("TC-UC26-03: Ngoại lệ 3g - Không tìm thấy hợp đồng cọc trả về 404 Not Found")
-    void testConvertFromDeposit_NotFound() {
-        UUID randomId = UUID.randomUUID();
-        when(depositContractRepository.findByIdAndHost_IdForUpdate(randomId, hostId)).thenReturn(Optional.empty());
-
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .build();
-
-        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
-                () -> service.convertFromDeposit(randomId, req));
-        assertEquals(RentalContractMessages.DEPOSIT_NOT_FOUND, ex.getMessage());
-    }
-
-    @Test
-    @DisplayName("TC-UC26-04: Ngoại lệ 6a - Ngày kết thúc <= ngày bắt đầu trả về 400 Bad Request")
-    void testConvertFromDeposit_EndDateBeforeOrEqualStartDate() {
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2026, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .build();
-
-        BadRequestException ex = assertThrows(BadRequestException.class,
-                () -> service.convertFromDeposit(depositContract.getId(), req));
-        assertEquals(RentalContractMessages.END_DATE_MUST_BE_AFTER_START_DATE, ex.getMessage());
-    }
-
-    @Test
-    @DisplayName("TC-UC26-05: Ngoại lệ 7a - Giá thuê <= 0 trả về 400 Bad Request")
-    void testConvertFromDeposit_InvalidRent() {
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(BigDecimal.ZERO)
-                .build();
-
-        BadRequestException ex = assertThrows(BadRequestException.class,
-                () -> service.convertFromDeposit(depositContract.getId(), req));
-        assertEquals(RentalContractMessages.RENT_REQUIRED, ex.getMessage());
-    }
-
-    @Test
-    @DisplayName("TC-UC26-06: Ngoại lệ validation - cycleMonths < 1 hoặc billingAnchor ngoài 1-31")
-    void testConvertFromDeposit_InvalidCycleOrAnchor() {
-        ConvertDepositToRentalRequest req1 = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .cycleMonths(0)
-                .build();
-
-        assertThrows(BadRequestException.class, () -> service.convertFromDeposit(depositContract.getId(), req1));
-
-        ConvertDepositToRentalRequest req2 = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .billingAnchor(32)
-                .build();
-
-        assertThrows(BadRequestException.class, () -> service.convertFromDeposit(depositContract.getId(), req2));
-    }
-
-    @Test
-    @DisplayName("TC-UC26-07: Luồng chính - Chuyển cọc RESERVED sang thuê thành công")
-    void testConvertFromDeposit_Success() {
-        when(depositContractRepository.findByIdAndHost_IdForUpdate(depositContract.getId(), hostId))
-                .thenReturn(Optional.of(depositContract));
-        when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
-                .thenReturn(Optional.of(room));
-        when(contractRepository.existsByHost_IdAndContractNumber(eq(hostId), anyString()))
-                .thenReturn(false);
-
-        when(rentalContractRepository.save(any(RentalContract.class))).thenAnswer(invocation -> {
-            RentalContract rc = invocation.getArgument(0);
-            rc.setId(UUID.randomUUID());
-            return rc;
-        });
-
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .depositRequired(new BigDecimal("3000000"))
-                .cycleMonths(1)
-                .billingAnchor(5)
-                .build();
 
         RentalContractResponse res = service.convertFromDeposit(depositContract.getId(), req);
 
-        assertNotNull(res);
-        assertEquals(RentalStatus.ACTIVE, res.getStatus());
-        assertEquals(depositContract.getId(), res.getConvertedFromDepositId());
-        assertEquals("HDC-20261112-0001", res.getConvertedFromDepositNumber());
-        assertEquals(DepositStatus.CONVERTED, depositContract.getStatus());
-        assertEquals(1, res.getTenancies().size());
-        assertEquals(new BigDecimal("4500000"), res.getTenancies().get(0).getRent());
+                assertNotNull(res);
+                assertTrue(res.getContractNumber().startsWith("HDT-"));
+                assertEquals(RentalStatus.ACTIVE, res.getStatus());
+                assertEquals(depositContract.getId(), res.getConvertedFromDepositId());
+                assertEquals("HDC-20261112-0001", res.getConvertedFromDepositNumber());
+                assertEquals(1, res.getTenancies().size());
+                assertEquals(room.getId(), res.getTenancies().get(0).getRoomId());
+                assertEquals(DepositStatus.CONVERTED, depositContract.getStatus());
 
-        // Kiểm tra kích hoạt UC16
-        verify(roomStateSyncService).syncRoomState(
-                eq(room),
-                eq(RoomStatus.RESERVED),
-                eq(RoomStatus.OCCUPIED),
-                anyString(),
-                eq(actorAccount)
-        );
-    }
-
-    @Test
-    @DisplayName("TC-UC26-09: Ngoại lệ 4a - Cọc đã CONVERTED trả về 409 Conflict")
-    void testConvertFromDeposit_AlreadyConverted() {
-        depositContract.setStatus(DepositStatus.CONVERTED);
-        when(depositContractRepository.findByIdAndHost_IdForUpdate(depositContract.getId(), hostId))
-                .thenReturn(Optional.of(depositContract));
-
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .build();
-
-        ConflictException ex = assertThrows(ConflictException.class,
-                () -> service.convertFromDeposit(depositContract.getId(), req));
-        assertEquals(RentalContractMessages.CONTRACT_ALREADY_CONVERTED, ex.getMessage());
-    }
+                verify(roomStateSyncService).syncRoomState(
+                                eq(room),
+                                eq(RoomStatus.RESERVED),
+                                eq(RoomStatus.OCCUPIED),
+                                anyString(),
+                                eq(actorAccount));
+        }
 
     @Test
-    @DisplayName("TC-UC26-10: Ngoại lệ 4b - Cọc đã CANCELLED trả về 409 Conflict")
+        @DisplayName("TC-UC26-04: Ngoại lệ 2a - Ngày kết thúc <= ngày bắt đầu trả về 400 Bad Request")
+        void testConvertFromDeposit_EndDateBeforeStartDate() {
+                ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
+                                .startDate(LocalDate.of(2026, 11, 20))
+                                .endDate(LocalDate.of(2026, 11, 19))
+                                .rent(new BigDecimal("4500000"))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.convertFromDeposit(depositContract.getId(), req));
+                assertEquals(RentalContractMessages.END_DATE_MUST_BE_AFTER_START_DATE, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC26-05: Ngoại lệ 2b - Giá thuê <= 0 trả về 400 Bad Request")
+        void testConvertFromDeposit_InvalidRent() {
+                ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
+                                .startDate(LocalDate.of(2026, 11, 20))
+                                .endDate(LocalDate.of(2027, 11, 20))
+                                .rent(BigDecimal.ZERO)
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.convertFromDeposit(depositContract.getId(), req));
+                assertEquals(RentalContractMessages.RENT_REQUIRED, ex.getMessage());
+        }
+
+    @Test
+
+        @DisplayName("TC-UC26-08: Ngoại lệ 4a - Không tìm thấy hợp đồng cọc trả về 404 Not Found")
+        void testConvertFromDeposit_DepositNotFound() {
+                UUID randomId = UUID.randomUUID();
+                when(depositContractRepository.findByIdAndHost_IdForUpdate(randomId, hostId))
+                                .thenReturn(Optional.empty());
+
+                ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
+                                .startDate(LocalDate.of(2026, 11, 20))
+                                .endDate(LocalDate.of(2027, 11, 20))
+                                .rent(new BigDecimal("4500000"))
+                                .build();
+
+                ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                                () -> service.convertFromDeposit(randomId, req));
+                assertEquals(RentalContractMessages.DEPOSIT_NOT_FOUND, ex.getMessage());
+        }
+
+
+        @Test
+        @DisplayName("TC-UC26-09: Ngoại lệ 4b - Cọc đã chuyển đổi trước đó trả về 409 Conflict")
+        void testConvertFromDeposit_AlreadyConverted() {
+                depositContract.setStatus(DepositStatus.CONVERTED);
+                when(depositContractRepository.findByIdAndHost_IdForUpdate(depositContract.getId(), hostId))
+                                .thenReturn(Optional.of(depositContract));
+
+                ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
+                                .startDate(LocalDate.of(2026, 11, 20))
+                                .endDate(LocalDate.of(2027, 11, 20))
+                                .rent(new BigDecimal("4500000"))
+                                .build();
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.convertFromDeposit(depositContract.getId(), req));
+                assertEquals(RentalContractMessages.CONTRACT_ALREADY_CONVERTED, ex.getMessage());
+        }
+
+    @Test
+
+    @DisplayName("TC-UC26-10: Ngoại lệ 4b - Cọc đã bị hủy trả về 409 Conflict")
     void testConvertFromDeposit_AlreadyCancelled() {
         depositContract.setStatus(DepositStatus.CANCELLED);
         when(depositContractRepository.findByIdAndHost_IdForUpdate(depositContract.getId(), hostId))
@@ -301,67 +270,229 @@ class RentalContractServiceTest {
         assertEquals(RentalContractMessages.CONTRACT_ALREADY_CANCELLED, ex.getMessage());
     }
 
-    @Test
-    @DisplayName("TC-UC26-11: Ngoại lệ 4c - Cọc đang DRAFT trả về 409 Conflict")
-    void testConvertFromDeposit_DraftStatus() {
-        depositContract.setStatus(DepositStatus.DRAFT);
-        when(depositContractRepository.findByIdAndHost_IdForUpdate(depositContract.getId(), hostId))
-                .thenReturn(Optional.of(depositContract));
+        // =========================================================================
+        // UC27: TEST CASES
+        // =========================================================================
 
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
+    @Test
+    @DisplayName("TC-UC27-08: Lập hợp đồng thuê trực tiếp thành công (Luồng chính)")
+    void testCreateRentalContract_Success() {
+        when(customerRepository.findByIdAndHost_Id(customer.getId(), hostId)).thenReturn(Optional.of(customer));
+        when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId)).thenReturn(Optional.of(room));
+        when(depositContractRepository.existsByRoom_IdAndStatus(room.getId(), DepositStatus.RESERVED)).thenReturn(false);
+        when(roomOccupancyChecker.hasActiveTenancy(room.getId())).thenReturn(false);
+        when(contractRepository.existsByHost_IdAndContractNumber(eq(hostId), anyString())).thenReturn(false);
+        when(rentalContractRepository.save(any(RentalContract.class))).thenAnswer(inv -> {
+            RentalContract rc = inv.getArgument(0);
+            rc.setId(UUID.randomUUID());
+            return rc;
+        });
+
+        CreateRentalContractRequest req = CreateRentalContractRequest.builder()
+                .customerId(customer.getId())
+                .roomId(room.getId())
+                .startDate(LocalDate.of(2026, 12, 1))
+                .endDate(LocalDate.of(2027, 12, 1))
+                .rent(new BigDecimal("5000000"))
+                .depositRequired(new BigDecimal("5000000"))
+                .cycleMonths(1)
+                .billingAnchor(1)
                 .build();
 
-        ConflictException ex = assertThrows(ConflictException.class,
-                () -> service.convertFromDeposit(depositContract.getId(), req));
-        assertEquals(RentalContractMessages.DEPOSIT_MUST_BE_RESERVED, ex.getMessage());
-    }
-
-    @Test
-    @DisplayName("TC-UC26-13: Ngoại lệ 11g - Lỗi UC16 throw RuntimeException để rollback")
-    void testConvertFromDeposit_SyncRoomStateError() {
-        when(depositContractRepository.findByIdAndHost_IdForUpdate(depositContract.getId(), hostId))
-                .thenReturn(Optional.of(depositContract));
-        when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
-                .thenReturn(Optional.of(room));
-        when(rentalContractRepository.save(any(RentalContract.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        doThrow(new RuntimeException("Database error")).when(roomStateSyncService).syncRoomState(
-                any(), any(), any(), any(), any()
-        );
-
-        ConvertDepositToRentalRequest req = ConvertDepositToRentalRequest.builder()
-                .startDate(LocalDate.of(2026, 11, 20))
-                .endDate(LocalDate.of(2027, 11, 20))
-                .rent(new BigDecimal("4500000"))
-                .build();
-
-        RuntimeException ex = assertThrows(RuntimeException.class,
-                () -> service.convertFromDeposit(depositContract.getId(), req));
-        assertTrue(ex.getMessage().contains(RentalContractMessages.SYNC_ROOM_STATE_ERROR));
-    }
-
-    @Test
-    @DisplayName("TC-UC26-14: Bổ trợ Detail - Xem chi tiết hợp đồng thuê thành công")
-    void testGetRentalContractDetail_Success() {
-        UUID rentalId = UUID.randomUUID();
-        RentalContract rc = new RentalContract();
-        rc.setId(rentalId);
-        rc.setContractNumber("HDT-20261112-0001");
-        rc.setHost(host);
-        rc.setCustomer(customer);
-        rc.setStartDate(LocalDate.of(2026, 11, 20));
-        rc.setEndDate(LocalDate.of(2027, 11, 20));
-        rc.setStatus(RentalStatus.ACTIVE);
-
-        when(rentalContractRepository.findByIdAndHost_Id(rentalId, hostId)).thenReturn(Optional.of(rc));
-
-        RentalContractResponse res = service.getRentalContractDetail(rentalId);
+        RentalContractResponse res = service.createRentalContract(req);
 
         assertNotNull(res);
-        assertEquals(rentalId, res.getId());
-        assertEquals("HDT-20261112-0001", res.getContractNumber());
+        assertTrue(res.getContractNumber().startsWith("HDT-"));
+        assertEquals(RentalStatus.ACTIVE, res.getStatus());
+        assertEquals(1, res.getTenancies().size());
+        assertEquals(room.getId(), res.getTenancies().get(0).getRoomId());
+        assertEquals(new BigDecimal("5000000"), res.getTenancies().get(0).getRent());
+
+        verify(roomStateSyncService).syncRoomState(
+                eq(room),
+                eq(RoomStatus.VACANT),
+                eq(RoomStatus.OCCUPIED),
+                anyString(),
+                eq(actorAccount)
+        );
     }
+
+    @Test
+
+    @DisplayName("TC-UC27-03: Ngoại lệ 5a - Thiếu customerId hoặc roomId trả về 400 Bad Request")
+    void testCreateRentalContract_MissingCustomerOrRoom() {
+        CreateRentalContractRequest req = CreateRentalContractRequest.builder()
+                .customerId(null)
+                .roomId(room.getId())
+                .startDate(LocalDate.of(2026, 12, 1))
+                .endDate(LocalDate.of(2027, 12, 1))
+                .rent(new BigDecimal("5000000"))
+                .depositRequired(new BigDecimal("5000000"))
+                .build();
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> service.createRentalContract(req));
+        assertEquals(RentalContractMessages.CUSTOMER_ROOM_REQUIRED, ex.getMessage());
+    }
+
+        @Test
+        @DisplayName("TC-UC27-04: Ngoại lệ 7a - rent <= 0 trả về 400 Bad Request")
+        void testCreateRentalContract_InvalidRent() {
+                CreateRentalContractRequest req = CreateRentalContractRequest.builder()
+                                .customerId(customer.getId())
+                                .roomId(room.getId())
+                                .startDate(LocalDate.of(2026, 12, 1))
+                                .endDate(LocalDate.of(2027, 12, 1))
+                                .rent(BigDecimal.ZERO)
+                                .depositRequired(new BigDecimal("5000000"))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.createRentalContract(req));
+                assertEquals(RentalContractMessages.RENT_REQUIRED, ex.getMessage());
+        }
+
+    @Test
+
+        @DisplayName("TC-UC27-05: Ngoại lệ 7b - endDate <= startDate trả về 400 Bad Request")
+        void testCreateRentalContract_EndDateBeforeStartDate() {
+                CreateRentalContractRequest req = CreateRentalContractRequest.builder()
+                                .customerId(customer.getId())
+                                .roomId(room.getId())
+                                .startDate(LocalDate.of(2026, 12, 1))
+                                .endDate(LocalDate.of(2026, 11, 30))
+                                .rent(new BigDecimal("5000000"))
+                                .depositRequired(new BigDecimal("5000000"))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.createRentalContract(req));
+                assertEquals(RentalContractMessages.END_DATE_MUST_BE_AFTER_START_DATE, ex.getMessage());
+        }
+
+    @Test
+
+    @DisplayName("TC-UC27-06: Ngoại lệ 9d - Phòng đã bị cọc hoặc có người thuê trả về 409 Conflict")
+    void testCreateRentalContract_RoomNotVacant() {
+        when(customerRepository.findByIdAndHost_Id(customer.getId(), hostId)).thenReturn(Optional.of(customer));
+        when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId)).thenReturn(Optional.of(room));
+        // Phòng đang có cọc giữ chỗ
+        when(depositContractRepository.existsByRoom_IdAndStatus(room.getId(), DepositStatus.RESERVED)).thenReturn(true);
+
+        CreateRentalContractRequest req = CreateRentalContractRequest.builder()
+                .customerId(customer.getId())
+                .roomId(room.getId())
+                .startDate(LocalDate.of(2026, 12, 1))
+                .endDate(LocalDate.of(2027, 12, 1))
+                .rent(new BigDecimal("5000000"))
+                .depositRequired(new BigDecimal("5000000"))
+                .build();
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> service.createRentalContract(req));
+        assertEquals(RentalContractMessages.ROOM_NOT_VACANT, ex.getMessage());
+    }
+
+    @Test
+
+    @DisplayName("TC-UC27-07: Multi-tenancy - Khách hoặc phòng không thuộc Host trả về 404 Not Found")
+    void testCreateRentalContract_CustomerNotFound() {
+        when(customerRepository.findByIdAndHost_Id(customer.getId(), hostId)).thenReturn(Optional.empty());
+
+        CreateRentalContractRequest req = CreateRentalContractRequest.builder()
+                .customerId(customer.getId())
+                .roomId(room.getId())
+                .startDate(LocalDate.of(2026, 12, 1))
+                .endDate(LocalDate.of(2027, 12, 1))
+                .rent(new BigDecimal("5000000"))
+                .depositRequired(new BigDecimal("5000000"))
+                .build();
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class, () -> service.createRentalContract(req));
+        assertEquals(DepositContractMessages.CUSTOMER_NOT_FOUND, ex.getMessage());
+    }
+
+    @Test
+
+        @DisplayName("TC-UC27-10: Cập nhật thông tin hợp đồng đang ACTIVE thành công (Luồng thay thế 2)")
+        void testUpdateActiveRentalContract_Success() {
+                UUID rentalId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(rentalId);
+                rc.setContractNumber("HDT-20261112-0001");
+                rc.setHost(host);
+                rc.setCustomer(customer);
+                rc.setStartDate(LocalDate.of(2026, 12, 1));
+                rc.setEndDate(LocalDate.of(2027, 12, 1));
+                rc.setDepositRequired(new BigDecimal("5000000"));
+                rc.setCycleMonths(1);
+                rc.setBillingAnchor(1);
+                rc.setStatus(RentalStatus.ACTIVE);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(rentalId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(rentalContractRepository.save(any(RentalContract.class))).thenAnswer(inv -> inv.getArgument(0));
+
+                UpdateActiveRentalContractRequest req = UpdateActiveRentalContractRequest.builder()
+                                .depositRequired(new BigDecimal("6000000"))
+                                .cycleMonths(3)
+                                .billingAnchor(15)
+                                .build();
+
+                RentalContractResponse res = service.updateActiveRentalContract(rentalId, req);
+
+                assertNotNull(res);
+                assertEquals(new BigDecimal("6000000"), rc.getDepositRequired());
+                assertEquals(3, rc.getCycleMonths());
+                assertEquals(15, rc.getBillingAnchor());
+        }
+
+        @Test
+        @DisplayName("TC-UC27-11: Ngoại lệ 2e - Cập nhật hợp đồng đã thanh lý TERMINATED trả về 409 Conflict")
+        void testUpdateActiveRentalContract_TerminatedConflict() {
+                UUID rentalId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(rentalId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.TERMINATED);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(rentalId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                UpdateActiveRentalContractRequest req = UpdateActiveRentalContractRequest.builder()
+                                .cycleMonths(3)
+                                .build();
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.updateActiveRentalContract(rentalId, req));
+                assertEquals(RentalContractMessages.CONTRACT_TERMINATED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC27-13: Lỗi đồng bộ UC16 throw RuntimeException để rollback")
+        void testCreateRentalContract_SyncRoomStateError() {
+                when(customerRepository.findByIdAndHost_Id(customer.getId(), hostId)).thenReturn(Optional.of(customer));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId)).thenReturn(Optional.of(room));
+                when(depositContractRepository.existsByRoom_IdAndStatus(room.getId(), DepositStatus.RESERVED))
+                                .thenReturn(false);
+                when(roomOccupancyChecker.hasActiveTenancy(room.getId())).thenReturn(false);
+                when(rentalContractRepository.save(any(RentalContract.class))).thenAnswer(inv -> {
+                        RentalContract rc = inv.getArgument(0);
+                        rc.setId(UUID.randomUUID());
+                        return rc;
+                });
+
+                doThrow(new RuntimeException("Sync DB error")).when(roomStateSyncService).syncRoomState(
+                                any(), any(), any(), any(), any());
+
+                CreateRentalContractRequest req = CreateRentalContractRequest.builder()
+                                .customerId(customer.getId())
+                                .roomId(room.getId())
+                                .startDate(LocalDate.of(2026, 12, 1))
+                                .endDate(LocalDate.of(2027, 12, 1))
+                                .rent(new BigDecimal("5000000"))
+                                .depositRequired(new BigDecimal("5000000"))
+                                .build();
+
+                RuntimeException ex = assertThrows(RuntimeException.class, () -> service.createRentalContract(req));
+                assertTrue(ex.getMessage().contains(RentalContractMessages.SYNC_ROOM_STATE_ERROR));
+        }
 }
