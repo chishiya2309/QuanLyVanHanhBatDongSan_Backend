@@ -37,6 +37,7 @@ public class RentalContractResponse {
     private UUID currentRoomId;
     private String currentRoomCode;
     private String currentRoomName;
+    private String currentBuildingName;
     private BigDecimal currentRent;
     private Instant createdAt;
     private Instant updatedAt;
@@ -73,6 +74,7 @@ public class RentalContractResponse {
                 .currentRoomId(currentTenancy != null ? currentTenancy.getRoomId() : null)
                 .currentRoomCode(currentTenancy != null ? currentTenancy.getRoomCode() : null)
                 .currentRoomName(currentTenancy != null ? currentTenancy.getRoomName() : null)
+                .currentBuildingName(currentTenancy != null ? currentTenancy.getBuildingName() : null)
                 .currentRent(currentTenancy != null ? currentTenancy.getRent() : null)
                 .createdAt(rc.getCreatedAt())
                 .updatedAt(rc.getUpdatedAt())

@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ConvertDepositToRentalRequest;
@@ -22,6 +23,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Re
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableCustomerForDepositResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableRoomForDepositResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
@@ -29,6 +31,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictExc
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ResourceNotFoundException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractParties;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.Principal;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RentalContractService;
@@ -392,9 +395,30 @@ public class RentalContractServiceImpl implements RentalContractService {
     @Override
     @Transactional(readOnly = true)
     public RentalContractResponse getRentalContractDetail(UUID id) {
-        UUID hostId = getCurrentHostId();
-        RentalContract contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
-                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        SessionIdentity identity = getCurrentSessionIdentity();
+        Principal principal = identity.principal();
+        if (principal == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+
+        RentalContract contract;
+        if (principal.role() == AccountRole.HOST) {
+            UUID hostId = principal.hostId();
+            if (hostId == null) {
+                throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+            }
+            contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
+                    .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        } else if (principal.role() == AccountRole.CUSTOMER) {
+            UUID customerId = principal.customerId();
+            if (customerId == null) {
+                throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+            }
+            contract = rentalContractRepository.findByIdAndCustomer_Id(id, customerId)
+                    .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        } else {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
         return RentalContractResponse.from(contract);
     }
 
@@ -423,6 +447,18 @@ public class RentalContractServiceImpl implements RentalContractService {
     @Transactional(readOnly = true)
     public Page<RentalContractResponse> searchRentalContracts(RentalContractFilterRequest filter, Pageable pageable) {
         UUID hostId = getCurrentHostId();
+
+        if (filter != null) {
+            if (filter.getStartDateFrom() != null && filter.getStartDateTo() != null
+                    && filter.getStartDateFrom().isAfter(filter.getStartDateTo())) {
+                throw new BadRequestException(RentalContractMessages.DATE_RANGE_INVALID);
+            }
+            if (filter.getEndDateFrom() != null && filter.getEndDateTo() != null
+                    && filter.getEndDateFrom().isAfter(filter.getEndDateTo())) {
+                throw new BadRequestException(RentalContractMessages.DATE_RANGE_INVALID);
+            }
+        }
+
         String keyword = filter != null && filter.getKeyword() != null ? filter.getKeyword().trim() : null;
         RentalStatus status = filter != null ? filter.getStatus() : null;
         UUID roomId = filter != null ? filter.getRoomId() : null;
@@ -444,18 +480,38 @@ public class RentalContractServiceImpl implements RentalContractService {
                 predicates.add(cb.equal(root.get("status"), status));
             }
 
+            if (filter != null) {
+                if (filter.getStartDateFrom() != null) {
+                    predicates.add(cb.greaterThanOrEqualTo(root.get("startDate"), filter.getStartDateFrom()));
+                }
+                if (filter.getStartDateTo() != null) {
+                    predicates.add(cb.lessThanOrEqualTo(root.get("startDate"), filter.getStartDateTo()));
+                }
+                if (filter.getEndDateFrom() != null) {
+                    predicates.add(cb.greaterThanOrEqualTo(root.get("endDate"), filter.getEndDateFrom()));
+                }
+                if (filter.getEndDateTo() != null) {
+                    predicates.add(cb.lessThanOrEqualTo(root.get("endDate"), filter.getEndDateTo()));
+                }
+            }
+
             Join<RentalContract, RoomTenancy> tenancy = root.join("tenancies", JoinType.LEFT);
             Join<RoomTenancy, Room> room = tenancy.join("room", JoinType.LEFT);
             Join<RentalContract, Customer> customer = root.join("customer", JoinType.LEFT);
 
+            LocalDate today = LocalDate.now();
+            Predicate activeTenancy = cb.or(
+                    cb.isNull(tenancy.get("toDate")),
+                    cb.greaterThanOrEqualTo(tenancy.get("toDate"), today));
+
             if (roomId != null) {
-                predicates.add(cb.equal(room.get("id"), roomId));
+                predicates.add(cb.and(cb.equal(room.get("id"), roomId), activeTenancy));
             }
             if (buildingId != null) {
-                predicates.add(cb.equal(room.get("floor").get("building").get("id"), buildingId));
+                predicates.add(cb.and(cb.equal(room.get("floor").get("building").get("id"), buildingId), activeTenancy));
             }
             if (areaId != null) {
-                predicates.add(cb.equal(room.get("floor").get("building").get("area").get("id"), areaId));
+                predicates.add(cb.and(cb.equal(room.get("floor").get("building").get("area").get("id"), areaId), activeTenancy));
             }
 
             if (keyword != null && !keyword.isBlank()) {
@@ -465,8 +521,8 @@ public class RentalContractServiceImpl implements RentalContractService {
                 Predicate p3 = cb.and(
                         cb.isNotNull(customer.get("phone")),
                         cb.like(cb.lower(customer.get("phone")), pattern));
-                Predicate p4 = cb.like(cb.lower(room.get("code")), pattern);
-                Predicate p5 = cb.like(cb.lower(room.get("name")), pattern);
+                Predicate p4 = cb.and(cb.like(cb.lower(room.get("code")), pattern), activeTenancy);
+                Predicate p5 = cb.and(cb.like(cb.lower(room.get("name")), pattern), activeTenancy);
 
                 predicates.add(cb.or(p1, p2, p3, p4, p5));
             }
@@ -475,6 +531,40 @@ public class RentalContractServiceImpl implements RentalContractService {
         };
 
         Page<RentalContract> page = rentalContractRepository.findAll(spec, safePageable);
+        return page.map(RentalContractResponse::from);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<ExpiringRentalContractResponse> getExpiringRentalContracts(int days, Pageable pageable) {
+        UUID hostId = getCurrentHostId();
+        int safeDays = days > 0 ? days : 30;
+        LocalDate today = LocalDate.now();
+        LocalDate targetDate = today.plusDays(safeDays);
+        Pageable safePageable = pageable != null ? pageable : PageRequest.of(0, 20);
+
+        Page<RentalContract> page = rentalContractRepository.findExpiringContracts(
+                hostId, RentalStatus.ACTIVE, today, targetDate, safePageable);
+        return page.map(rc -> ExpiringRentalContractResponse.from(rc, today));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countExpiringRentalContracts(int days) {
+        UUID hostId = getCurrentHostId();
+        int safeDays = days > 0 ? days : 30;
+        LocalDate today = LocalDate.now();
+        LocalDate targetDate = today.plusDays(safeDays);
+        return rentalContractRepository.countExpiringContracts(hostId, RentalStatus.ACTIVE, today, targetDate);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<RentalContractResponse> getMyRentalContracts(Pageable pageable) {
+        UUID customerId = getCurrentCustomerId();
+        Pageable safePageable = pageable != null ? pageable
+                : PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<RentalContract> page = rentalContractRepository.findAllByCustomer_Id(customerId, safePageable);
         return page.map(RentalContractResponse::from);
     }
 
@@ -527,14 +617,26 @@ public class RentalContractServiceImpl implements RentalContractService {
         if (authentication == null || !(authentication.getPrincipal() instanceof SessionIdentity identity)) {
             throw new AuthFailure(HttpStatus.UNAUTHORIZED, RentalContractMessages.SESSION_INVALID);
         }
-        if (identity.principal() == null || identity.principal().hostId() == null) {
+        if (identity.principal() == null) {
             throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
         }
         return identity;
     }
 
     private UUID getCurrentHostId() {
-        return getCurrentSessionIdentity().principal().hostId();
+        UUID hostId = getCurrentSessionIdentity().principal().hostId();
+        if (hostId == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        return hostId;
+    }
+
+    private UUID getCurrentCustomerId() {
+        UUID customerId = getCurrentSessionIdentity().principal().customerId();
+        if (customerId == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        return customerId;
     }
 
     private Account getCurrentAccount() {

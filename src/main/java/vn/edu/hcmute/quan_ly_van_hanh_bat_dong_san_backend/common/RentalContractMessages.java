@@ -29,6 +29,9 @@ public final class RentalContractMessages {
     public static final String UPDATE_DRAFT_SUCCESS = "Cập nhật hợp đồng thuê nháp thành công";
     public static final String UPDATE_ACTIVE_SUCCESS = "Cập nhật thông tin hợp đồng thuê thành công";
     public static final String GET_LIST_SUCCESS = "Tải danh sách hợp đồng thuê thành công";
+    public static final String GET_DETAIL_SUCCESS = "Tải thông tin hợp đồng thuê thành công";
+    public static final String GET_EXPIRING_SUCCESS = "Tải danh sách hợp đồng sắp hết hạn thành công";
+    public static final String DATE_RANGE_INVALID = "Ngày bắt đầu không được lớn hơn ngày kết thúc";
     public static final String GET_AVAILABLE_ROOMS_SUCCESS = "Tải danh sách phòng khả dụng thành công";
     public static final String GET_AVAILABLE_CUSTOMERS_SUCCESS = "Tải danh sách khách thuê thành công";
     public static final String SYNC_ROOM_STATE_ERROR = "Có lỗi xảy ra trong quá trình đồng bộ trạng thái phòng, vui lòng thử lại sau";
