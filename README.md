@@ -8,6 +8,7 @@
 - [UC19 – Danh mục dịch vụ, thiết lập giá Điện/Nước và lịch sử giá](docs/service-catalog-api.md)
 - [UC20 – Chính sách tính, kế thừa và tự áp dụng dịch vụ cho phòng mới](docs/UC20.md)
 - [UC36 – Cấu hình dịch vụ của phòng, giá riêng và lịch sử](docs/UC36.md)
+- [UC37 – Ghi và kiểm tra chỉ số theo kỳ, batch và tiến độ](docs/UC37.md)
 - [Khắc phục UC36 trùng migration V14 với UC29](docs/uc36-migration-collision.md)
 - [UC21 – Hồ sơ Customer, phương tiện, phân trang và version riêng](docs/UC21.md)
 - [Khôi phục lịch sử Flyway UC21 khi database đã có V13](docs/flyway-history-recovery.md)
