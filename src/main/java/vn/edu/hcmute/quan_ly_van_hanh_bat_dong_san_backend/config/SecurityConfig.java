@@ -99,6 +99,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/services", "/api/v1/services/**").hasRole("HOST")
                         .requestMatchers("/api/v1/rooms/*/services", "/api/v1/rooms/*/services/**").hasRole("HOST")
                         .requestMatchers("/api/v1/customers", "/api/v1/customers/**").hasRole("HOST")
+                        .requestMatchers("/api/v1/billing-periods", "/api/v1/meter-readings", "/api/v1/meter-readings/**").hasRole("HOST")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))

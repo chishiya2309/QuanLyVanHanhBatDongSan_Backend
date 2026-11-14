@@ -29,7 +29,7 @@ class PostgresRoomServiceConfigurationIT extends RoomServiceConfigurationApiTest
         jdbc.execute("DROP FUNCTION IF EXISTS uc36_test_failure()");
     }
     @Test void migrationAndMappingsValidateIncludingSourceConstraint() throws Exception {
-        assertEquals("15", jdbc.queryForObject("select version from flyway_schema_history where success order by installed_rank desc limit 1", String.class));
+        assertEquals("16", jdbc.queryForObject("select version from flyway_schema_history where success order by installed_rank desc limit 1", String.class));
         var f = fixture(false); add(f).andExpect(status().isCreated());
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update room_service_configs set application_source=null"));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update room_service_configs set application_source='UNKNOWN'"));
