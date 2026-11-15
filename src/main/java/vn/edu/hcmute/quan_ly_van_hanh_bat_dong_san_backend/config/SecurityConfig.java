@@ -70,6 +70,7 @@ public class SecurityConfig {
         var profileAuthentication = new JwtAuthenticationProvider(decoder);
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
         http.addFilterBefore(new GoogleAuthCacheControlFilter(), CsrfFilter.class)
+                .addFilterBefore(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.funding.FundingCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new AssetCacheControlFilter(), CsrfFilter.class)
@@ -98,6 +99,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/admin/host-accounts", "/api/v1/admin/host-accounts/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/assets", "/api/v1/assets/**").hasRole("HOST")
                         .requestMatchers("/api/v1/services", "/api/v1/services/**").hasRole("HOST")
+                        .requestMatchers("/api/v1/funding-sources", "/api/v1/funding-sources/**", "/api/v1/banks").hasRole("HOST")
                         .requestMatchers("/api/v1/rooms/*/services", "/api/v1/rooms/*/services/**").hasRole("HOST")
                         .requestMatchers("/api/v1/customers", "/api/v1/customers/**").hasRole("HOST")
                         .requestMatchers("/api/v1/billing-periods", "/api/v1/meter-readings", "/api/v1/meter-readings/**").hasRole("HOST")
