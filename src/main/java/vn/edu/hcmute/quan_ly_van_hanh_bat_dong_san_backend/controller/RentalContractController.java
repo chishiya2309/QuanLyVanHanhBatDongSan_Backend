@@ -20,6 +20,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Co
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TransferRoomRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AmendmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
@@ -213,5 +214,26 @@ public class RentalContractController {
                 List<AmendmentResponse> response = rentalContractService.getContractAmendments(id);
                 return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
                                 RentalContractMessages.GET_AMENDMENTS_SUCCESS, response));
+        }
+
+        @GetMapping("/{id}/transfer-available-rooms")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Lấy danh sách phòng khả dụng để chuyển phòng (UC30)", description = "Trả về các phòng đang trống (VACANT) thuộc quyền quản lý của Host, loại trừ phòng hiện tại đang ở")
+        public ResponseEntity<ApiResponse<List<AvailableRoomForDepositResponse>>> getAvailableRoomsForTransfer(
+                        @PathVariable("id") UUID id) {
+                List<AvailableRoomForDepositResponse> response = rentalContractService.getAvailableRoomsForTransfer(id);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.TRANSFER_AVAILABLE_ROOMS_SUCCESS, response));
+        }
+
+        @PostMapping("/{id}/transfer-room")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Chuyển phòng thuê (UC30)", description = "Chuyển khách thuê sang phòng mới, chốt lượt ở cũ, tạo lượt ở mới và đồng bộ trạng thái 2 phòng")
+        public ResponseEntity<ApiResponse<RentalContractResponse>> transferRoom(
+                        @PathVariable("id") UUID id,
+                        @Valid @RequestBody TransferRoomRequest request) {
+                RentalContractResponse response = rentalContractService.transferRoom(id, request);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.TRANSFER_ROOM_SUCCESS, response));
         }
 }

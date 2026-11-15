@@ -49,6 +49,7 @@ public class RentalContract extends Contract {
     private DepositContract convertedFrom;
 
     @OneToMany(mappedBy = "rentalContract", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("fromDate ASC, id ASC")
     private List<RoomTenancy> tenancies = new ArrayList<>();
 
     @OneToMany(mappedBy = "rentalContract", cascade = CascadeType.ALL, orphanRemoval = true)
@@ -61,6 +62,16 @@ public class RentalContract extends Contract {
         }
         tenancies.add(tenancy);
         tenancy.setRentalContract(this);
+    }
+
+    public RoomTenancy getCurrentTenancy() {
+        if (tenancies == null || tenancies.isEmpty()) {
+            return null;
+        }
+        return tenancies.stream()
+                .filter(t -> t.getToDate() == null || (this.endDate != null && t.getToDate().isEqual(this.endDate)))
+                .findFirst()
+                .orElse(tenancies.get(tenancies.size() - 1));
     }
 
     public Amendment extend(LocalDate until, String reason, Account actor) {

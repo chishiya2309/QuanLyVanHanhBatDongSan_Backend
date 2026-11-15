@@ -18,6 +18,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Co
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TransferRoomRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AmendmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
@@ -846,5 +847,390 @@ class RentalContractServiceTest {
                 assertEquals(1, result.size());
                 assertEquals(a1.getId(), result.get(0).getId());
                 assertEquals("Gia hạn lần 1", result.get(0).getReason());
+        }
+
+        // =========================================================================
+        // UC30: CHUYỂN PHÒNG THUÊ TESTS
+        // =========================================================================
+
+        @Test
+        @DisplayName("TC-UC30-01: Chuyển phòng thiếu newRoomId ném BadRequestException")
+        void testTransferRoom_MissingRoomId_ThrowsBadRequest() {
+                UUID contractId = UUID.randomUUID();
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(null)
+                                .transferDate(LocalDate.now())
+                                .newRent(new BigDecimal("4500000"))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.TRANSFER_ROOM_REQUIRED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-02: Chuyển phòng thiếu transferDate ném BadRequestException")
+        void testTransferRoom_MissingTransferDate_ThrowsBadRequest() {
+                UUID contractId = UUID.randomUUID();
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(UUID.randomUUID())
+                                .transferDate(null)
+                                .newRent(new BigDecimal("4500000"))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.TRANSFER_DATE_REQUIRED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-03: Chuyển phòng với newRent <= 0 ném BadRequestException")
+        void testTransferRoom_InvalidNewRent_ThrowsBadRequest() {
+                UUID contractId = UUID.randomUUID();
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(UUID.randomUUID())
+                                .transferDate(LocalDate.now())
+                                .newRent(BigDecimal.ZERO)
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.RENT_INVALID, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-04: Hợp đồng không tồn tại hoặc thuộc Host khác ném ResourceNotFoundException")
+        void testTransferRoom_ContractNotFound_ThrowsResourceNotFound() {
+                UUID contractId = UUID.randomUUID();
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.empty());
+
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(UUID.randomUUID())
+                                .transferDate(LocalDate.now())
+                                .newRent(new BigDecimal("4500000"))
+                                .build();
+
+                ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.CONTRACT_NOT_FOUND, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-05: Hợp đồng đã thanh lý TERMINATED ném ConflictException")
+        void testTransferRoom_ContractTerminated_ThrowsConflict() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.TERMINATED);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(UUID.randomUUID())
+                                .transferDate(LocalDate.now())
+                                .newRent(new BigDecimal("4500000"))
+                                .build();
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.TRANSFER_TERMINATED_CONTRACT, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-06: Chọn trùng phòng hiện tại đang thuê ném BadRequestException")
+        void testTransferRoom_SameRoom_ThrowsBadRequest() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.of(2026, 1, 1));
+                rc.setEndDate(LocalDate.of(2027, 1, 1));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.of(2026, 1, 1));
+                currentTenancy.setToDate(LocalDate.of(2027, 1, 1));
+                currentTenancy.setRent(new BigDecimal("5000000"));
+                rc.addTenancy(currentTenancy);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(room.getId()) // Trùng phòng hiện tại
+                                .transferDate(LocalDate.of(2026, 6, 1))
+                                .newRent(new BigDecimal("5000000"))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.TRANSFER_SAME_ROOM, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-07: Ngày chuyển ngoài thời hạn hợp đồng ném BadRequestException")
+        void testTransferRoom_TransferDateOutOfRange_ThrowsBadRequest() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.of(2026, 1, 1));
+                rc.setEndDate(LocalDate.of(2027, 1, 1));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.of(2026, 1, 1));
+                currentTenancy.setToDate(LocalDate.of(2027, 1, 1));
+                rc.addTenancy(currentTenancy);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                // Ngày chuyển sau ngày kết thúc hợp đồng
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(UUID.randomUUID())
+                                .transferDate(LocalDate.of(2027, 6, 1))
+                                .newRent(new BigDecimal("5000000"))
+                                .build();
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.TRANSFER_DATE_OUT_OF_RANGE, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-08: Phòng mới không còn trống VACANT ném ConflictException")
+        void testTransferRoom_NewRoomNotVacant_ThrowsConflict() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.of(2026, 1, 1));
+                rc.setEndDate(LocalDate.of(2027, 1, 1));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.of(2026, 1, 1));
+                currentTenancy.setToDate(LocalDate.of(2027, 1, 1));
+                rc.addTenancy(currentTenancy);
+
+                UUID newRoomId = UUID.randomUUID();
+                Room newRoom = new Room();
+                newRoom.setId(newRoomId);
+                newRoom.setCode("P202");
+                newRoom.setName("Phòng 202");
+                newRoom.setMaintenance(true); // Đang bảo trì -> không VACANT
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                UUID oldRoomId = room.getId();
+                UUID firstId = oldRoomId.compareTo(newRoomId) < 0 ? oldRoomId : newRoomId;
+                UUID secondId = oldRoomId.compareTo(newRoomId) < 0 ? newRoomId : oldRoomId;
+                Room r1 = firstId.equals(oldRoomId) ? room : newRoom;
+                Room r2 = secondId.equals(oldRoomId) ? room : newRoom;
+
+                when(roomRepository.findByIdAndHostIdForUpdate(firstId, hostId)).thenReturn(Optional.of(r1));
+                when(roomRepository.findByIdAndHostIdForUpdate(secondId, hostId)).thenReturn(Optional.of(r2));
+
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(newRoomId)
+                                .transferDate(LocalDate.of(2026, 6, 1))
+                                .newRent(new BigDecimal("5500000"))
+                                .build();
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.ROOM_NOT_VACANT, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-09: Phòng mới có lịch cọc giữ chỗ RESERVED trong tương lai ném ConflictException")
+        void testTransferRoom_NewRoomConflictDeposit_ThrowsConflict() {
+                UUID contractId = UUID.randomUUID();
+                LocalDate transferDate = LocalDate.of(2026, 6, 1);
+                LocalDate endDate = LocalDate.of(2027, 1, 1);
+
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.of(2026, 1, 1));
+                rc.setEndDate(endDate);
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.of(2026, 1, 1));
+                currentTenancy.setToDate(endDate);
+                rc.addTenancy(currentTenancy);
+
+                UUID newRoomId = UUID.randomUUID();
+                Room newRoom = new Room();
+                newRoom.setId(newRoomId);
+                newRoom.setCode("P202");
+                newRoom.setName("Phòng 202");
+                newRoom.setMaintenance(false);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                UUID oldRoomId = room.getId();
+                UUID firstId = oldRoomId.compareTo(newRoomId) < 0 ? oldRoomId : newRoomId;
+                UUID secondId = oldRoomId.compareTo(newRoomId) < 0 ? newRoomId : oldRoomId;
+                Room r1 = firstId.equals(oldRoomId) ? room : newRoom;
+                Room r2 = secondId.equals(oldRoomId) ? room : newRoom;
+
+                when(roomRepository.findByIdAndHostIdForUpdate(firstId, hostId)).thenReturn(Optional.of(r1));
+                when(roomRepository.findByIdAndHostIdForUpdate(secondId, hostId)).thenReturn(Optional.of(r2));
+
+                when(depositContractRepository.existsConflictingDepositReservationInPeriod(newRoomId, transferDate, endDate))
+                                .thenReturn(true);
+
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(newRoomId)
+                                .transferDate(transferDate)
+                                .newRent(new BigDecimal("5500000"))
+                                .build();
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.transferRoom(contractId, req));
+                assertEquals(RentalContractMessages.ROOM_CONFLICT_IN_TRANSFER, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC30-10: Luồng chính - Chuyển phòng thành công, đóng lượt ở cũ, tạo lượt ở mới, đồng bộ trạng thái 2 phòng")
+        void testTransferRoom_Success() {
+                UUID contractId = UUID.randomUUID();
+                LocalDate startDate = LocalDate.of(2026, 1, 1);
+                LocalDate endDate = LocalDate.of(2027, 1, 1);
+                LocalDate transferDate = LocalDate.of(2026, 6, 1);
+                BigDecimal newRent = new BigDecimal("6000000");
+
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setContractNumber("HDT-20260101-001");
+                rc.setHost(host);
+                rc.setCustomer(customer);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(startDate);
+                rc.setEndDate(endDate);
+
+                RoomTenancy oldTenancy = new RoomTenancy();
+                oldTenancy.setId(UUID.randomUUID());
+                oldTenancy.setRoom(room);
+                oldTenancy.setFromDate(startDate);
+                oldTenancy.setToDate(endDate);
+                oldTenancy.setRent(new BigDecimal("5000000"));
+                rc.addTenancy(oldTenancy);
+
+                UUID newRoomId = UUID.randomUUID();
+                Room newRoom = new Room();
+                newRoom.setId(newRoomId);
+                newRoom.setCode("P202");
+                newRoom.setName("Phòng 202");
+                newRoom.setMaintenance(false);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                UUID oldRoomId = room.getId();
+                UUID firstId = oldRoomId.compareTo(newRoomId) < 0 ? oldRoomId : newRoomId;
+                UUID secondId = oldRoomId.compareTo(newRoomId) < 0 ? newRoomId : oldRoomId;
+                Room r1 = firstId.equals(oldRoomId) ? room : newRoom;
+                Room r2 = secondId.equals(oldRoomId) ? room : newRoom;
+
+                when(roomRepository.findByIdAndHostIdForUpdate(firstId, hostId)).thenReturn(Optional.of(r1));
+                when(roomRepository.findByIdAndHostIdForUpdate(secondId, hostId)).thenReturn(Optional.of(r2));
+
+                when(depositContractRepository.existsConflictingDepositReservationInPeriod(newRoomId, transferDate, endDate))
+                                .thenReturn(false);
+                when(roomTenancyRepository.existsOverlappingTenancy(newRoomId, contractId, transferDate, endDate))
+                                .thenReturn(false);
+                when(rentalContractRepository.save(any(RentalContract.class))).thenAnswer(inv -> inv.getArgument(0));
+
+                TransferRoomRequest req = TransferRoomRequest.builder()
+                                .newRoomId(newRoomId)
+                                .transferDate(transferDate)
+                                .newRent(newRent)
+                                .handoverNote("Khách muốn chuyển sang phòng rộng hơn")
+                                .oldRoomElectricityIndex(new BigDecimal("1250.0"))
+                                .oldRoomWaterIndex(new BigDecimal("45.0"))
+                                .newRoomElectricityIndex(new BigDecimal("320.0"))
+                                .newRoomWaterIndex(new BigDecimal("12.0"))
+                                .build();
+
+                RentalContractResponse response = service.transferRoom(contractId, req);
+
+                assertNotNull(response);
+                assertEquals(RentalStatus.ACTIVE, rc.getStatus());
+                assertEquals(2, rc.getTenancies().size());
+
+                // Kiểm tra lượt ở cũ
+                assertEquals(transferDate, oldTenancy.getToDate());
+                assertEquals(new BigDecimal("1250.0"), oldTenancy.getEndElectricityIndex());
+                assertEquals(new BigDecimal("45.0"), oldTenancy.getEndWaterIndex());
+                assertEquals("Khách muốn chuyển sang phòng rộng hơn", oldTenancy.getHandoverNote());
+
+                // Kiểm tra lượt ở mới
+                RoomTenancy newTenancy = rc.getTenancies().get(1);
+                assertEquals(newRoom, newTenancy.getRoom());
+                assertEquals(transferDate, newTenancy.getFromDate());
+                assertEquals(endDate, newTenancy.getToDate());
+                assertEquals(newRent, newTenancy.getRent());
+                assertEquals(new BigDecimal("320.0"), newTenancy.getStartElectricityIndex());
+                assertEquals(new BigDecimal("12.0"), newTenancy.getStartWaterIndex());
+
+                // Kiểm tra gọi đồng bộ trạng thái phòng UC16 cho cả 2 phòng
+                verify(roomStateSyncService).syncRoomState(
+                                eq(room), eq(RoomStatus.OCCUPIED), eq(RoomStatus.VACANT),
+                                contains("Chuyển phòng: Khách chuyển sang phòng P202"), eq(actorAccount));
+                verify(roomStateSyncService).syncRoomState(
+                                eq(newRoom), eq(RoomStatus.VACANT), eq(RoomStatus.OCCUPIED),
+                                contains("Chuyển phòng: Tiếp nhận khách từ phòng P101"), eq(actorAccount));
+        }
+
+        @Test
+        @DisplayName("TC-UC30-11: getAvailableRoomsForTransfer loại trừ phòng hiện tại")
+        void testGetAvailableRoomsForTransfer_Success() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setEndDate(LocalDate.of(2027, 1, 1));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setToDate(LocalDate.of(2027, 1, 1));
+                rc.addTenancy(currentTenancy);
+
+                UUID room2Id = UUID.randomUUID();
+                Room room2 = new Room();
+                room2.setId(room2Id);
+                room2.setCode("P202");
+                room2.setName("Phòng 202");
+                room2.setMaintenance(false);
+
+                when(rentalContractRepository.findByIdAndHost_Id(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.searchRooms(hostId, null, null, null, null))
+                                .thenReturn(List.of(room, room2));
+
+                var result = service.getAvailableRoomsForTransfer(contractId);
+
+                assertNotNull(result);
+                assertEquals(1, result.size());
+                assertEquals(room2Id, result.get(0).getId());
+                assertEquals("P202", result.get(0).getCode());
         }
 }

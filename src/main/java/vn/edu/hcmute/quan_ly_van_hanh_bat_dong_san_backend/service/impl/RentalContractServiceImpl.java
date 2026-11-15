@@ -21,6 +21,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Co
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TransferRoomRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AmendmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableCustomerForDepositResponse;
@@ -678,6 +679,156 @@ public class RentalContractServiceImpl implements RentalContractService {
                 .stream()
                 .map(AmendmentResponse::from)
                 .toList();
+    }
+
+    // =========================================================================
+    // UC30: CHUYỂN PHÒNG THUÊ
+    // =========================================================================
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AvailableRoomForDepositResponse> getAvailableRoomsForTransfer(UUID id) {
+        UUID hostId = getCurrentHostId();
+        RentalContract contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        RoomTenancy currentTenancy = contract.getTenancies().stream()
+                .filter(t -> t.getToDate() == null || t.getToDate().isEqual(contract.getEndDate()))
+                .findFirst()
+                .orElse(null);
+
+        UUID currentRoomId = currentTenancy != null && currentTenancy.getRoom() != null ? currentTenancy.getRoom().getId() : null;
+
+        List<Room> allRooms = roomRepository.searchRooms(hostId, null, null, null, null);
+        return allRooms.stream()
+                .filter(this::isRoomVacant)
+                .filter(r -> currentRoomId == null || !r.getId().equals(currentRoomId))
+                .map(AvailableRoomForDepositResponse::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RentalContractResponse transferRoom(UUID id, TransferRoomRequest request) {
+        SessionIdentity identity = getCurrentSessionIdentity();
+        Principal principal = identity.principal();
+        if (principal == null || principal.hostId() == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        UUID hostId = principal.hostId();
+        Account currentAccount = getCurrentAccount();
+
+        if (request == null || request.getNewRoomId() == null) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_ROOM_REQUIRED);
+        }
+        if (request.getTransferDate() == null) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_DATE_REQUIRED);
+        }
+        if (request.getNewRent() == null || request.getNewRent().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException(RentalContractMessages.RENT_INVALID);
+        }
+
+        // 1. Khóa bi quan hợp đồng thuê
+        RentalContract contract = rentalContractRepository.findByIdAndHost_IdForUpdate(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        if (contract.isTerminated()) {
+            throw new ConflictException(RentalContractMessages.TRANSFER_TERMINATED_CONTRACT);
+        }
+        if (!contract.isActive()) {
+            throw new ConflictException(RentalContractMessages.CONTRACT_CANNOT_EDIT);
+        }
+
+        // 2. Xác định lượt ở hiện tại của hợp đồng
+        RoomTenancy oldTenancy = contract.getTenancies().stream()
+                .filter(t -> t.getToDate() == null || t.getToDate().isEqual(contract.getEndDate()))
+                .findFirst()
+                .orElseThrow(() -> new ConflictException("Không tìm thấy lượt ở hiện tại phù hợp để chuyển phòng"));
+
+        UUID oldRoomId = oldTenancy.getRoom().getId();
+        UUID newRoomId = request.getNewRoomId();
+
+        // 3. Validate chuyển trùng phòng
+        if (newRoomId.equals(oldRoomId)) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_SAME_ROOM);
+        }
+
+        // 4. Validate thời hạn chuyển phòng: transferDate trong [oldTenancy.fromDate, contract.endDate]
+        if (request.getTransferDate().isBefore(oldTenancy.getFromDate()) || request.getTransferDate().isAfter(contract.getEndDate())) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_DATE_OUT_OF_RANGE);
+        }
+
+        // 5. Khóa bi quan 2 phòng theo thứ tự UUID tăng dần (Canonical Lock Ordering chống Deadlock)
+        UUID firstId = oldRoomId.compareTo(newRoomId) < 0 ? oldRoomId : newRoomId;
+        UUID secondId = oldRoomId.compareTo(newRoomId) < 0 ? newRoomId : oldRoomId;
+
+        Room r1 = roomRepository.findByIdAndHostIdForUpdate(firstId, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(firstId.equals(newRoomId) ? RentalContractMessages.ROOM_NOT_FOUND : "Không tìm thấy phòng hiện tại"));
+        Room r2 = roomRepository.findByIdAndHostIdForUpdate(secondId, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(secondId.equals(newRoomId) ? RentalContractMessages.ROOM_NOT_FOUND : "Không tìm thấy phòng hiện tại"));
+
+        Room oldRoom = oldRoomId.equals(r1.getId()) ? r1 : r2;
+        Room newRoom = newRoomId.equals(r1.getId()) ? r1 : r2;
+
+        if (!isRoomVacant(newRoom)) {
+            throw new ConflictException(RentalContractMessages.ROOM_NOT_VACANT);
+        }
+
+        // 6. Kiểm tra xung đột tương lai trên phòng mới trong [transferDate, contract.endDate]
+        boolean hasDepositConflict = depositContractRepository.existsConflictingDepositReservationInPeriod(
+                newRoomId, request.getTransferDate(), contract.getEndDate());
+        boolean hasRentalConflict = roomTenancyRepository != null && roomTenancyRepository.existsOverlappingTenancy(
+                newRoomId, contract.getId(), request.getTransferDate(), contract.getEndDate());
+
+        if (hasDepositConflict || hasRentalConflict) {
+            throw new ConflictException(RentalContractMessages.ROOM_CONFLICT_IN_TRANSFER);
+        }
+
+        // 7. Chốt lượt ở cũ (oldTenancy)
+        oldTenancy.setToDate(request.getTransferDate());
+        oldTenancy.setEndElectricityIndex(request.getOldRoomElectricityIndex());
+        oldTenancy.setEndWaterIndex(request.getOldRoomWaterIndex());
+        oldTenancy.setHandoverNote(request.getHandoverNote());
+
+        // 8. Tạo lượt ở mới (newTenancy)
+        RoomTenancy newTenancy = RoomTenancy.builder()
+                .rentalContract(contract)
+                .room(newRoom)
+                .fromDate(request.getTransferDate())
+                .toDate(contract.getEndDate())
+                .rent(request.getNewRent())
+                .startElectricityIndex(request.getNewRoomElectricityIndex())
+                .startWaterIndex(request.getNewRoomWaterIndex())
+                .build();
+        contract.addTenancy(newTenancy);
+
+        RentalContract savedContract = rentalContractRepository.save(contract);
+
+        // 9. Đồng bộ trạng thái phòng (UC16)
+        try {
+            roomStateSyncService.syncRoomState(
+                    oldRoom,
+                    RoomStatus.OCCUPIED,
+                    RoomStatus.VACANT,
+                    "Chuyển phòng: Khách chuyển sang phòng " + newRoom.getCode() + " (HĐ: " + contract.getContractNumber() + ")",
+                    currentAccount
+            );
+            roomStateSyncService.syncRoomState(
+                    newRoom,
+                    RoomStatus.VACANT,
+                    RoomStatus.OCCUPIED,
+                    "Chuyển phòng: Tiếp nhận khách từ phòng " + oldRoom.getCode() + " (HĐ: " + contract.getContractNumber() + ")",
+                    currentAccount
+            );
+        } catch (Exception ex) {
+            log.error("Lỗi khi đồng bộ trạng thái phòng khi chuyển phòng HĐ {}", contract.getContractNumber(), ex);
+            throw new RuntimeException(RentalContractMessages.SYNC_ROOM_STATE_ERROR, ex);
+        }
+
+        log.info("Chuyển phòng hợp đồng thuê thành công: contractId={}, contractNumber={}, oldRoom={}, newRoom={}, transferDate={}, newRent={}",
+                id, savedContract.getContractNumber(), oldRoom.getCode(), newRoom.getCode(), request.getTransferDate(), request.getNewRent());
+
+        return RentalContractResponse.from(savedContract);
     }
 
     // =========================================================================

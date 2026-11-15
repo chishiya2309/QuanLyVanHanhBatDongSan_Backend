@@ -13,7 +13,10 @@ import java.util.UUID;
 @Repository
 public interface RoomTenancyRepository extends JpaRepository<RoomTenancy, UUID> {
 
-    @Query("SELECT COUNT(rt) > 0 FROM RoomTenancy rt WHERE rt.room.id = :roomId AND rt.rentalContract.status = 'ACTIVE'")
+    @Query("SELECT COUNT(rt) > 0 FROM RoomTenancy rt " +
+           "WHERE rt.room.id = :roomId " +
+           "AND rt.rentalContract.status = 'ACTIVE' " +
+           "AND (rt.toDate IS NULL OR rt.toDate >= rt.rentalContract.endDate)")
     boolean existsActiveTenancyByRoomId(@Param("roomId") UUID roomId);
 
     @Query("SELECT COUNT(rt) > 0 FROM RoomTenancy rt " +
@@ -25,6 +28,16 @@ public interface RoomTenancyRepository extends JpaRepository<RoomTenancy, UUID> 
             @Param("contractId") UUID contractId,
             @Param("currentEndDate") LocalDate currentEndDate,
             @Param("newEndDate") LocalDate newEndDate);
+
+    @Query("SELECT COUNT(rt) > 0 FROM RoomTenancy rt " +
+           "WHERE rt.room.id = :roomId AND rt.rentalContract.id <> :contractId " +
+           "AND rt.rentalContract.status = 'ACTIVE' " +
+           "AND rt.fromDate <= :endDate AND (rt.toDate IS NULL OR rt.toDate >= :startDate)")
+    boolean existsOverlappingTenancy(
+            @Param("roomId") UUID roomId,
+            @Param("contractId") UUID contractId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
 
     List<RoomTenancy> findAllByRentalContract_IdOrderByFromDateAsc(UUID rentalContractId);
 }

@@ -47,4 +47,9 @@ public interface RentalContractService {
     RentalContractResponse extendRentalContract(UUID id, ExtendRentalContractRequest request);
 
     List<AmendmentResponse> getContractAmendments(UUID id);
+
+    // UC30
+    RentalContractResponse transferRoom(UUID id, vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TransferRoomRequest request);
+
+    List<AvailableRoomForDepositResponse> getAvailableRoomsForTransfer(UUID id);
 }
