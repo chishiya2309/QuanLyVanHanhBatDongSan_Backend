@@ -17,5 +17,12 @@ public class ErrorResponse {
     private String error;
     private String message;
     private Map<String, String> fieldErrors = Map.of();
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String code;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @com.fasterxml.jackson.annotation.JsonProperty("isStale")
+    private Boolean isStale;
 }
 

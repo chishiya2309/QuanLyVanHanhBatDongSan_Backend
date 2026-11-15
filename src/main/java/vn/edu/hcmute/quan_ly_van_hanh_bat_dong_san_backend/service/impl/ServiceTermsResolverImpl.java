@@ -48,8 +48,7 @@ public class ServiceTermsResolverImpl implements ServiceTermsResolver {
             // A building configuration created later did not exist at the original basis.
             if (!basis.isBefore(b.getInitializedAt())) buildingRate = effective(history, basis);
         }
-        var price = roomRate.getUnitPrice() != null ? roomRate.getUnitPrice()
-                : buildingRate != null && buildingRate.getUnitPrice() != null ? buildingRate.getUnitPrice() : catalogRate.getUnitPrice();
+        var price = PriceRevisionService.resolvePrice(roomRate, buildingRate, catalogRate);
         var prorate = roomRate.getProrate() != null ? roomRate.getProrate()
                 : buildingRate != null && buildingRate.getProrate() != null ? buildingRate.getProrate() : catalogRate.getProrate();
         return new ResolvedServiceTerms(config.getId(), basis, price, prorate, true, catalogRate.getId(),

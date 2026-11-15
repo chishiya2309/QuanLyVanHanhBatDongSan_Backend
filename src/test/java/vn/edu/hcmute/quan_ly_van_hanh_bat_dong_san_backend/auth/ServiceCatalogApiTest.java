@@ -57,6 +57,7 @@ class ServiceCatalogApiTest {
 
     @BeforeAll void password() { hash = encoder.encode(PASSWORD); }
     @BeforeEach void clean() {
+        MeterTestCleanup.clear(jdbc);
         clock.reset();
         hostNumber = 0;
         for (var table : List.of("service_price_revisions", "room_service_configs", "building_service_configs", "catalog_services", "asset_condition_records", "asset_placements", "assets",
