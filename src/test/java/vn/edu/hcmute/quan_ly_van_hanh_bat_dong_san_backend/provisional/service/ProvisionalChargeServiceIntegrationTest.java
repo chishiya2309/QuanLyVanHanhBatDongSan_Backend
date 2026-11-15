@@ -1,0 +1,420 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.service;
+
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.*;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.test.context.*;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.*;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.repository.ProvisionalChargeRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionService;
+import javax.sql.DataSource;
+import java.lang.reflect.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.sql.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties={"spring.flyway.enabled=true","spring.jpa.hibernate.ddl-auto=validate",
+        "spring.datasource.driver-class-name=org.postgresql.Driver"})
+@AutoConfigureMockMvc
+@Import(ProvisionalChargeServiceIntegrationTest.Config.class)
+class ProvisionalChargeServiceIntegrationTest {
+    static PostgreSQLContainer postgres;
+    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
+        String external=System.getenv("UC39_TEST_JDBC_URL");
+        if(external!=null && !external.isBlank()) {
+            if(!external.matches("jdbc:postgresql://[^/]+/uc39_test(?:_[A-Za-z0-9]+)?"))
+                throw new IllegalArgumentException("UC39 integration database must be named uc39_test or uc39_test_<suffix>");
+            registry.add("spring.datasource.url",()->external);
+            registry.add("spring.datasource.username",()->System.getenv().getOrDefault("UC39_TEST_DB_USER","uc39_test"));
+            registry.add("spring.datasource.password",()->System.getenv().getOrDefault("UC39_TEST_DB_PASSWORD",""));
+        } else {
+            postgres=new PostgreSQLContainer("postgres:18-alpine");
+            postgres.start(); // Missing Docker is a failure, never a skipped integration run.
+            registry.add("spring.datasource.url",postgres::getJdbcUrl);
+            registry.add("spring.datasource.username",postgres::getUsername);
+            registry.add("spring.datasource.password",postgres::getPassword);
+        }
+    }
+    @AfterAll static void stop() { if(postgres!=null) postgres.stop(); }
+    @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mvc;
+    @Autowired SessionService sessions;
+    @Autowired ObjectMapper json;
+    @Autowired TestClock clock;
+    @MockitoSpyBean ProvisionalChargeRepository repository;
+    UUID host,hostAccount,customer,customerAccount,room,tenancy,contract,period;
+    Cookie hostCookie,customerCookie;
+    static final LocalDate NOV=LocalDate.parse("2026-11-01"),DEC=LocalDate.parse("2026-12-01");
+    static final Instant ORIGIN=Instant.parse("2026-09-01T00:00:00Z");
+    @BeforeEach void fixture() {
+        reset(repository); clock.now=Instant.parse("2026-11-15T08:00:00Z");
+        jdbc.execute("truncate table accounts cascade");
+        hostAccount=account("HOST"); host=UUID.randomUUID();
+        jdbc.update("insert into hosts(id,account_id,business_name,business_phone,business_email) values(?,?,'Host','+84901234567','host@example.com')",host,hostAccount);
+        customerAccount=account("CUSTOMER"); customer=UUID.randomUUID();
+        jdbc.update("insert into customers(id,host_id,account_id,full_name) values(?,?,?,'Customer')",customer,host,customerAccount);
+        room=room(host); tenancy=tenancy(room,customer,NOV,null,"ACTIVE"); period=period(tenancy,NOV,DEC);
+        contract=jdbc.queryForObject("select rental_contract_id from room_tenancies where id=?",UUID.class,tenancy);
+        hostCookie=cookie(hostAccount); customerCookie=cookie(customerAccount);
+    }
+    UUID account(String role) {
+        var id=UUID.randomUUID(); var login=id.toString();
+        jdbc.update("insert into accounts(id,login_name,login_name_norm,password_hash,role,status,created_at) values(?,?,?,'unused',?,'ACTIVE',?)",
+                id,login,login,role,Timestamp.from(clock.instant())); return id;
+    }
+    UUID room(UUID owner) {
+        UUID area=UUID.randomUUID(),building=UUID.randomUUID(),floor=UUID.randomUUID(),id=UUID.randomUUID();
+        jdbc.update("insert into areas(id,host_id,name,active,created_at) values(?,?,'Area',true,?)",area,owner,Timestamp.from(ORIGIN));
+        jdbc.update("insert into buildings(id,area_id,name,active,created_at) values(?,?,'Building',true,?)",building,area,Timestamp.from(ORIGIN));
+        jdbc.update("insert into floors(id,building_id,name,level,created_at) values(?,?,'Floor',1,?)",floor,building,Timestamp.from(ORIGIN));
+        jdbc.update("""
+            insert into rooms(id,floor_id,code,name,area,default_rent,default_deposit,maintenance,created_at)
+            values(?,?,'P101','Room',20,1000000,0,false,?)
+            """,id,floor,Timestamp.from(ORIGIN)); return id;
+    }
+    UUID tenancy(UUID targetRoom,UUID renter,LocalDate from,LocalDate to,String status) {
+        UUID c=UUID.randomUUID(),t=UUID.randomUUID();
+        jdbc.update("insert into contracts(id,host_id,customer_id,contract_number,contract_type,created_at,updated_at) values(?,?,?,?,'RENTAL',?,?)",
+                c,host,renter,c.toString(),Timestamp.from(ORIGIN),Timestamp.from(ORIGIN));
+        jdbc.update("insert into rental_contracts(id,start_date,end_date,status) values(?,?,?,?)",c,from,from.plusYears(1),status);
+        jdbc.update("insert into room_tenancies(id,rental_contract_id,room_id,from_date,to_date,rent) values(?,?,?,?,?,1000000)",t,c,targetRoom,from,to);
+        return t;
+    }
+    UUID period(UUID t,LocalDate from,LocalDate to) {
+        var id=UUID.randomUUID();
+        jdbc.update("insert into billing_periods(id,tenancy_id,from_date,to_date,cycle_start,cycle_end,status) values(?,?,?,?,?,?,'OPEN')",
+                id,t,from,to,from,to); return id;
+    }
+    record ServiceRef(UUID config,UUID catalog,UUID roomRevision,UUID catalogRevision) {}
+    ServiceRef service(String method,Long price) { return service(method,price,"Service"); }
+    ServiceRef service(String method,Long price,String name) {
+        UUID catalog=UUID.randomUUID(),config=UUID.randomUUID(),cr=UUID.randomUUID(),rr=UUID.randomUUID();
+        jdbc.update("""
+            insert into catalog_services(id,host_id,name,unit,method,active,pricing_status,price_initialized_at,created_at,updated_at)
+            values(?,?,?,'unit',?,true,'CONFIGURED',?,?,?)
+            """,catalog,host,name,method,Timestamp.from(ORIGIN),Timestamp.from(ORIGIN),Timestamp.from(ORIGIN));
+        jdbc.update("""
+            insert into room_service_configs(id,room_id,service_id,applied_at,default_quantity,initialized_at,created_at,updated_at,application_source)
+            values(?,?,?,?,99,?,?,?,'ROOM_PRIVATE')
+            """,config,room,catalog,Timestamp.from(ORIGIN),Timestamp.from(ORIGIN),Timestamp.from(ORIGIN),Timestamp.from(ORIGIN));
+        jdbc.update("insert into service_price_revisions(id,service_id,effective_from,unit_price,prorate,enabled) values(?,?,?,?,true,true)",
+                cr,catalog,Timestamp.from(ORIGIN),price==null?100L:price);
+        jdbc.update("insert into service_price_revisions(id,room_service_config_id,effective_from,enabled) values(?,?,?,true)",rr,config,Timestamp.from(ORIGIN));
+        return new ServiceRef(config,catalog,rr,cr);
+    }
+    UUID reading(ServiceRef s) {
+        UUID req=UUID.randomUUID(),id=UUID.randomUUID();
+        jdbc.update("""
+            insert into period_meter_requirements(id,period_id,room_service_id,initial_period,basis_at,room_revision_id,service_name,unit,method)
+            values(?,?,?,true,?,?,'Service','kWh','METERED')
+            """,req,period,s.config(),Timestamp.from(NOV.atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()),s.roomRevision());
+        jdbc.update("""
+            insert into meter_readings(id,requirement_id,period_id,room_service_id,start_index,end_index,source,recorded_by,recorded_at)
+            values(?,?,?,?,120.25,185.50,'HOST_CONFIRMED',?,?)
+            """,id,req,period,s.config(),hostAccount,Timestamp.from(clock.instant())); return id;
+    }
+    void usage(ServiceRef s,String quantity,Long manual) {
+        jdbc.update("insert into service_usages(id,period_id,room_service_id,quantity,manual_amount,recorded_by,recorded_at) values(?,?,?,?,?,?,?)",
+                UUID.randomUUID(),period,s.config(),quantity==null?null:new java.math.BigDecimal(quantity),manual,hostAccount,Timestamp.from(clock.instant()));
+    }
+    void adjustment(String type,String name,long amount) {
+        jdbc.update("insert into period_adjustments(id,period_id,type,description,amount,recorded_by,recorded_at) values(?,?,?,?,?,?,?)",
+                UUID.randomUUID(),period,type,name,amount,hostAccount,Timestamp.from(clock.instant()));
+    }
+    Cookie cookie(UUID account) { return new Cookie("crm_access",sessions.create(account).accessToken()); }
+    String path(String role) { return "/api/v1/provisional-charges/"+role+"/periods"; }
+    ResultActions detail(Cookie cookie) throws Exception { return mvc.perform(get(path("host")+"/"+period).cookie(cookie)); }
+    String etag() throws Exception { return detail(hostCookie).andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag"); }
+
+    @Test void migrationsValidateAndHostListsMultiplePeriodsIncludingOldTenancy() throws Exception {
+        assertEquals("17",jdbc.queryForObject("select version from flyway_schema_history where success order by installed_rank desc limit 1",String.class));
+        var old=tenancy(room,customer,LocalDate.parse("2026-08-01"),LocalDate.parse("2026-10-01"),"TERMINATED");
+        period(old,LocalDate.parse("2026-09-01"),LocalDate.parse("2026-10-01"));
+        mvc.perform(get(path("host")).cookie(hostCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
+    }
+    @Test void customerSeesAllOpenPeriodsOfMultipleCurrentRooms() throws Exception {
+        period(tenancy,DEC,DEC.plusMonths(1));
+        var second=tenancy(room(host),customer,NOV,null,"ACTIVE"); period(second,NOV,DEC);
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(3));
+    }
+    @Test void currentTenancyIncludesOlderStillOpenPeriodsAndDoesNotUseContractEndDate() throws Exception {
+        jdbc.update("update rental_contracts set start_date=?,end_date=? where id=?",LocalDate.parse("2026-01-01"),LocalDate.parse("2026-10-01"),contract);
+        jdbc.update("update room_tenancies set from_date=? where id=?",LocalDate.parse("2026-01-01"),tenancy);
+        period(tenancy,LocalDate.parse("2026-10-01"),NOV);
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
+    }
+    @Test void meteredFixedQuantityCustomAndDiscountProduceIndependentItems() throws Exception {
+        var meter=service("METERED",3500L,"Electricity"); reading(meter);
+        service("FIXED",100L,"Fixed");
+        var qty=service("QUANTITY",120000L,"Parking"); usage(qty,"2.5",null);
+        var custom=service("CUSTOM",99999L,"Manual"); usage(custom,null,0L);
+        adjustment("FEE","Repair",150000); adjustment("DISCOUNT","Support",50000);
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(6))
+                .andExpect(jsonPath("$.data.summary.totalAmount").value(628475))
+                .andExpect(jsonPath("$.data.summary.status").value("FULL"));
+        mvc.perform(get(path("customer")+"/"+period).cookie(customerCookie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.summary.totalAmount").value(628475));
+    }
+    @Test void missingInputsDoNotUseDefaultQuantityAndZeroRemainsCalculated() throws Exception {
+        service("QUANTITY",100L,"Quantity");
+        var custom=service("CUSTOM",100L,"Manual"); usage(custom,null,0L);
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.summary.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.data.summary.totalAmount").value(0)).andExpect(jsonPath("$.data.summary.missingItemsCount").value(1));
+    }
+    @Test void priceHistoryMissingAtBasisIsNotReplacedWithCurrentPrice() throws Exception {
+        var s=service("FIXED",500L);
+        jdbc.update("update service_price_revisions set effective_from=? where id=?",Timestamp.from(Instant.parse("2026-11-02T00:00:00Z")),s.catalogRevision());
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.summary.status").value("INSUFFICIENT_DATA"))
+                .andExpect(jsonPath("$.data.summary.totalAmount").isEmpty()).andExpect(jsonPath("$.data.items[0].amount").isEmpty());
+    }
+    @Test void roomOverridesPriceWhileProrateComesFromCatalog() throws Exception {
+        var s=service("FIXED",100L);
+        jdbc.update("update service_price_revisions set unit_price=0 where id=?",s.roomRevision());
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].pricingSource").value("ROOM"))
+                .andExpect(jsonPath("$.data.items[0].unitPrice").value(0)).andExpect(jsonPath("$.data.summary.totalAmount").value(0));
+    }
+    @Test void buildingPriceAndIndependentFalseProrationAreResolvedFromRealRows() throws Exception {
+        var s=service("FIXED",100L);
+        var building=jdbc.queryForObject("select f.building_id from rooms r join floors f on f.id=r.floor_id where r.id=?",UUID.class,room);
+        var config=UUID.randomUUID();
+        jdbc.update("insert into building_service_configs(id,building_id,service_id,default_for_new_room,initialized_at,created_at,updated_at) values(?,?,?,false,?,?,?)",
+                config,building,s.catalog(),Timestamp.from(ORIGIN),Timestamp.from(ORIGIN),Timestamp.from(ORIGIN));
+        jdbc.update("insert into service_price_revisions(id,building_service_config_id,effective_from,unit_price,prorate,enabled) values(?,?,?,201,false,true)",
+                UUID.randomUUID(),config,Timestamp.from(ORIGIN));
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].pricingSource").value("BUILDING"))
+                .andExpect(jsonPath("$.data.items[0].unitPrice").value(201)).andExpect(jsonPath("$.data.items[0].prorateFactor").value(1));
+    }
+    @Test void historicallyEnabledServiceRemainsVisibleWhenCatalogIsNowInactive() throws Exception {
+        var s=service("FIXED",100L);
+        jdbc.update("update catalog_services set active=false where id=?",s.catalog());
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.summary.totalAmount").value(100));
+        jdbc.update("update service_price_revisions set enabled=false where id=?",s.roomRevision());
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.summary.status").value("EMPTY"));
+    }
+    @Test void partialPeriodUsesOriginalCycleAndRoundsIndependentLines() throws Exception {
+        jdbc.update("truncate billing_periods cascade");
+        period=UUID.randomUUID();
+        jdbc.update("insert into billing_periods(id,tenancy_id,from_date,to_date,cycle_start,cycle_end,status) values(?,?,?,?,?,?,'OPEN')",
+                period,tenancy,LocalDate.parse("2026-11-16"),DEC,NOV,DEC);
+        service("FIXED",101L,"A"); service("FIXED",1L,"B");
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.data.summary.totalAmount").value(52))
+                .andExpect(jsonPath("$.data.items[0].prorateFactor").value(0.5));
+    }
+    @Test void periodBeforeTenancyStartIsExcludedAndDirectContextIsRejected() throws Exception {
+        jdbc.update("update room_tenancies set from_date=? where id=?",NOV.plusDays(1),tenancy);
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("NO_UNCLOSED_PERIODS"));
+        mvc.perform(get(path("customer")+"/"+period).cookie(customerCookie)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("INVALID_CONTEXT_LINK"));
+    }
+    @Test void recordedUsageWhoseCurrentMethodWasChangedIsInvalidInsteadOfMissing() throws Exception {
+        var s=service("QUANTITY",100L); usage(s,"1",null);
+        jdbc.update("update catalog_services set method='CUSTOM' where id=?",s.catalog());
+        detail(hostCookie).andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("CALCULATION_OR_SOURCE_DATA_INVALID"));
+    }
+    @Test void expiredAccessCookieIs401() throws Exception {
+        clock.now=clock.now.plus(Duration.ofMinutes(16));
+        detail(hostCookie).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_SESSION"));
+    }
+    @Test void closedAndIssuedPeriodsAreExcludedAndDirectAccessConflicts() throws Exception {
+        jdbc.update("insert into invoices(id,period_id,lifecycle,issued_at) values(?,?,'ISSUED',?)",UUID.randomUUID(),period,Timestamp.from(clock.instant()));
+        mvc.perform(get(path("host")).cookie(hostCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("NO_UNCLOSED_PERIODS"));
+        detail(hostCookie).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PERIOD_SEALED_OR_INVOICE_ISSUED"));
+        var other=period(tenancy,DEC,DEC.plusMonths(1)); jdbc.update("update billing_periods set status='SEALED' where id=?",other);
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(0));
+    }
+    @Test void draftInvoiceDoesNotAddAnyChargesAndEmptyPeriodHasNoFakeItems() throws Exception {
+        jdbc.update("insert into invoices(id,period_id,lifecycle) values(?,?,'DRAFT')",UUID.randomUUID(),period);
+        detail(hostCookie).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("NO_APPLICABLE_CHARGES"))
+                .andExpect(jsonPath("$.data.items.length()").value(0)).andExpect(jsonPath("$.data.invoiceStatus").value("DRAFT"));
+    }
+    @Test void noCurrentTenancyAndFutureContractAreEmptyButDirectOldTenancyIsForbidden() throws Exception {
+        jdbc.update("update rental_contracts set status='DRAFT' where id=?",contract);
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("NO_ACTIVE_TENANCY"));
+        mvc.perform(get(path("customer")+"/"+period).cookie(customerCookie)).andExpect(status().isForbidden());
+        jdbc.update("update rental_contracts set status='ACTIVE',start_date=?,end_date=? where id=?",DEC,DEC.plusYears(1),contract);
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("NO_ACTIVE_TENANCY"));
+    }
+    @Test void tenancyToDateLosesAccessAtVietnamMidnightAndRejectsMatchingEtag() throws Exception {
+        jdbc.update("update room_tenancies set to_date=? where id=?",DEC,tenancy);
+        clock.now=Instant.parse("2026-11-30T16:59:59Z"); customerCookie=cookie(customerAccount);
+        var response=mvc.perform(get(path("customer")+"/"+period).cookie(customerCookie)).andExpect(status().isOk()).andReturn();
+        clock.now=Instant.parse("2026-11-30T17:00:00Z");
+        mvc.perform(get(path("customer")+"/"+period).cookie(customerCookie).header("If-None-Match",response.getResponse().getHeader("ETag")))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("TENANCY_TERMINATED_OR_MOVED"));
+    }
+    @Test void movedCustomerCannotReadOldTenancyEvenWhenRoomIsTheSame() throws Exception {
+        jdbc.update("update room_tenancies set to_date=? where id=?",DEC,tenancy);
+        var next=tenancy(room,customer,DEC,null,"ACTIVE"); var newPeriod=period(next,DEC,DEC.plusMonths(1));
+        clock.now=Instant.parse("2026-12-01T03:00:00Z"); customerCookie=cookie(customerAccount);
+        mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data[0].periodId").value(newPeriod.toString()));
+        mvc.perform(get(path("customer")+"/"+period).cookie(customerCookie)).andExpect(status().isForbidden());
+    }
+    @Test void otherCustomersAndHostsCannotReadAnyDetails() throws Exception {
+        var otherAccount=account("CUSTOMER"); var otherCustomer=UUID.randomUUID();
+        jdbc.update("insert into customers(id,host_id,account_id,full_name) values(?,?,?,'Other')",otherCustomer,host,otherAccount);
+        mvc.perform(get(path("customer")+"/"+period).cookie(cookie(otherAccount))).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PERIOD_NOT_FOUND"));
+        var otherHostAccount=account("HOST");
+        jdbc.update("insert into hosts(id,account_id,business_name,business_phone,business_email) values(?,?,'Other','+84901234568','other@example.com')",UUID.randomUUID(),otherHostAccount);
+        detail(cookie(otherHostAccount)).andExpect(status().isNotFound());
+    }
+    @Test void sessionRoleUuidAndCorsChecksUseRealCookies() throws Exception {
+        mvc.perform(get(path("host"))).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_SESSION"));
+        mvc.perform(get(path("host")).cookie(new Cookie("crm_access","bad"))).andExpect(status().isUnauthorized());
+        mvc.perform(get(path("host")).cookie(customerCookie)).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get(path("customer")).cookie(hostCookie)).andExpect(status().isForbidden());
+        mvc.perform(get(path("host")+"/bad").cookie(hostCookie)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_CONTEXT_FIELDS"));
+        mvc.perform(options(path("host")+"/"+period).header("Origin","http://localhost:3000")
+                .header("Access-Control-Request-Method","GET").header("Access-Control-Request-Headers","If-None-Match"))
+                .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Headers","If-None-Match"));
+        jdbc.update("update auth_sessions set revoked_at=? where account_id=?",Timestamp.from(clock.instant()),hostAccount);
+        detail(hostCookie).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_SESSION"));
+    }
+    @Test void etagUnchangedIs304AndChangedSameCountReadingReturnsFresh200() throws Exception {
+        var id=reading(service("METERED",100L)); var before=etag();
+        mvc.perform(get(path("host")+"/"+period).cookie(hostCookie).header("If-None-Match",before)).andExpect(status().isNotModified());
+        jdbc.update("update meter_readings set end_index=186.5,version=version+1 where id=?",id);
+        mvc.perform(get(path("host")+"/"+period).cookie(hostCookie).header("If-None-Match",before)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.summary.totalAmount").value(6625));
+        assertNotEquals(before,etag());
+    }
+    @ParameterizedTest @ValueSource(strings={"reading","price","config","fee","invoice","tenancy"})
+    void committedChangesBetweenSnapshotsAreDetected(String kind) throws Exception {
+        UUID reading=reading(service("METERED",100L));
+        AtomicInteger calls=new AtomicInteger();
+        doAnswer(invocation-> {
+            var result=invocation.callRealMethod();
+            if(calls.incrementAndGet()==1) commit(()-> {
+                switch(kind) {
+                    case "reading" -> jdbc.update("update meter_readings set end_index=end_index+1,version=version+1 where id=?",reading);
+                    case "price" -> jdbc.update("update service_price_revisions set unit_price=200 where service_id is not null");
+                    case "config" -> jdbc.update("update catalog_services set name='Changed',version=version+1");
+                    case "fee" -> adjustment("FEE","Other fee",10);
+                    case "invoice" -> jdbc.update("insert into invoices(id,period_id,lifecycle,issued_at) values(?,?,'ISSUED',?)",UUID.randomUUID(),period,Timestamp.from(clock.instant()));
+                    case "tenancy" -> jdbc.update("update rental_contracts set status='TERMINATED' where id=?",contract);
+                }
+            });
+            return result;
+        }).when(repository).snapshot(eq(period),any(),any());
+        String role=kind.equals("tenancy")?"customer":"host";
+        mvc.perform(get(path(role)+"/"+period).cookie(role.equals("host")?hostCookie:customerCookie))
+                .andExpect(status().is(kind.equals("tenancy")?403:409))
+                .andExpect(jsonPath("$.code").value(kind.equals("tenancy")?"TENANCY_TERMINATED_OR_MOVED":
+                        kind.equals("invoice")?"PERIOD_SEALED_OR_INVOICE_ISSUED":"CONTEXT_STALE_CONCURRENCY_CONFLICT"));
+    }
+    @Test void reloadDatabaseFailureIs500WithStaleFlagAndNoLeakedDetails() throws Exception {
+        var token=etag();
+        jdbc.execute("alter table service_usages rename to uc39_unavailable_usages");
+        try {
+            detail(hostCookie).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("DATA_ACCESS_ERROR"));
+            mvc.perform(get(path("host")+"/"+period).cookie(hostCookie).header("If-None-Match",token))
+                    .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("RELOAD_FAILED_KEEPING_STALE"))
+                    .andExpect(jsonPath("$.isStale").value(true)).andExpect(jsonPath("$.data").doesNotExist());
+        } finally { jdbc.execute("alter table uc39_unavailable_usages rename to service_usages"); }
+    }
+    @Test void duplicateCustomAndFeeAre422AndNoSourceIsSilentlyDropped() throws Exception {
+        usage(service("CUSTOM",100L,"Service"),null,100L); adjustment("FEE"," service ",100);
+        detail(hostCookie).andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("CALCULATION_OR_SOURCE_DATA_INVALID"));
+    }
+    @Test void getSuccessFailureAnd304ExecuteNoDmlAndLeaveAllRowsUntouched() throws Exception {
+        service("FIXED",100L); var before=databaseDigest();
+        doAnswer(invocation-> {
+            assertEquals("on",jdbc.queryForObject("select current_setting('transaction_read_only')",String.class));
+            return invocation.callRealMethod();
+        }).when(repository).snapshot(eq(period),any(),any());
+        Trace.begin();
+        try {
+            var tag=etag();
+            mvc.perform(get(path("host")+"/"+period).cookie(hostCookie).header("If-None-Match",tag)).andExpect(status().isNotModified());
+            mvc.perform(get(path("host")+"/bad").cookie(hostCookie)).andExpect(status().isBadRequest());
+            mvc.perform(get(path("host")+"/"+UUID.randomUUID()).cookie(hostCookie)).andExpect(status().isNotFound());
+            assertTrue(Trace.readOnly.get(),"UC39 must ask JDBC for a read-only transaction");
+            assertFalse(Trace.sql.get().isEmpty());
+            assertTrue(Trace.sql.get().stream().noneMatch(s->s.matches("(?is).*\\b(insert\\s+into|update\\s+\\w+\\s+set|delete\\s+from|truncate|alter|create)\\b.*")),Trace.sql.get().toString());
+        } finally { Trace.end(); }
+        assertEquals(before,databaseDigest());
+    }
+    @Test void openApiPublishesCookieConditionalGetAndErrorContracts() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/provisional-charges/host/periods/{periodId}'].get.responses['304']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/provisional-charges/customer/periods/{periodId}'].get.responses['422']").exists())
+                .andExpect(jsonPath("$.components.securitySchemes.accessCookie.name").value("crm_access"));
+    }
+    Map<String,String> databaseDigest() throws Exception {
+        var result=new TreeMap<String,String>();
+        for(String table:List.of("accounts","auth_sessions","contracts","rental_contracts","room_tenancies","room_service_configs","catalog_services",
+                "service_price_revisions","billing_periods","invoices","period_meter_requirements","meter_readings","service_usages","period_adjustments")) {
+            var data=jdbc.queryForObject("select coalesce(jsonb_agg(to_jsonb(t) order by id)::text,'[]') from "+table+" t",String.class);
+            result.put(table,HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data.getBytes(StandardCharsets.UTF_8))));
+        }
+        return result;
+    }
+    void commit(Runnable mutation) throws Exception {
+        try(var pool=Executors.newSingleThreadExecutor()) { pool.submit(mutation).get(10,TimeUnit.SECONDS); }
+    }
+    static class TestClock extends Clock {
+        volatile Instant now=Instant.parse("2026-11-15T08:00:00Z");
+        public ZoneId getZone(){return ZoneOffset.UTC;}
+        public Clock withZone(ZoneId zone){return this;}
+        public Instant instant(){return now;}
+    }
+    @TestConfiguration(proxyBeanMethods=false)
+    static class Config {
+        @Bean @Primary TestClock testClock() { return new TestClock(); }
+        @Bean static BeanPostProcessor traceDataSource() {
+            return new BeanPostProcessor() {
+                @Override public Object postProcessAfterInitialization(Object bean,String name) {
+                    if(!(bean instanceof DataSource source)) return bean;
+                    return new DelegatingDataSource(source) {
+                        @Override public Connection getConnection() throws SQLException { return Trace.connection(super.getConnection()); }
+                        @Override public Connection getConnection(String user,String password) throws SQLException { return Trace.connection(super.getConnection(user,password)); }
+                    };
+                }
+            };
+        }
+    }
+    static class Trace {
+        static ThreadLocal<List<String>> sql=new ThreadLocal<>();
+        static ThreadLocal<Boolean> readOnly=ThreadLocal.withInitial(()->false);
+        static void begin(){sql.set(new ArrayList<>());readOnly.set(false);}
+        static void end(){sql.remove();readOnly.remove();}
+        static Connection connection(Connection connection) {
+            return (Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),new Class<?>[]{Connection.class},(proxy,method,args)-> {
+                if(sql.get()!=null && method.getName().equals("prepareStatement") && args[0] instanceof String statement) sql.get().add(statement);
+                if(sql.get()!=null && method.getName().equals("setReadOnly") && Boolean.TRUE.equals(args[0])) readOnly.set(true);
+                try {
+                    Object result=method.invoke(connection,args);
+                    if(result instanceof Statement statement && method.getName().equals("createStatement"))
+                        return Proxy.newProxyInstance(Statement.class.getClassLoader(),new Class<?>[]{Statement.class},(sp,sm,sa)-> {
+                            if(sql.get()!=null && sa!=null && sa.length>0 && sa[0] instanceof String text) sql.get().add(text);
+                            try { return sm.invoke(statement,sa); }
+                            catch(InvocationTargetException e){throw e.getCause();}
+                        });
+                    return result;
+                }
+                catch(InvocationTargetException e){throw e.getCause();}
+            });
+        }
+    }
+}
