@@ -4,6 +4,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -17,7 +18,8 @@ class FlywayMigrationDiscoveryTest {
                 .dataSource("jdbc:h2:mem:flyway-discovery-" + UUID.randomUUID(), "sa", "")
                 .load().info().all();
 
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17", "18"),
+        var expected = new ArrayList<>(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17", "18", "19"));
+        assertEquals(expected,
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
         assertEquals("db.migration.V11__customer_vehicle_management", migrations[10].getScript());
@@ -31,5 +33,8 @@ class FlywayMigrationDiscoveryTest {
         assertEquals("V16__period_meter_readings.sql", migrations[16].getScript());
         assertEquals("V17__service_usages_and_period_adjustments.sql", migrations[17].getScript());
         assertEquals("V18__room_tenancy_handover.sql", migrations[18].getScript());
+        var funding = Arrays.stream(migrations).filter(m -> "19".equals(m.getVersion().toString())).findFirst().orElseThrow();
+        assertEquals("V19__funding_sources.sql", funding.getScript());
+        assertEquals(595878392, funding.getChecksum());
     }
 }
