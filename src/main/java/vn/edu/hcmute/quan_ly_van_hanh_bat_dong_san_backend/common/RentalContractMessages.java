@@ -35,4 +35,10 @@ public final class RentalContractMessages {
     public static final String GET_AVAILABLE_ROOMS_SUCCESS = "Tải danh sách phòng khả dụng thành công";
     public static final String GET_AVAILABLE_CUSTOMERS_SUCCESS = "Tải danh sách khách thuê thành công";
     public static final String SYNC_ROOM_STATE_ERROR = "Có lỗi xảy ra trong quá trình đồng bộ trạng thái phòng, vui lòng thử lại sau";
+    public static final String EXTEND_SUCCESS = "Gia hạn hợp đồng thuê thành công";
+    public static final String EXTEND_REASON_REQUIRED = "Vui lòng nhập lý do gia hạn hợp đồng";
+    public static final String EXTEND_END_DATE_INVALID = "Ngày kết thúc mới phải sau ngày kết thúc hiện tại của hợp đồng";
+    public static final String EXTEND_TERMINATED_CONTRACT = "Hợp đồng thuê đã thanh lý, không thể gia hạn. Vui lòng lập hợp đồng mới nếu khách có nhu cầu thuê tiếp";
+    public static final String ROOM_CONFLICT_IN_EXTENSION = "Không thể gia hạn: Phòng đã có lịch giữ chỗ/thuê trong khoảng thời gian gia hạn mới. Vui lòng kiểm tra lại lịch phòng";
+    public static final String GET_AMENDMENTS_SUCCESS = "Tải danh sách phụ lục gia hạn thành công";
 }

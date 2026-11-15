@@ -18,8 +18,10 @@ import org.springframework.web.bind.annotation.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ConvertDepositToRentalRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AmendmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableCustomerForDepositResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableRoomForDepositResponse;
@@ -190,5 +192,26 @@ public class RentalContractController {
                 List<AvailableCustomerForDepositResponse> customers = rentalContractService.getAvailableCustomers();
                 return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
                                 RentalContractMessages.GET_AVAILABLE_CUSTOMERS_SUCCESS, customers));
+        }
+
+        @PostMapping("/{id}/extend")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Gia hạn hợp đồng thuê (UC29)", description = "Kéo dài ngày kết thúc hợp đồng thuê, tạo phụ lục Amendment và kiểm tra xung đột phòng")
+        public ResponseEntity<ApiResponse<RentalContractResponse>> extendRentalContract(
+                        @PathVariable("id") UUID id,
+                        @Valid @RequestBody ExtendRentalContractRequest request) {
+                RentalContractResponse response = rentalContractService.extendRentalContract(id, request);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.EXTEND_SUCCESS, response));
+        }
+
+        @GetMapping("/{id}/amendments")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Xem danh sách phụ lục gia hạn của hợp đồng thuê (UC29)")
+        public ResponseEntity<ApiResponse<List<AmendmentResponse>>> getContractAmendments(
+                        @PathVariable("id") UUID id) {
+                List<AmendmentResponse> response = rentalContractService.getContractAmendments(id);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.GET_AMENDMENTS_SUCCESS, response));
         }
 }

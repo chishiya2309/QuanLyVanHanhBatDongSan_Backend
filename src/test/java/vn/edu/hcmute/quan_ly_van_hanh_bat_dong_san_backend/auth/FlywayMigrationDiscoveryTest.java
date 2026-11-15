@@ -29,6 +29,7 @@ class FlywayMigrationDiscoveryTest {
         });
         expected.add("19");
         assertEquals(expected,
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14"),
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
         assertEquals("db.migration.V11__customer_vehicle_management", migrations[10].getScript());

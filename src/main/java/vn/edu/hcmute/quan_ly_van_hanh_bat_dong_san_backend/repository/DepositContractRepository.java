@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.DepositContract;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.DepositStatus;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,14 @@ public interface DepositContractRepository extends JpaRepository<DepositContract
     Optional<DepositContract> findByIdAndHost_IdForUpdate(@Param("id") UUID id, @Param("hostId") UUID hostId);
 
     boolean existsByRoom_IdAndStatus(UUID roomId, DepositStatus status);
+
+    @Query("SELECT COUNT(dc) > 0 FROM DepositContract dc " +
+           "WHERE dc.room.id = :roomId AND dc.status = 'RESERVED' " +
+           "AND dc.moveInDate > :currentEndDate AND dc.moveInDate <= :newEndDate")
+    boolean existsConflictingDepositReservation(
+            @Param("roomId") UUID roomId,
+            @Param("currentEndDate") LocalDate currentEndDate,
+            @Param("newEndDate") LocalDate newEndDate);
 
     List<DepositContract> findAllByHost_IdOrderByCreatedAtDesc(UUID hostId);
 
