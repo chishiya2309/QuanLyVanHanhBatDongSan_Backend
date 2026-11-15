@@ -17,7 +17,7 @@ class FlywayMigrationDiscoveryTest {
                 .dataSource("jdbc:h2:mem:flyway-discovery-" + UUID.randomUUID(), "sa", "")
                 .load().info().all();
 
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16"),
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17"),
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
         assertEquals("db.migration.V11__customer_vehicle_management", migrations[10].getScript());
@@ -28,5 +28,7 @@ class FlywayMigrationDiscoveryTest {
         assertEquals(2066763689, migrations[14].getChecksum());
         assertEquals("V15__room_service_configuration.sql", migrations[15].getScript());
         assertEquals(1006642772, migrations[15].getChecksum());
+        assertEquals("V16__period_meter_readings.sql", migrations[16].getScript());
+        assertEquals("V17__service_usages_and_period_adjustments.sql", migrations[17].getScript());
     }
 }
