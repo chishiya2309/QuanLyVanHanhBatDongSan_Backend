@@ -18,7 +18,7 @@ class FlywayMigrationDiscoveryTest {
                 .dataSource("jdbc:h2:mem:flyway-discovery-" + UUID.randomUUID(), "sa", "")
                 .load().info().all();
 
-        var expected = new ArrayList<>(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17", "18", "19"));
+        var expected = new ArrayList<>(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17", "18", "19", "20"));
         assertEquals(expected,
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
@@ -36,5 +36,7 @@ class FlywayMigrationDiscoveryTest {
         var funding = Arrays.stream(migrations).filter(m -> "19".equals(m.getVersion().toString())).findFirst().orElseThrow();
         assertEquals("V19__funding_sources.sql", funding.getScript());
         assertEquals(595878392, funding.getChecksum());
+        var termination = Arrays.stream(migrations).filter(m -> "20".equals(m.getVersion().toString())).findFirst().orElseThrow();
+        assertEquals("V20__termination_records.sql", termination.getScript());
     }
 }

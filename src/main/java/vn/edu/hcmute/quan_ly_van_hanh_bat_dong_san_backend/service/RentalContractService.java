@@ -52,4 +52,10 @@ public interface RentalContractService {
     RentalContractResponse transferRoom(UUID id, vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TransferRoomRequest request);
 
     List<AvailableRoomForDepositResponse> getAvailableRoomsForTransfer(UUID id);
+
+    // UC31
+    vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.TerminationRecordResponse terminateRentalContract(
+            UUID id, vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TerminateRentalContractRequest request);
+
+    vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.TerminationRecordResponse getTerminationRecord(UUID id);
 }

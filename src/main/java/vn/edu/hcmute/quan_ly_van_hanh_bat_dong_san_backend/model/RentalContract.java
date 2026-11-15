@@ -103,6 +103,14 @@ public class RentalContract extends Contract {
         return this.status == RentalStatus.TERMINATED;
     }
 
+    public void terminate(LocalDate endedAt) {
+        this.status = RentalStatus.TERMINATED;
+        RoomTenancy current = getCurrentTenancy();
+        if (current != null) {
+            current.setToDate(endedAt);
+        }
+    }
+
     public void updateDraftDetails(Customer customer, BigDecimal depositRequired,
             LocalDate startDate, LocalDate endDate,
             Integer cycleMonths, Integer billingAnchor,

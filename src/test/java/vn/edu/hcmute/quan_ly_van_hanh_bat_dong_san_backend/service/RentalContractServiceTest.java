@@ -18,11 +18,13 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Co
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TerminateRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TransferRoomRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AmendmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.TerminationRecordResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictException;
@@ -56,6 +58,8 @@ class RentalContractServiceTest {
         private RoomOccupancyChecker roomOccupancyChecker;
         private AmendmentRepository amendmentRepository;
         private RoomTenancyRepository roomTenancyRepository;
+        private TerminationRecordRepository terminationRecordRepository;
+        private SettlementFinanceSyncService settlementFinanceSyncService;
 
         private RentalContractServiceImpl service;
 
@@ -80,6 +84,8 @@ class RentalContractServiceTest {
         roomOccupancyChecker = mock(RoomOccupancyChecker.class);
         amendmentRepository = mock(AmendmentRepository.class);
         roomTenancyRepository = mock(RoomTenancyRepository.class);
+        terminationRecordRepository = mock(TerminationRecordRepository.class);
+        settlementFinanceSyncService = mock(SettlementFinanceSyncService.class);
 
         service = new RentalContractServiceImpl(
                 rentalContractRepository,
@@ -92,7 +98,9 @@ class RentalContractServiceTest {
                 customerRepository,
                 roomOccupancyChecker,
                 amendmentRepository,
-                roomTenancyRepository
+                roomTenancyRepository,
+                terminationRecordRepository,
+                settlementFinanceSyncService
         );
 
         hostId = UUID.randomUUID();
@@ -1232,5 +1240,278 @@ class RentalContractServiceTest {
                 assertEquals(1, result.size());
                 assertEquals(room2Id, result.get(0).getId());
                 assertEquals("P202", result.get(0).getCode());
+        }
+
+        // =========================================================================
+        // UC31: THANH LÝ HỢP ĐỒNG THUÊ (FC-06-12 & FC-09-21)
+        // =========================================================================
+
+        @Test
+        @DisplayName("TC-UC31-01: Thanh lý hợp đồng thành công khi hoàn lại tiền cọc (refundDue > 0)")
+        void testTerminateRentalContract_Success_RefundPositive() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setContractNumber("HDT-20261115-0001");
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.now().minusMonths(6));
+                rc.setEndDate(LocalDate.now().plusMonths(6));
+                rc.setDepositRequired(new BigDecimal("5000000"));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.now().minusMonths(6));
+                currentTenancy.setToDate(rc.getEndDate());
+                rc.addTenancy(currentTenancy);
+
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("Khách trả phòng đúng hạn");
+                req.setDebtRemaining(new BigDecimal("1000000"));
+                req.setDeductionAmount(new BigDecimal("500000"));
+                req.setDeductionReason("Hỏng bóng đèn");
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(terminationRecordRepository.save(any(TerminationRecord.class)))
+                                .thenAnswer(invocation -> invocation.getArgument(0));
+
+                TerminationRecordResponse response = service.terminateRentalContract(contractId, req);
+
+                assertNotNull(response);
+                assertEquals(new BigDecimal("5000000"), response.getDepositHeld());
+                assertEquals(new BigDecimal("1000000"), response.getDebtRemaining());
+                assertEquals(new BigDecimal("500000"), response.getDeductionAmount());
+                assertEquals(new BigDecimal("3500000"), response.getRefundDue()); // 5000000 - 1000000 - 500000 = 3500000
+                assertEquals("Khách trả phòng đúng hạn", response.getReason());
+                assertEquals(SettlementStatus.CONFIRMED, response.getStatus());
+
+                // Kiểm tra trạng thái HĐ được chuyển sang TERMINATED
+                assertEquals(RentalStatus.TERMINATED, rc.getStatus());
+                assertEquals(LocalDate.now(), currentTenancy.getToDate());
+
+                // Kiểm tra giải phóng phòng về VACANT
+                verify(roomStateSyncService).syncRoomState(
+                                eq(room),
+                                eq(RoomStatus.OCCUPIED),
+                                eq(RoomStatus.VACANT),
+                                anyString(),
+                                any()
+                );
+
+                // Kiểm tra đồng bộ phân hệ tài chính
+                verify(settlementFinanceSyncService).syncSettlementFinance(any(TerminationRecord.class));
+        }
+
+        @Test
+        @DisplayName("TC-UC31-02: Thanh lý hợp đồng thành công khi khách phải nộp bù (refundDue < 0)")
+        void testTerminateRentalContract_Success_RefundNegative() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setContractNumber("HDT-20261115-0002");
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.now().minusMonths(6));
+                rc.setEndDate(LocalDate.now().plusMonths(6));
+                rc.setDepositRequired(new BigDecimal("2000000"));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.now().minusMonths(6));
+                currentTenancy.setToDate(rc.getEndDate());
+                rc.addTenancy(currentTenancy);
+
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("Khách trả phòng sớm nợ tiền nhà");
+                req.setDebtRemaining(new BigDecimal("3000000"));
+                req.setDeductionAmount(new BigDecimal("500000"));
+                req.setDeductionReason("Vỡ cửa kính");
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(terminationRecordRepository.save(any(TerminationRecord.class)))
+                                .thenAnswer(invocation -> invocation.getArgument(0));
+
+                TerminationRecordResponse response = service.terminateRentalContract(contractId, req);
+
+                assertNotNull(response);
+                assertEquals(new BigDecimal("-1500000"), response.getRefundDue()); // 2tr - 3tr - 0.5tr = -1.5tr
+                assertEquals(RentalStatus.TERMINATED, rc.getStatus());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-03: Lỗi khi bỏ trống ngày kết thúc thực tế endedAt")
+        void testTerminateRentalContract_MissingEndedAt() {
+                UUID contractId = UUID.randomUUID();
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setReason("Lý do");
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.TERMINATE_ENDED_AT_REQUIRED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-04: Lỗi khi bỏ trống lý do thanh lý")
+        void testTerminateRentalContract_MissingReason() {
+                UUID contractId = UUID.randomUUID();
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("   ");
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.TERMINATE_REASON_REQUIRED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-05: Lỗi khi tiền nợ hoặc tiền khấu trừ âm")
+        void testTerminateRentalContract_NegativeAmounts() {
+                UUID contractId = UUID.randomUUID();
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("Lý do");
+                req.setDebtRemaining(new BigDecimal("-500000"));
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.DEDUCTION_AMOUNT_INVALID, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-06: Lỗi khi có tiền khấu trừ nhưng không nhập lý do khấu trừ")
+        void testTerminateRentalContract_DeductionWithoutReason() {
+                UUID contractId = UUID.randomUUID();
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("Lý do");
+                req.setDeductionAmount(new BigDecimal("500000"));
+                req.setDeductionReason("   ");
+
+                BadRequestException ex = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.DEDUCTION_REASON_REQUIRED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-07: Lỗi khi endedAt nằm ngoài khoảng hợp lệ (trước fromDate hoặc ở tương lai)")
+        void testTerminateRentalContract_EndedAtOutOfRange() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.now().minusDays(5));
+                rc.setEndDate(LocalDate.now().plusMonths(6));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.now().minusDays(5));
+                currentTenancy.setToDate(rc.getEndDate());
+                rc.addTenancy(currentTenancy);
+
+                // Case 1: endedAt trước fromDate
+                TerminateRentalContractRequest reqBefore = new TerminateRentalContractRequest();
+                reqBefore.setEndedAt(LocalDate.now().minusDays(10));
+                reqBefore.setReason("Lý do");
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                BadRequestException ex1 = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, reqBefore));
+                assertEquals(RentalContractMessages.TERMINATE_ENDED_AT_INVALID, ex1.getMessage());
+
+                // Case 2: endedAt ở tương lai
+                TerminateRentalContractRequest reqFuture = new TerminateRentalContractRequest();
+                reqFuture.setEndedAt(LocalDate.now().plusDays(2));
+                reqFuture.setReason("Lý do");
+
+                BadRequestException ex2 = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, reqFuture));
+                assertEquals(RentalContractMessages.TERMINATE_ENDED_AT_INVALID, ex2.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-08: Lỗi khi hợp đồng đã thanh lý trước đó")
+        void testTerminateRentalContract_AlreadyTerminated() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.TERMINATED);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("Lý do");
+
+                ConflictException ex = assertThrows(ConflictException.class,
+                                () -> service.terminateRentalContract(contractId, req));
+                assertEquals(RentalContractMessages.TERMINATE_ALREADY_TERMINATED, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-09: Lấy biên bản thanh lý thành công")
+        void testGetTerminationRecord_Success() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.TERMINATED);
+
+                TerminationRecord record = TerminationRecord.builder()
+                                .id(UUID.randomUUID())
+                                .rentalContract(rc)
+                                .depositHeld(new BigDecimal("5000000"))
+                                .debtRemaining(BigDecimal.ZERO)
+                                .deductionAmount(BigDecimal.ZERO)
+                                .refundDue(new BigDecimal("5000000"))
+                                .reason("Thanh lý đúng hạn")
+                                .status(SettlementStatus.CONFIRMED)
+                                .recordedAt(java.time.Instant.now())
+                                .createdBy(actorAccount)
+                                .build();
+
+                when(rentalContractRepository.findByIdAndHost_Id(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(terminationRecordRepository.findByRentalContract_Id(contractId))
+                                .thenReturn(Optional.of(record));
+
+                TerminationRecordResponse response = service.getTerminationRecord(contractId);
+
+                assertNotNull(response);
+                assertEquals(new BigDecimal("5000000"), response.getRefundDue());
+                assertEquals("Thanh lý đúng hạn", response.getReason());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-10: Lấy biên bản thanh lý không tìm thấy (404)")
+        void testGetTerminationRecord_NotFound() {
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+
+                when(rentalContractRepository.findByIdAndHost_Id(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(terminationRecordRepository.findByRentalContract_Id(contractId))
+                                .thenReturn(Optional.empty());
+
+                ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                                () -> service.getTerminationRecord(contractId));
+                assertEquals(RentalContractMessages.TERMINATION_RECORD_NOT_FOUND, ex.getMessage());
         }
 }
