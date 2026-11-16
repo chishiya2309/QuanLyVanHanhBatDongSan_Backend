@@ -39,16 +39,6 @@ public class CustomerLookupRepository {
             """;
     private static final String STARTED = "rc.status<>'DRAFT' and t.from_date<=:today";
     private static final String CURRENT_STAY = "rc.status='ACTIVE' and t.from_date<=:today and (t.to_date is null or t.to_date>:today)";
-    // A contract deadline is never evidence of checkout. A successor or settlement can be.
-    private static final String CLOSED = """
-            (exists (select 1 from room_tenancies successor
-                     where successor.rental_contract_id=rc.id and successor.id<>t.id
-                     and successor.from_date=t.to_date and successor.from_date<=:today)
-             or (rc.status='TERMINATED' and exists (select 1 from termination_records tr
-                     where tr.rental_contract_id=rc.id and tr.status in ('CONFIRMED','SETTLED')
-                     and tr.ended_at=t.to_date)))
-            """;
-
     public void requireRoom(UUID hostId, UUID roomId) {
         if (roomId == null) return;
         long count = query("""
@@ -95,8 +85,8 @@ public class CustomerLookupRepository {
                 or (t.to_date is null and rc.status<>'ACTIVE')
                 or (rc.status='ACTIVE' and exists (select 1 from termination_records tr
                     where tr.rental_contract_id=rc.id and tr.status in ('CONFIRMED','SETTLED') and tr.ended_at<=:today))
-                or (t.to_date is not null and (t.to_date<t.from_date or t.to_date>:today or not
-                """ + CLOSED + "))";
+                or (t.to_date is not null and t.to_date<t.from_date)
+                """;
         if (exists(source + " and (rc.id is null or (rc.status<>'DRAFT' and t.id is not null"
                 + " and (t.from_date is null or t.from_date<=:today) and (" + invalid + ")))", parameters))
             throw new CustomerLookupFailure();

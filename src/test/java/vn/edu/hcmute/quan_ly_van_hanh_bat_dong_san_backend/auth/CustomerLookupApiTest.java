@@ -107,7 +107,7 @@ class CustomerLookupApiTest extends CustomerApiTest {
         Cookie cookie = login(host("owner")); UUID c = create(cookie, "Moving");
         UUID a = room(c, "A"), b = room(c, "B"), contract = contract(c, "ACTIVE");
         UUID oldStay = tenancy(contract, a, today().minusDays(20), today());
-        UUID newStay = tenancy(contract, b, today(), null);
+        UUID newStay = tenancy(contract, b, today(), today().plusDays(60));
         mvc.perform(get(SEARCH).cookie(cookie).param("roomId", a.toString())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(1)).andExpect(jsonPath("$.data.content[0].rentals.length()").value(2));
         mvc.perform(get(SEARCH).cookie(cookie).param("roomId", a.toString()).param("mode", "CURRENT"))
@@ -117,7 +117,7 @@ class CustomerLookupApiTest extends CustomerApiTest {
                 .andExpect(jsonPath("$.data.content[0].rentals[0].tenancyId").value(newStay.toString()));
         history(cookie, c).andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(2))
                 .andExpect(jsonPath("$.data.items[0].roomId").value(b.toString()))
-                .andExpect(jsonPath("$.data.items[0].toDate").isEmpty()).andExpect(jsonPath("$.data.items[0].current").value(true))
+                .andExpect(jsonPath("$.data.items[0].toDate").value(today().plusDays(60).toString())).andExpect(jsonPath("$.data.items[0].current").value(true))
                 .andExpect(jsonPath("$.data.items[1].tenancyId").value(oldStay.toString()))
                 .andExpect(jsonPath("$.data.items[1].roomId").value(a.toString()))
                 .andExpect(jsonPath("$.data.items[1].toDate").value(today().toString()))
@@ -137,7 +137,9 @@ class CustomerLookupApiTest extends CustomerApiTest {
     @Test void draftsDepositsAndFutureStaysAreNotRentalHistory() throws Exception {
         Cookie cookie = login(host("owner")); UUID c = create(cookie, "Planned"), r = room(c, "A");
         tenancy(contract(c, "DRAFT"), r, today().minusDays(10), today().plusDays(20));
-        tenancy(contract(c, "ACTIVE"), r, today().plusDays(1), null);
+        tenancy(contract(c, "ACTIVE"), r, today().plusDays(1), today().plusDays(60));
+        search(cookie, ALL).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].rentals").isEmpty());
         UUID deposit = UUID.randomUUID();
         jdbc.update("insert into contracts(id,host_id,customer_id,contract_number,contract_type,created_at,updated_at) values(?,?,?,?, 'DEPOSIT',current_timestamp,current_timestamp)",
                 deposit, hostId(c), c, "D-" + deposit);
@@ -145,22 +147,38 @@ class CustomerLookupApiTest extends CustomerApiTest {
         search(cookie, CURRENT).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(0));
     }
 
-    @ParameterizedTest @ValueSource(ints = {-1, 30})
-    void deadlineWithoutActualClosureEvidenceIsNotGuessedOrSilentlyDropped(int endOffset) throws Exception {
-        Cookie cookie = login(host("owner")); UUID c = create(cookie, "Ambiguous"), contract = contract(c, "ACTIVE");
+    @ParameterizedTest @ValueSource(ints = {-1, 0, 30})
+    void contractDeadlineIsAcceptedAndCurrentModeUsesExclusiveEndDate(int endOffset) throws Exception {
+        Cookie cookie = login(host("owner")); UUID c = create(cookie, "Scheduled"), contract = contract(c, "ACTIVE");
         LocalDate deadline = today().plusDays(endOffset);
         jdbc.update("update rental_contracts set end_date=? where id=?", deadline, contract);
         tenancy(contract, room(c, "A"), today().minusDays(30), deadline);
-        for (var mode : List.of(ALL, CURRENT)) search(cookie, mode).andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("RENTAL_DATA_INCONSISTENT")).andExpect(jsonPath("$.data").doesNotExist());
-        history(cookie, c).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("RENTAL_DATA_INCONSISTENT"));
-        mvc.perform(get(SEARCH).cookie(cookie).param("q", "unrelated")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(0));
+        search(cookie, ALL).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].rentals[0].toDate").value(deadline.toString()));
+        search(cookie, CURRENT).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(endOffset > 0 ? 1 : 0));
+        history(cookie, c).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].toDate").value(deadline.toString()))
+                .andExpect(jsonPath("$.data.items[0].current").value(endOffset > 0));
     }
 
-    @Test void ambiguousCustomerBeyondRequestedPageStillPreventsMisleadingCount() throws Exception {
+    @Test void extensionMakesAnExpiredIntervalCurrentOnTheNextLookup() throws Exception {
+        Cookie cookie = login(host("owner")); UUID c = create(cookie, "Extended"), contract = contract(c, "ACTIVE");
+        UUID stay = tenancy(contract, room(c, "A"), today().minusDays(30), today());
+        search(cookie, CURRENT).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(0));
+        LocalDate extended = today().plusDays(90);
+        jdbc.update("update rental_contracts set end_date=? where id=?", extended, contract);
+        jdbc.update("update room_tenancies set to_date=? where id=?", extended, stay);
+        search(cookie, CURRENT).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].rentals[0].toDate").value(extended.toString()));
+        history(cookie, c).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].current").value(true));
+    }
+
+    @Test void invalidIntervalBeyondRequestedPageStillPreventsMisleadingCount() throws Exception {
         Cookie cookie = login(host("owner")); create(cookie, "A-valid"); UUID c = create(cookie, "Z-ambiguous");
-        tenancy(contract(c, "ACTIVE"), room(c, "A"), today().minusDays(30), today().plusDays(30));
+        tenancy(contract(c, "ACTIVE"), room(c, "A"), today().minusDays(30), today().minusDays(31));
+        history(cookie, c).andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("RENTAL_DATA_INCONSISTENT"));
         mvc.perform(get(SEARCH).cookie(cookie).param("size", "1")).andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("RENTAL_DATA_INCONSISTENT"));
     }
