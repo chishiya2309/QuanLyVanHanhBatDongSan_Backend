@@ -13,5 +13,6 @@
 - [UC37 – Ghi và kiểm tra chỉ số theo kỳ, batch và tiến độ](docs/UC37.md)
 - [Khắc phục UC36 trùng migration V14 với UC29](docs/uc36-migration-collision.md)
 - [UC21 – Hồ sơ Customer, phương tiện, phân trang và version riêng](docs/UC21.md)
+- [UC22 – Tra cứu Customer, phòng đang thuê và lịch sử lưu trú thực tế](docs/UC22.md)
 - [Khôi phục lịch sử Flyway UC21 khi database đã có V13](docs/flyway-history-recovery.md)
 - [Sửa hai migration trùng V11 sau merge UC24](docs/flyway-version-collision.md)
