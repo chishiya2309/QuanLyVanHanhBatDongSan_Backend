@@ -139,6 +139,14 @@ public class HandoverServiceImpl implements HandoverService {
 
         HandoverType type = request.getType() != null ? request.getType() : HandoverType.MOVE_IN;
 
+        // Nếu đã có bản nháp chưa xác nhận cho lượt ở này, tái sử dụng và cập nhật bản nháp
+        Optional<HandoverReport> existingDraft = handoverReportRepository
+                .findFirstByRoomTenancy_IdAndTypeOrderByRecordedAtDesc(currentTenancy.getId(), type)
+                .filter(r -> !r.isConfirmed());
+        if (existingDraft.isPresent()) {
+            return updateDraftHandoverReport(contractId, existingDraft.get().getId(), request);
+        }
+
         // 3. Kiểm tra nếu đã có biên bản MOVE_IN xác nhận
         if (type == HandoverType.MOVE_IN &&
                 handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(currentTenancy.getId(), HandoverType.MOVE_IN)) {
@@ -265,19 +273,33 @@ public class HandoverServiceImpl implements HandoverService {
 
         report.setOccurredAt(occurredAt);
         report.setRoomCondition(request.getRoomCondition());
-        report.clearSnapshots();
 
+        // Đồng bộ danh sách tài sản (update in-place để tránh duplicate key constraint uk_handover_report_asset)
+        Set<UUID> inputAssetIds = new HashSet<>();
         if (request.getAssetItems() != null) {
             for (AssetConditionInput input : request.getAssetItems()) {
+                inputAssetIds.add(input.getAssetId());
                 Asset asset = assetRepository.findByIdAndHostId(input.getAssetId(), hostId)
                         .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài sản: " + input.getAssetId()));
 
-                HandoverAssetCondition condition = HandoverAssetCondition.builder()
-                        .asset(asset)
-                        .condition(input.getCondition())
-                        .note(input.getNote())
-                        .build();
-                report.addAssetCondition(condition);
+                HandoverAssetCondition existing = (report.getAssetConditions() != null)
+                        ? report.getAssetConditions().stream()
+                                .filter(c -> c.getAsset() != null && c.getAsset().getId().equals(input.getAssetId()))
+                                .findFirst()
+                                .orElse(null)
+                        : null;
+
+                if (existing != null) {
+                    existing.setCondition(input.getCondition());
+                    existing.setNote(input.getNote());
+                } else {
+                    HandoverAssetCondition condition = HandoverAssetCondition.builder()
+                            .asset(asset)
+                            .condition(input.getCondition())
+                            .note(input.getNote())
+                            .build();
+                    report.addAssetCondition(condition);
+                }
 
                 if (isConfirming) {
                     AssetPlacement placement = roomPlacements.stream()
@@ -292,18 +314,36 @@ public class HandoverServiceImpl implements HandoverService {
                 }
             }
         }
+        if (report.getAssetConditions() != null) {
+            report.getAssetConditions().removeIf(c -> c.getAsset() == null || !inputAssetIds.contains(c.getAsset().getId()));
+        }
 
+        // Đồng bộ danh sách chỉ số dịch vụ đo đếm (update in-place để tránh duplicate key constraint uk_handover_report_service)
+        Set<UUID> inputServiceIds = new HashSet<>();
         if (request.getMeterItems() != null) {
             for (MeterSnapshotInput input : request.getMeterItems()) {
+                inputServiceIds.add(input.getServiceId());
                 CatalogService service = catalogServiceRepository.findByIdAndHostId(input.getServiceId(), hostId)
                         .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dịch vụ: " + input.getServiceId()));
 
-                HandoverMeterSnapshot snapshot = HandoverMeterSnapshot.builder()
-                        .service(service)
-                        .indexValue(input.getIndexValue())
-                        .recordedAt(occurredAt)
-                        .build();
-                report.addMeterSnapshot(snapshot);
+                HandoverMeterSnapshot existing = (report.getMeterSnapshots() != null)
+                        ? report.getMeterSnapshots().stream()
+                                .filter(s -> s.getService() != null && s.getService().getId().equals(input.getServiceId()))
+                                .findFirst()
+                                .orElse(null)
+                        : null;
+
+                if (existing != null) {
+                    existing.setIndexValue(input.getIndexValue());
+                    existing.setRecordedAt(occurredAt);
+                } else {
+                    HandoverMeterSnapshot snapshot = HandoverMeterSnapshot.builder()
+                            .service(service)
+                            .indexValue(input.getIndexValue())
+                            .recordedAt(occurredAt)
+                            .build();
+                    report.addMeterSnapshot(snapshot);
+                }
 
                 if (isConfirming) {
                     if (service.getSystemCode() == CatalogSystemCode.ELECTRICITY ||
@@ -315,6 +355,9 @@ public class HandoverServiceImpl implements HandoverService {
                     }
                 }
             }
+        }
+        if (report.getMeterSnapshots() != null) {
+            report.getMeterSnapshots().removeIf(s -> s.getService() == null || !inputServiceIds.contains(s.getService().getId()));
         }
 
         if (isConfirming) {

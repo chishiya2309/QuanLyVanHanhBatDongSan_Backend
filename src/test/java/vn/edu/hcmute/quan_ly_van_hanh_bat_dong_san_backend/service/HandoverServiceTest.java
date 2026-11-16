@@ -447,4 +447,74 @@ class HandoverServiceTest {
         assertEquals(1, template.getAvailableAssets().size());
         assertEquals(2, template.getAvailableServices().size());
     }
+
+    @Test
+    @DisplayName("TC-UC32-13: Cập nhật và xác nhận bản nháp đã có snapshot thành công, cập nhật in-place")
+    void testUpdateDraft_Confirmed_Success() {
+        UUID reportId = UUID.randomUUID();
+        HandoverReport draftReport = HandoverReport.builder()
+                .id(reportId)
+                .roomTenancy(tenancy)
+                .type(HandoverType.MOVE_IN)
+                .occurredAt(Instant.now().minusSeconds(3600))
+                .roomCondition("Khảo sát ban đầu")
+                .confirmed(false)
+                .build();
+
+        // Gắn snapshot cũ
+        HandoverAssetCondition oldCondition = HandoverAssetCondition.builder()
+                .id(UUID.randomUUID())
+                .asset(asset1)
+                .condition(AssetState.GOOD)
+                .note("Cũ")
+                .build();
+        draftReport.addAssetCondition(oldCondition);
+
+        HandoverMeterSnapshot oldMeter = HandoverMeterSnapshot.builder()
+                .id(UUID.randomUUID())
+                .service(electricityService)
+                .indexValue(new BigDecimal("100.0"))
+                .build();
+        draftReport.addMeterSnapshot(oldMeter);
+
+        when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(handoverReportRepository.findById(reportId)).thenReturn(Optional.of(draftReport));
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_IN)).thenReturn(false);
+        when(assetPlacementRepository.effectiveForRoom(eq(roomId), eq(hostId), any(Instant.class))).thenReturn(List.of(placement1));
+
+        when(assetRepository.findByIdAndHostId(assetId, hostId)).thenReturn(Optional.of(asset1));
+        when(catalogServiceRepository.findByIdAndHostId(elecId, hostId)).thenReturn(Optional.of(electricityService));
+        when(catalogServiceRepository.findByIdAndHostId(waterId, hostId)).thenReturn(Optional.of(waterService));
+        when(handoverReportRepository.save(any(HandoverReport.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CreateHandoverReportRequest req = CreateHandoverReportRequest.builder()
+                .type(HandoverType.MOVE_IN)
+                .occurredAt(Instant.now())
+                .roomCondition("Phòng hoàn thiện đẹp")
+                .confirmed(true)
+                .assetItems(List.of(AssetConditionInput.builder()
+                        .assetId(assetId)
+                        .condition(AssetState.GOOD)
+                        .note("Máy lạnh chạy êm")
+                        .build()))
+                .meterItems(List.of(
+                        MeterSnapshotInput.builder().serviceId(elecId).indexValue(new BigDecimal("115.0")).build(),
+                        MeterSnapshotInput.builder().serviceId(waterId).indexValue(new BigDecimal("20.0")).build()
+                ))
+                .build();
+
+        HandoverReportResponse res = handoverService.updateDraftHandoverReport(contractId, reportId, req);
+
+        assertNotNull(res);
+        assertTrue(res.isConfirmed());
+        assertEquals("Phòng hoàn thiện đẹp", res.getRoomCondition());
+        assertEquals(new BigDecimal("115.0"), tenancy.getStartElectricityIndex());
+        assertEquals(new BigDecimal("20.0"), tenancy.getStartWaterIndex());
+        // Điện cũ được cập nhật in-place, không tạo thêm phần tử trùng serviceId
+        assertEquals(2, draftReport.getMeterSnapshots().size());
+        assertEquals(oldMeter.getId(), draftReport.getMeterSnapshots().stream()
+                .filter(s -> s.getService().getId().equals(elecId)).findFirst().get().getId());
+        verify(handoverReportRepository, times(1)).save(draftReport);
+        verify(roomTenancyRepository, times(1)).save(tenancy);
+    }
 }
