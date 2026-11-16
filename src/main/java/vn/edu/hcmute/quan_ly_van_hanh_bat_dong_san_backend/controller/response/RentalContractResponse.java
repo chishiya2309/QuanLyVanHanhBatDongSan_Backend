@@ -57,8 +57,9 @@ public class RentalContractResponse {
                 ? rc.getAmendments().stream().map(AmendmentResponse::from).collect(Collectors.toList())
                 : Collections.emptyList();
 
-        // Lấy lượt ở mới nhất làm thông tin phòng hiện tại
-        RoomTenancyResponse currentTenancy = tenancyResponses.isEmpty() ? null : tenancyResponses.get(tenancyResponses.size() - 1);
+        // Lấy lượt ở đang hiệu lực làm thông tin phòng hiện tại
+        var currentTenancyModel = rc.getCurrentTenancy();
+        RoomTenancyResponse currentTenancy = currentTenancyModel != null ? RoomTenancyResponse.from(currentTenancyModel) : null;
 
         return RentalContractResponse.builder()
                 .id(rc.getId())

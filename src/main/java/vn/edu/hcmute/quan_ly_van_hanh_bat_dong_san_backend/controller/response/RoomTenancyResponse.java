@@ -21,6 +21,11 @@ public class RoomTenancyResponse {
     private LocalDate fromDate;
     private LocalDate toDate;
     private BigDecimal rent;
+    private BigDecimal startElectricityIndex;
+    private BigDecimal startWaterIndex;
+    private BigDecimal endElectricityIndex;
+    private BigDecimal endWaterIndex;
+    private String handoverNote;
 
     public static RoomTenancyResponse from(RoomTenancy tenancy) {
         if (tenancy == null) {
@@ -38,6 +43,11 @@ public class RoomTenancyResponse {
                 .fromDate(tenancy.getFromDate())
                 .toDate(tenancy.getToDate())
                 .rent(tenancy.getRent())
+                .startElectricityIndex(tenancy.getStartElectricityIndex())
+                .startWaterIndex(tenancy.getStartWaterIndex())
+                .endElectricityIndex(tenancy.getEndElectricityIndex())
+                .endWaterIndex(tenancy.getEndWaterIndex())
+                .handoverNote(tenancy.getHandoverNote())
                 .build();
     }
 }

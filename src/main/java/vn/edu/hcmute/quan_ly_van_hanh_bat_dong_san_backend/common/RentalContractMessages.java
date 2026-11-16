@@ -41,4 +41,25 @@ public final class RentalContractMessages {
     public static final String EXTEND_TERMINATED_CONTRACT = "Hợp đồng thuê đã thanh lý, không thể gia hạn. Vui lòng lập hợp đồng mới nếu khách có nhu cầu thuê tiếp";
     public static final String ROOM_CONFLICT_IN_EXTENSION = "Không thể gia hạn: Phòng đã có lịch giữ chỗ/thuê trong khoảng thời gian gia hạn mới. Vui lòng kiểm tra lại lịch phòng";
     public static final String GET_AMENDMENTS_SUCCESS = "Tải danh sách phụ lục gia hạn thành công";
+    public static final String TRANSFER_ROOM_SUCCESS = "Chuyển phòng thuê thành công";
+    public static final String TRANSFER_ROOM_REQUIRED = "Vui lòng chọn phòng mới cần chuyển đến";
+    public static final String TRANSFER_DATE_REQUIRED = "Vui lòng chọn ngày chuyển phòng";
+    public static final String RENT_INVALID = "Giá thuê phòng mới phải lớn hơn 0";
+    public static final String ROOM_NOT_FOUND = "Phòng mới không tồn tại hoặc không thuộc quyền quản lý";
+    public static final String TRANSFER_TERMINATED_CONTRACT = "Hợp đồng thuê đã thanh lý, không thể chuyển phòng. Vui lòng lập hợp đồng mới nếu khách có nhu cầu thuê tiếp";
+    public static final String TRANSFER_SAME_ROOM = "Phòng mới được chọn phải khác với phòng hiện tại đang thuê";
+    public static final String TRANSFER_DATE_OUT_OF_RANGE = "Ngày chuyển phòng phải nằm trong thời hạn hiệu lực của hợp đồng thuê";
+    public static final String ROOM_CONFLICT_IN_TRANSFER = "Phòng mới được chọn đã có lịch giữ chỗ/thuê trong khoảng thời gian hiệu lực của hợp đồng. Vui lòng chọn phòng khác";
+    public static final String TRANSFER_AVAILABLE_ROOMS_SUCCESS = "Tải danh sách phòng khả dụng để chuyển thành công";
+
+    // UC31: Thanh lý hợp đồng thuê
+    public static final String TERMINATE_SUCCESS = "Thanh lý hợp đồng thuê thành công";
+    public static final String GET_TERMINATION_RECORD_SUCCESS = "Lấy thông tin biên bản thanh lý thành công";
+    public static final String TERMINATE_ALREADY_TERMINATED = "Hợp đồng thuê đã được thanh lý trước đó";
+    public static final String TERMINATE_REASON_REQUIRED = "Vui lòng nhập lý do thanh lý hợp đồng";
+    public static final String TERMINATE_ENDED_AT_REQUIRED = "Vui lòng chọn ngày kết thúc thực tế";
+    public static final String TERMINATE_ENDED_AT_INVALID = "Ngày kết thúc không hợp lệ (phải từ ngày nhận phòng đến hiện tại)";
+    public static final String DEDUCTION_AMOUNT_INVALID = "Số tiền khấu trừ hoặc công nợ không được âm";
+    public static final String DEDUCTION_REASON_REQUIRED = "Vui lòng nhập diễn giải lý do khấu trừ khi có phát sinh chi phí bồi thường";
+    public static final String TERMINATION_RECORD_NOT_FOUND = "Không tìm thấy biên bản thanh lý của hợp đồng này";
 }

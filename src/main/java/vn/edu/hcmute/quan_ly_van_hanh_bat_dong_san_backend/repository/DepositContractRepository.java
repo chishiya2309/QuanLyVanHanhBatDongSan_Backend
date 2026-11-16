@@ -36,6 +36,14 @@ public interface DepositContractRepository extends JpaRepository<DepositContract
             @Param("currentEndDate") LocalDate currentEndDate,
             @Param("newEndDate") LocalDate newEndDate);
 
+    @Query("SELECT COUNT(dc) > 0 FROM DepositContract dc " +
+           "WHERE dc.room.id = :roomId AND dc.status = 'RESERVED' " +
+           "AND dc.moveInDate >= :startDate AND dc.moveInDate <= :endDate")
+    boolean existsConflictingDepositReservationInPeriod(
+            @Param("roomId") UUID roomId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
     List<DepositContract> findAllByHost_IdOrderByCreatedAtDesc(UUID hostId);
 
     Page<DepositContract> findAllByHost_Id(UUID hostId, Pageable pageable);

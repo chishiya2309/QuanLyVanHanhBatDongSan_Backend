@@ -37,10 +37,10 @@ public class ExpiringRentalContractResponse {
     private Instant createdAt;
 
     public static ExpiringRentalContractResponse from(RentalContract rc, LocalDate today) {
-        if (rc == null) return null;
+        if (rc == null)
+            return null;
         var customer = rc.getCustomer();
-        var tenancies = rc.getTenancies();
-        var currentTenancy = (tenancies != null && !tenancies.isEmpty()) ? tenancies.get(tenancies.size() - 1) : null;
+        var currentTenancy = rc.getCurrentTenancy();
         var room = currentTenancy != null ? currentTenancy.getRoom() : null;
         var floor = room != null ? room.getFloor() : null;
         var building = floor != null ? floor.getBuilding() : null;
@@ -80,4 +80,3 @@ public class ExpiringRentalContractResponse {
                 .build();
     }
 }
-
