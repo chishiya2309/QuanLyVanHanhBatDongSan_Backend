@@ -65,6 +65,13 @@ public class HandoverReportResponse {
     @Builder.Default
     private List<HandoverMeterItemResponse> meterItems = new ArrayList<>();
 
+    @Schema(description = "Tóm tắt danh sách tài sản suy giảm phẩm cấp / hư hỏng để phục vụ khấu trừ đền bù (UC31)")
+    private String damagedAssetsSummary;
+
+    @Schema(description = "Chi tiết tiêu thụ công tơ dịch vụ đo đếm giữa nhận và trả phòng")
+    @Builder.Default
+    private List<MeterConsumptionResponse> meterConsumptions = new ArrayList<>();
+
     public static HandoverReportResponse fromEntity(HandoverReport report) {
         if (report == null) return null;
         var tenancy = report.getRoomTenancy();

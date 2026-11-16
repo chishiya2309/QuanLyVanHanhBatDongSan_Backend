@@ -24,6 +24,10 @@ public interface HandoverReportRepository extends JpaRepository<HandoverReport, 
 
     Optional<HandoverReport> findFirstByRoomTenancy_IdAndTypeOrderByRecordedAtDesc(UUID roomTenancyId, HandoverType type);
 
+    Optional<HandoverReport> findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(UUID roomTenancyId, HandoverType type);
+
+    Optional<HandoverReport> findFirstByRoomTenancy_IdAndTypeAndConfirmedFalseOrderByRecordedAtDesc(UUID roomTenancyId, HandoverType type);
+
     @Query("SELECT hr FROM HandoverReport hr " +
            "JOIN hr.roomTenancy rt " +
            "WHERE rt.rentalContract.id = :contractId " +

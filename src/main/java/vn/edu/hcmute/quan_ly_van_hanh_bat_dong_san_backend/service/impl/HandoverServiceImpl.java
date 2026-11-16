@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AssetState;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CatalogSystemCode;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChargeMethod;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
@@ -22,7 +23,9 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.HandoverServi
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -56,12 +59,20 @@ public class HandoverServiceImpl implements HandoverService {
         HandoverType targetType = type != null ? type : HandoverType.MOVE_IN;
         boolean hasConfirmedMoveIn = handoverReportRepository
                 .existsByRoomTenancy_IdAndTypeAndConfirmedTrue(currentTenancy.getId(), HandoverType.MOVE_IN);
+        boolean hasConfirmedMoveOut = handoverReportRepository
+                .existsByRoomTenancy_IdAndTypeAndConfirmedTrue(currentTenancy.getId(), HandoverType.MOVE_OUT);
+
+        HandoverReport confirmedMoveInReport = handoverReportRepository
+                .findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(currentTenancy.getId(), HandoverType.MOVE_IN)
+                .orElse(null);
 
         Optional<HandoverReport> latestReport = handoverReportRepository
                 .findFirstByRoomTenancy_IdAndTypeOrderByRecordedAtDesc(currentTenancy.getId(), targetType);
 
-        HandoverReportResponse draftReport = latestReport.filter(r -> !r.isConfirmed()).map(HandoverReportResponse::fromEntity).orElse(null);
-        HandoverReportResponse confirmedReport = latestReport.filter(HandoverReport::isConfirmed).map(HandoverReportResponse::fromEntity).orElse(null);
+        HandoverReportResponse draftReport = latestReport.filter(r -> !r.isConfirmed())
+                .map(r -> toReportResponse(r, confirmedMoveInReport)).orElse(null);
+        HandoverReportResponse confirmedReport = latestReport.filter(HandoverReport::isConfirmed)
+                .map(r -> toReportResponse(r, confirmedMoveInReport)).orElse(null);
 
         // Available Assets in Room
         List<AvailableAssetItemResponse> availableAssets = new ArrayList<>();
@@ -70,11 +81,29 @@ public class HandoverServiceImpl implements HandoverService {
                     currentTenancy.getRoom().getId(), hostId, Instant.now());
             for (AssetPlacement p : placements) {
                 Asset a = p.getAsset();
+                AssetState initialCondition = null;
+                String initialNote = null;
+                if (confirmedMoveInReport != null && confirmedMoveInReport.getAssetConditions() != null) {
+                    for (HandoverAssetCondition ac : confirmedMoveInReport.getAssetConditions()) {
+                        if (ac.getAsset() != null && ac.getAsset().getId().equals(a.getId())) {
+                            initialCondition = ac.getCondition();
+                            initialNote = ac.getNote();
+                            break;
+                        }
+                    }
+                }
+                if (initialCondition == null) {
+                    initialCondition = p.getConditionAtStart() != null ? p.getConditionAtStart() : a.getCondition();
+                    initialNote = a.getNote();
+                }
+
                 availableAssets.add(AvailableAssetItemResponse.builder()
                         .assetId(a.getId())
                         .assetName(a.getName())
                         .currentCondition(a.getCondition())
                         .note(a.getNote())
+                        .initialCondition(initialCondition)
+                        .initialNote(initialNote)
                         .build());
             }
         }
@@ -83,12 +112,11 @@ public class HandoverServiceImpl implements HandoverService {
         List<AvailableServiceItemResponse> availableServices = new ArrayList<>();
         List<CatalogService> meteredServices = catalogServiceRepository.findAllByHostIdAndMethodOrderByNameAsc(hostId, ChargeMethod.METERED);
         for (CatalogService s : meteredServices) {
-            BigDecimal initial = BigDecimal.ZERO;
-            if (s.getSystemCode() == CatalogSystemCode.ELECTRICITY && currentTenancy.getStartElectricityIndex() != null) {
-                initial = currentTenancy.getStartElectricityIndex();
-            } else if (s.getSystemCode() == CatalogSystemCode.WATER && currentTenancy.getStartWaterIndex() != null) {
-                initial = currentTenancy.getStartWaterIndex();
+            BigDecimal initial = findInitialMeterIndex(s.getId(), confirmedMoveInReport, currentTenancy);
+            if (initial == null && targetType == HandoverType.MOVE_IN) {
+                initial = BigDecimal.ZERO;
             }
+
             availableServices.add(AvailableServiceItemResponse.builder()
                     .serviceId(s.getId())
                     .serviceName(s.getName())
@@ -109,6 +137,8 @@ public class HandoverServiceImpl implements HandoverService {
                 .startDate(contract.getStartDate())
                 .endDate(contract.getEndDate())
                 .hasConfirmedMoveIn(hasConfirmedMoveIn)
+                .hasConfirmedMoveOut(hasConfirmedMoveOut)
+                .confirmedMoveInReport(confirmedMoveInReport != null ? HandoverReportResponse.fromEntity(confirmedMoveInReport) : null)
                 .draftReport(draftReport)
                 .confirmedReport(confirmedReport)
                 .availableAssets(availableAssets)
@@ -147,20 +177,23 @@ public class HandoverServiceImpl implements HandoverService {
             return updateDraftHandoverReport(contractId, existingDraft.get().getId(), request);
         }
 
-        // 3. Kiểm tra nếu đã có biên bản MOVE_IN xác nhận
-        if (type == HandoverType.MOVE_IN &&
-                handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(currentTenancy.getId(), HandoverType.MOVE_IN)) {
+        // 3. Kiểm tra nếu đã có biên bản cùng loại xác nhận
+        if (handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(currentTenancy.getId(), type)) {
             throw new ConflictException(RentalContractMessages.HANDOVER_ALREADY_CONFIRMED);
         }
 
         boolean isConfirming = Boolean.TRUE.equals(request.getConfirmed());
         Instant occurredAt = request.getOccurredAt() != null ? request.getOccurredAt() : Instant.now();
 
-        // 4. Validate các điều kiện khi confirmed = true
+        HandoverReport confirmedMoveIn = (type == HandoverType.MOVE_OUT)
+                ? handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(currentTenancy.getId(), HandoverType.MOVE_IN).orElse(null)
+                : null;
+
+        // 4. Validate các điều kiện
         List<AssetPlacement> roomPlacements = assetPlacementRepository.effectiveForRoom(
                 currentTenancy.getRoom().getId(), hostId, occurredAt);
 
-        validateHandoverDetails(request, isConfirming, roomPlacements);
+        validateHandoverDetails(request, isConfirming, roomPlacements, type, currentTenancy, confirmedMoveIn);
 
         // 5. Tạo HandoverReport
         HandoverReport report = HandoverReport.builder()
@@ -216,10 +249,18 @@ public class HandoverServiceImpl implements HandoverService {
                 if (isConfirming) {
                     if (service.getSystemCode() == CatalogSystemCode.ELECTRICITY ||
                             (service.getName() != null && service.getName().toLowerCase().contains("điện"))) {
-                        currentTenancy.setStartElectricityIndex(input.getIndexValue());
+                        if (type == HandoverType.MOVE_OUT) {
+                            currentTenancy.setEndElectricityIndex(input.getIndexValue());
+                        } else {
+                            currentTenancy.setStartElectricityIndex(input.getIndexValue());
+                        }
                     } else if (service.getSystemCode() == CatalogSystemCode.WATER ||
                             (service.getName() != null && service.getName().toLowerCase().contains("nước"))) {
-                        currentTenancy.setStartWaterIndex(input.getIndexValue());
+                        if (type == HandoverType.MOVE_OUT) {
+                            currentTenancy.setEndWaterIndex(input.getIndexValue());
+                        } else {
+                            currentTenancy.setStartWaterIndex(input.getIndexValue());
+                        }
                     }
                 }
             }
@@ -230,7 +271,7 @@ public class HandoverServiceImpl implements HandoverService {
         }
 
         HandoverReport saved = handoverReportRepository.save(report);
-        return HandoverReportResponse.fromEntity(saved);
+        return toReportResponse(saved, confirmedMoveIn);
     }
 
     @Override
@@ -261,15 +302,19 @@ public class HandoverServiceImpl implements HandoverService {
         boolean isConfirming = Boolean.TRUE.equals(request.getConfirmed());
         Instant occurredAt = request.getOccurredAt() != null ? request.getOccurredAt() : report.getOccurredAt();
 
-        if (isConfirming && report.getType() == HandoverType.MOVE_IN &&
-                handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancy.getId(), HandoverType.MOVE_IN)) {
+        if (isConfirming &&
+                handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancy.getId(), report.getType())) {
             throw new ConflictException(RentalContractMessages.HANDOVER_ALREADY_CONFIRMED);
         }
+
+        HandoverReport confirmedMoveIn = (report.getType() == HandoverType.MOVE_OUT)
+                ? handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(tenancy.getId(), HandoverType.MOVE_IN).orElse(null)
+                : null;
 
         List<AssetPlacement> roomPlacements = assetPlacementRepository.effectiveForRoom(
                 tenancy.getRoom().getId(), hostId, occurredAt);
 
-        validateHandoverDetails(request, isConfirming, roomPlacements);
+        validateHandoverDetails(request, isConfirming, roomPlacements, report.getType(), tenancy, confirmedMoveIn);
 
         report.setOccurredAt(occurredAt);
         report.setRoomCondition(request.getRoomCondition());
@@ -348,10 +393,18 @@ public class HandoverServiceImpl implements HandoverService {
                 if (isConfirming) {
                     if (service.getSystemCode() == CatalogSystemCode.ELECTRICITY ||
                             (service.getName() != null && service.getName().toLowerCase().contains("điện"))) {
-                        tenancy.setStartElectricityIndex(input.getIndexValue());
+                        if (report.getType() == HandoverType.MOVE_OUT) {
+                            tenancy.setEndElectricityIndex(input.getIndexValue());
+                        } else {
+                            tenancy.setStartElectricityIndex(input.getIndexValue());
+                        }
                     } else if (service.getSystemCode() == CatalogSystemCode.WATER ||
                             (service.getName() != null && service.getName().toLowerCase().contains("nước"))) {
-                        tenancy.setStartWaterIndex(input.getIndexValue());
+                        if (report.getType() == HandoverType.MOVE_OUT) {
+                            tenancy.setEndWaterIndex(input.getIndexValue());
+                        } else {
+                            tenancy.setStartWaterIndex(input.getIndexValue());
+                        }
                     }
                 }
             }
@@ -366,7 +419,7 @@ public class HandoverServiceImpl implements HandoverService {
         }
 
         HandoverReport saved = handoverReportRepository.save(report);
-        return HandoverReportResponse.fromEntity(saved);
+        return toReportResponse(saved, confirmedMoveIn);
     }
 
     @Override
@@ -394,10 +447,13 @@ public class HandoverServiceImpl implements HandoverService {
         }
 
         RoomTenancy tenancy = report.getRoomTenancy();
-        if (report.getType() == HandoverType.MOVE_IN &&
-                handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancy.getId(), HandoverType.MOVE_IN)) {
+        if (handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancy.getId(), report.getType())) {
             throw new ConflictException(RentalContractMessages.HANDOVER_ALREADY_CONFIRMED);
         }
+
+        HandoverReport confirmedMoveIn = (report.getType() == HandoverType.MOVE_OUT)
+                ? handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(tenancy.getId(), HandoverType.MOVE_IN).orElse(null)
+                : null;
 
         List<AssetPlacement> roomPlacements = assetPlacementRepository.effectiveForRoom(
                 tenancy.getRoom().getId(), hostId, report.getOccurredAt());
@@ -423,6 +479,12 @@ public class HandoverServiceImpl implements HandoverService {
                 if (ms.getIndexValue() == null || ms.getIndexValue().compareTo(BigDecimal.ZERO) < 0) {
                     throw new BadRequestException(RentalContractMessages.HANDOVER_METER_INDEX_INVALID);
                 }
+                if (report.getType() == HandoverType.MOVE_OUT) {
+                    BigDecimal initial = findInitialMeterIndex(ms.getService().getId(), confirmedMoveIn, tenancy);
+                    if (initial != null && ms.getIndexValue().compareTo(initial) < 0) {
+                        throw new BadRequestException(RentalContractMessages.HANDOVER_FINAL_METER_LESS_THAN_INITIAL);
+                    }
+                }
             }
         }
 
@@ -447,17 +509,25 @@ public class HandoverServiceImpl implements HandoverService {
                 CatalogService service = ms.getService();
                 if (service.getSystemCode() == CatalogSystemCode.ELECTRICITY ||
                         (service.getName() != null && service.getName().toLowerCase().contains("điện"))) {
-                    tenancy.setStartElectricityIndex(ms.getIndexValue());
+                    if (report.getType() == HandoverType.MOVE_OUT) {
+                        tenancy.setEndElectricityIndex(ms.getIndexValue());
+                    } else {
+                        tenancy.setStartElectricityIndex(ms.getIndexValue());
+                    }
                 } else if (service.getSystemCode() == CatalogSystemCode.WATER ||
                         (service.getName() != null && service.getName().toLowerCase().contains("nước"))) {
-                    tenancy.setStartWaterIndex(ms.getIndexValue());
+                    if (report.getType() == HandoverType.MOVE_OUT) {
+                        tenancy.setEndWaterIndex(ms.getIndexValue());
+                    } else {
+                        tenancy.setStartWaterIndex(ms.getIndexValue());
+                    }
                 }
             }
         }
 
         roomTenancyRepository.save(tenancy);
         HandoverReport saved = handoverReportRepository.save(report);
-        return HandoverReportResponse.fromEntity(saved);
+        return toReportResponse(saved, confirmedMoveIn);
     }
 
     @Override
@@ -480,7 +550,12 @@ public class HandoverServiceImpl implements HandoverService {
 
         return handoverReportRepository.findAllByRentalContractIdOrderByRecordedAtDesc(contractId)
                 .stream()
-                .map(HandoverReportResponse::fromEntity)
+                .map(r -> {
+                    HandoverReport confirmedMoveIn = (r.getType() == HandoverType.MOVE_OUT && r.getRoomTenancy() != null)
+                            ? handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(r.getRoomTenancy().getId(), HandoverType.MOVE_IN).orElse(null)
+                            : null;
+                    return toReportResponse(r, confirmedMoveIn);
+                })
                 .toList();
     }
 
@@ -510,10 +585,40 @@ public class HandoverServiceImpl implements HandoverService {
             throw new ResourceNotFoundException(RentalContractMessages.HANDOVER_NOT_FOUND);
         }
 
-        return HandoverReportResponse.fromEntity(report);
+        HandoverReport confirmedMoveIn = (report.getType() == HandoverType.MOVE_OUT && report.getRoomTenancy() != null)
+                ? handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(report.getRoomTenancy().getId(), HandoverType.MOVE_IN).orElse(null)
+                : null;
+
+        return toReportResponse(report, confirmedMoveIn);
     }
 
-    private void validateHandoverDetails(CreateHandoverReportRequest request, boolean isConfirming, List<AssetPlacement> roomPlacements) {
+    private void validateHandoverDetails(CreateHandoverReportRequest request, boolean isConfirming,
+                                         List<AssetPlacement> roomPlacements, HandoverType type,
+                                         RoomTenancy tenancy, HandoverReport confirmedMoveIn) {
+        Instant occurredAt = request.getOccurredAt();
+        if (occurredAt != null) {
+            if (occurredAt.isAfter(Instant.now().plus(Duration.ofMinutes(15)))) {
+                throw new BadRequestException(RentalContractMessages.HANDOVER_OCCURRED_AT_INVALID);
+            }
+            if (type == HandoverType.MOVE_OUT) {
+                if (confirmedMoveIn != null) {
+                    if (occurredAt.isBefore(confirmedMoveIn.getOccurredAt())) {
+                        throw new BadRequestException(RentalContractMessages.HANDOVER_OCCURRED_AT_INVALID);
+                    }
+                } else if (tenancy != null && tenancy.getFromDate() != null) {
+                    Instant startOfDay = tenancy.getFromDate().atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+                    // Nếu ngày bắt đầu thuê nằm trong tương lai so với hiện tại (ví dụ hợp đồng đặt trước nhưng trả phòng/thanh lý sớm),
+                    // mốc tối thiểu được tính từ thời điểm tạo lượt ở/hợp đồng thay vì chặn hoàn toàn.
+                    Instant minAllowed = startOfDay.isAfter(Instant.now())
+                            ? (tenancy.getCreatedAt() != null ? tenancy.getCreatedAt() : Instant.EPOCH)
+                            : startOfDay;
+                    if (occurredAt.isBefore(minAllowed)) {
+                        throw new BadRequestException(RentalContractMessages.HANDOVER_OCCURRED_AT_INVALID);
+                    }
+                }
+            }
+        }
+
         if (request.getAssetItems() != null) {
             Set<UUID> seenAssets = new HashSet<>();
             for (AssetConditionInput input : request.getAssetItems()) {
@@ -531,6 +636,12 @@ public class HandoverServiceImpl implements HandoverService {
                 }
                 if (meter.getIndexValue() == null || meter.getIndexValue().compareTo(BigDecimal.ZERO) < 0) {
                     throw new BadRequestException(RentalContractMessages.HANDOVER_METER_INDEX_INVALID);
+                }
+                if (type == HandoverType.MOVE_OUT) {
+                    BigDecimal initialIndex = findInitialMeterIndex(meter.getServiceId(), confirmedMoveIn, tenancy);
+                    if (initialIndex != null && meter.getIndexValue().compareTo(initialIndex) < 0) {
+                        throw new BadRequestException(RentalContractMessages.HANDOVER_FINAL_METER_LESS_THAN_INITIAL);
+                    }
                 }
             }
         }
@@ -552,6 +663,78 @@ public class HandoverServiceImpl implements HandoverService {
                 }
             }
         }
+    }
+
+    private BigDecimal findInitialMeterIndex(UUID serviceId, HandoverReport confirmedMoveIn, RoomTenancy tenancy) {
+        if (serviceId == null) return null;
+        if (confirmedMoveIn != null && confirmedMoveIn.getMeterSnapshots() != null) {
+            for (HandoverMeterSnapshot ms : confirmedMoveIn.getMeterSnapshots()) {
+                if (ms.getService() != null && ms.getService().getId().equals(serviceId)) {
+                    return ms.getIndexValue();
+                }
+            }
+        }
+        if (tenancy != null) {
+            CatalogService service = catalogServiceRepository.findById(serviceId).orElse(null);
+            if (service != null) {
+                if (service.getSystemCode() == CatalogSystemCode.ELECTRICITY ||
+                        (service.getName() != null && service.getName().toLowerCase().contains("điện"))) {
+                    return tenancy.getStartElectricityIndex();
+                } else if (service.getSystemCode() == CatalogSystemCode.WATER ||
+                        (service.getName() != null && service.getName().toLowerCase().contains("nước"))) {
+                    return tenancy.getStartWaterIndex();
+                }
+            }
+        }
+        return null;
+    }
+
+    private HandoverReportResponse toReportResponse(HandoverReport report, HandoverReport confirmedMoveIn) {
+        if (report == null) return null;
+        HandoverReportResponse res = HandoverReportResponse.fromEntity(report);
+        if (res == null) return null;
+
+        if (report.getType() == HandoverType.MOVE_OUT) {
+            // Danh sách tài sản hư hỏng / suy giảm phẩm cấp
+            List<String> damagedSummaries = new ArrayList<>();
+            if (report.getAssetConditions() != null) {
+                for (HandoverAssetCondition ac : report.getAssetConditions()) {
+                    if (ac.getCondition() != null && ac.getCondition() != AssetState.GOOD) {
+                        String name = ac.getAsset() != null ? ac.getAsset().getName() : "Tài sản";
+                        String note = ac.getNote() != null && !ac.getNote().isBlank() ? " (" + ac.getNote() + ")" : "";
+                        damagedSummaries.add(name + ": " + ac.getCondition().name() + note);
+                    }
+                }
+            }
+            if (!damagedSummaries.isEmpty()) {
+                res.setDamagedAssetsSummary(String.join(", ", damagedSummaries));
+            }
+
+            // Đối soát tiêu thụ công tơ dịch vụ
+            List<MeterConsumptionResponse> consumptions = new ArrayList<>();
+            if (report.getMeterSnapshots() != null) {
+                for (HandoverMeterSnapshot ms : report.getMeterSnapshots()) {
+                    CatalogService s = ms.getService();
+                    BigDecimal initial = findInitialMeterIndex(s != null ? s.getId() : null, confirmedMoveIn, report.getRoomTenancy());
+                    BigDecimal consumption = (initial != null && ms.getIndexValue() != null)
+                            ? ms.getIndexValue().subtract(initial)
+                            : null;
+
+                    consumptions.add(MeterConsumptionResponse.builder()
+                            .serviceId(s != null ? s.getId() : null)
+                            .serviceName(s != null ? s.getName() : null)
+                            .unit(s != null ? s.getUnit() : null)
+                            .systemCode(s != null ? s.getSystemCode() : null)
+                            .initialIndex(initial)
+                            .finalIndex(ms.getIndexValue())
+                            .consumption(consumption)
+                            .build());
+                }
+            }
+            res.setMeterConsumptions(consumptions);
+        }
+
+        return res;
     }
 
     private SessionIdentity getCurrentSessionIdentity() {
