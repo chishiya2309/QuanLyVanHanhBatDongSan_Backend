@@ -517,4 +517,247 @@ class HandoverServiceTest {
         verify(handoverReportRepository, times(1)).save(draftReport);
         verify(roomTenancyRepository, times(1)).save(tenancy);
     }
+
+    // --- UC33: Bàn giao trả phòng (Move-Out Handover) ---
+
+    @Test
+    @DisplayName("TC-UC33-05: Lượt ở đã có biên bản MOVE_OUT xác nhận ném ngoại lệ 409 HANDOVER_ALREADY_CONFIRMED")
+    void testCreateMoveOut_AlreadyConfirmed_ThrowsConflict() {
+        when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(roomTenancyRepository.findByIdForUpdate(tenancyId)).thenReturn(Optional.of(tenancy));
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_OUT)).thenReturn(true);
+
+        CreateHandoverReportRequest req = CreateHandoverReportRequest.builder()
+                .type(HandoverType.MOVE_OUT)
+                .occurredAt(Instant.now())
+                .confirmed(false)
+                .build();
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> handoverService.createHandoverReport(contractId, req));
+        assertEquals(RentalContractMessages.HANDOVER_ALREADY_CONFIRMED, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("TC-UC33-09: Nhập chỉ số chốt trả phòng nhỏ hơn chỉ số ban đầu ném ngoại lệ 400 HANDOVER_FINAL_METER_LESS_THAN_INITIAL")
+    void testCreateMoveOut_FinalMeterLessThanInitial_ThrowsBadRequest() {
+        when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(roomTenancyRepository.findByIdForUpdate(tenancyId)).thenReturn(Optional.of(tenancy));
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_OUT)).thenReturn(false);
+        when(assetPlacementRepository.effectiveForRoom(eq(roomId), eq(hostId), any(Instant.class))).thenReturn(List.of(placement1));
+
+        // Tenancy có chỉ số bắt đầu điện = 100.0
+        tenancy.setStartElectricityIndex(new BigDecimal("100.0"));
+        when(catalogServiceRepository.findById(elecId)).thenReturn(Optional.of(electricityService));
+
+        CreateHandoverReportRequest req = CreateHandoverReportRequest.builder()
+                .type(HandoverType.MOVE_OUT)
+                .occurredAt(Instant.now())
+                .roomCondition("Trả phòng")
+                .confirmed(false)
+                .meterItems(List.of(
+                        // Nhập 95.0 < 100.0
+                        MeterSnapshotInput.builder().serviceId(elecId).indexValue(new BigDecimal("95.0")).build()
+                ))
+                .build();
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> handoverService.createHandoverReport(contractId, req));
+        assertEquals(RentalContractMessages.HANDOVER_FINAL_METER_LESS_THAN_INITIAL, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("TC-UC33-06: Ngoại lệ không có MOVE_IN (initialIndex == null), chỉ số >= 0 thành công không bị NullPointerException")
+    void testCreateMoveOut_NoMoveIn_IndexNonNegative_Success() {
+        when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(roomTenancyRepository.findByIdForUpdate(tenancyId)).thenReturn(Optional.of(tenancy));
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_OUT)).thenReturn(false);
+        when(handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(tenancyId, HandoverType.MOVE_IN))
+                .thenReturn(Optional.empty());
+        when(assetPlacementRepository.effectiveForRoom(eq(roomId), eq(hostId), any(Instant.class))).thenReturn(List.of());
+
+        // Tenancy không có start index
+        tenancy.setStartElectricityIndex(null);
+        tenancy.setStartWaterIndex(null);
+
+        when(catalogServiceRepository.findByIdAndHostId(elecId, hostId)).thenReturn(Optional.of(electricityService));
+        when(handoverReportRepository.save(any(HandoverReport.class))).thenAnswer(inv -> {
+            HandoverReport r = inv.getArgument(0);
+            r.setId(UUID.randomUUID());
+            return r;
+        });
+
+        CreateHandoverReportRequest req = CreateHandoverReportRequest.builder()
+                .type(HandoverType.MOVE_OUT)
+                .occurredAt(Instant.now())
+                .roomCondition("Không có MOVE_IN trước đó")
+                .confirmed(false)
+                .meterItems(List.of(
+                        MeterSnapshotInput.builder().serviceId(elecId).indexValue(new BigDecimal("50.0")).build()
+                ))
+                .build();
+
+        HandoverReportResponse res = assertDoesNotThrow(() -> handoverService.createHandoverReport(contractId, req));
+        assertNotNull(res);
+        assertEquals(HandoverType.MOVE_OUT, res.getType());
+    }
+
+    @Test
+    @DisplayName("TC-UC33-Time: Thời điểm trả phòng xảy ra trước thời điểm nhận phòng hoặc trong tương lai ném ngoại lệ 400 HANDOVER_OCCURRED_AT_INVALID")
+    void testCreateMoveOut_OccurredAtInvalid_ThrowsBadRequest() {
+        when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(roomTenancyRepository.findByIdForUpdate(tenancyId)).thenReturn(Optional.of(tenancy));
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_OUT)).thenReturn(false);
+
+        HandoverReport confirmedMoveIn = HandoverReport.builder()
+                .occurredAt(Instant.now().minusSeconds(86400)) // 1 ngày trước
+                .build();
+        when(handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(tenancyId, HandoverType.MOVE_IN))
+                .thenReturn(Optional.of(confirmedMoveIn));
+
+        // Request có occurredAt xảy ra trước confirmedMoveIn (2 ngày trước)
+        CreateHandoverReportRequest req = CreateHandoverReportRequest.builder()
+                .type(HandoverType.MOVE_OUT)
+                .occurredAt(Instant.now().minusSeconds(172800))
+                .roomCondition("Trả phòng sớm")
+                .confirmed(false)
+                .build();
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> handoverService.createHandoverReport(contractId, req));
+        assertEquals(RentalContractMessages.HANDOVER_OCCURRED_AT_INVALID, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("TC-UC33-10: Luồng chính - Xác nhận trả phòng (MOVE_OUT), đồng bộ endElectricity/WaterIndex, cập nhật tài sản hư hại, tính lượng tiêu thụ")
+    void testCreateMoveOut_Confirmed_Success() {
+        when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(roomTenancyRepository.findByIdForUpdate(tenancyId)).thenReturn(Optional.of(tenancy));
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_OUT)).thenReturn(false);
+
+        // Baseline MOVE_IN
+        HandoverReport confirmedMoveIn = HandoverReport.builder()
+                .id(UUID.randomUUID())
+                .type(HandoverType.MOVE_IN)
+                .confirmed(true)
+                .occurredAt(Instant.now().minusSeconds(86400 * 30))
+                .build();
+        HandoverMeterSnapshot moveInElec = HandoverMeterSnapshot.builder()
+                .service(electricityService)
+                .indexValue(new BigDecimal("100.0"))
+                .build();
+        HandoverMeterSnapshot moveInWater = HandoverMeterSnapshot.builder()
+                .service(waterService)
+                .indexValue(new BigDecimal("20.0"))
+                .build();
+        confirmedMoveIn.addMeterSnapshot(moveInElec);
+        confirmedMoveIn.addMeterSnapshot(moveInWater);
+
+        when(handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(tenancyId, HandoverType.MOVE_IN))
+                .thenReturn(Optional.of(confirmedMoveIn));
+        when(assetPlacementRepository.effectiveForRoom(eq(roomId), eq(hostId), any(Instant.class))).thenReturn(List.of(placement1));
+
+        when(assetRepository.findByIdAndHostId(assetId, hostId)).thenReturn(Optional.of(asset1));
+        when(catalogServiceRepository.findByIdAndHostId(elecId, hostId)).thenReturn(Optional.of(electricityService));
+        when(catalogServiceRepository.findByIdAndHostId(waterId, hostId)).thenReturn(Optional.of(waterService));
+        when(handoverReportRepository.save(any(HandoverReport.class))).thenAnswer(inv -> {
+            HandoverReport r = inv.getArgument(0);
+            r.setId(UUID.randomUUID());
+            return r;
+        });
+
+        CreateHandoverReportRequest req = CreateHandoverReportRequest.builder()
+                .type(HandoverType.MOVE_OUT)
+                .occurredAt(Instant.now())
+                .roomCondition("Tường có vài vết ố, thiết bị hoạt động")
+                .confirmed(true)
+                .assetItems(List.of(AssetConditionInput.builder()
+                        .assetId(assetId)
+                        .condition(AssetState.DAMAGED)
+                        .note("Remote máy lạnh bị vỡ nắp pin")
+                        .build()))
+                .meterItems(List.of(
+                        MeterSnapshotInput.builder().serviceId(elecId).indexValue(new BigDecimal("250.0")).build(),
+                        MeterSnapshotInput.builder().serviceId(waterId).indexValue(new BigDecimal("35.5")).build()
+                ))
+                .build();
+
+        HandoverReportResponse res = handoverService.createHandoverReport(contractId, req);
+
+        assertNotNull(res);
+        assertTrue(res.isConfirmed());
+        assertEquals(HandoverType.MOVE_OUT, res.getType());
+
+        // Kiểm tra đồng bộ chỉ số chốt cuối vào lượt ở
+        assertEquals(new BigDecimal("250.0"), tenancy.getEndElectricityIndex());
+        assertEquals(new BigDecimal("35.5"), tenancy.getEndWaterIndex());
+        verify(roomTenancyRepository, times(1)).save(tenancy);
+
+        // Kiểm tra cập nhật hiện trạng tài sản
+        verify(asset1, times(1)).recordCondition(eq(AssetState.DAMAGED), eq("Remote máy lạnh bị vỡ nắp pin"), eq(actorAccount), any(Instant.class), eq(placement1));
+        verify(assetRepository, times(1)).save(asset1);
+
+        // Kiểm tra tổng hợp hư hại tài sản và lượng tiêu thụ
+        assertNotNull(res.getDamagedAssetsSummary());
+        assertTrue(res.getDamagedAssetsSummary().contains("Remote máy lạnh bị vỡ nắp pin"));
+
+        assertNotNull(res.getMeterConsumptions());
+        assertEquals(2, res.getMeterConsumptions().size());
+
+        // Tiêu thụ điện = 250 - 100 = 150 kWh
+        var elecCons = res.getMeterConsumptions().stream()
+                .filter(c -> c.getServiceId().equals(elecId)).findFirst().get();
+        assertEquals(new BigDecimal("150.0"), elecCons.getConsumption());
+
+        // Tiêu thụ nước = 35.5 - 20 = 15.5 m3
+        var waterCons = res.getMeterConsumptions().stream()
+                .filter(c -> c.getServiceId().equals(waterId)).findFirst().get();
+        assertEquals(new BigDecimal("15.5"), waterCons.getConsumption());
+    }
+
+    @Test
+    @DisplayName("TC-UC33-Template: Tải template trả phòng (MOVE_OUT) đối soát side-by-side với baseline MOVE_IN")
+    void testGetHandoverTemplate_MoveOut_Success() {
+        when(rentalContractRepository.findByIdAndHost_Id(contractId, hostId)).thenReturn(Optional.of(contract));
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_IN)).thenReturn(true);
+        when(handoverReportRepository.existsByRoomTenancy_IdAndTypeAndConfirmedTrue(tenancyId, HandoverType.MOVE_OUT)).thenReturn(false);
+
+        HandoverReport confirmedMoveIn = HandoverReport.builder()
+                .id(UUID.randomUUID())
+                .type(HandoverType.MOVE_IN)
+                .confirmed(true)
+                .occurredAt(Instant.now().minusSeconds(86400 * 30))
+                .build();
+        HandoverAssetCondition ac = HandoverAssetCondition.builder()
+                .asset(asset1)
+                .condition(AssetState.GOOD)
+                .note("Nguyên vẹn")
+                .build();
+        confirmedMoveIn.addAssetCondition(ac);
+        HandoverMeterSnapshot ms = HandoverMeterSnapshot.builder()
+                .service(electricityService)
+                .indexValue(new BigDecimal("120.0"))
+                .build();
+        confirmedMoveIn.addMeterSnapshot(ms);
+
+        when(handoverReportRepository.findFirstByRoomTenancy_IdAndTypeAndConfirmedTrueOrderByRecordedAtDesc(tenancyId, HandoverType.MOVE_IN))
+                .thenReturn(Optional.of(confirmedMoveIn));
+        when(handoverReportRepository.findFirstByRoomTenancy_IdAndTypeOrderByRecordedAtDesc(tenancyId, HandoverType.MOVE_OUT))
+                .thenReturn(Optional.empty());
+
+        when(assetPlacementRepository.effectiveForRoom(eq(roomId), eq(hostId), any(Instant.class))).thenReturn(List.of(placement1));
+        when(catalogServiceRepository.findAllByHostIdAndMethodOrderByNameAsc(hostId, ChargeMethod.METERED))
+                .thenReturn(List.of(electricityService, waterService));
+
+        HandoverTemplateResponse tpl = handoverService.getHandoverTemplate(contractId, HandoverType.MOVE_OUT);
+
+        assertNotNull(tpl);
+        assertTrue(tpl.isHasConfirmedMoveIn());
+        assertFalse(tpl.isHasConfirmedMoveOut());
+        assertNotNull(tpl.getConfirmedMoveInReport());
+        assertEquals(1, tpl.getAvailableAssets().size());
+        assertEquals(AssetState.GOOD, tpl.getAvailableAssets().get(0).getInitialCondition());
+        assertEquals("Nguyên vẹn", tpl.getAvailableAssets().get(0).getInitialNote());
+
+        assertEquals(2, tpl.getAvailableServices().size());
+        var elecService = tpl.getAvailableServices().stream().filter(s -> s.getServiceId().equals(elecId)).findFirst().get();
+        assertEquals(new BigDecimal("120.0"), elecService.getInitialIndex());
+    }
 }

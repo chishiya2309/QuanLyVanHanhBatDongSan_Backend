@@ -46,6 +46,12 @@ public class HandoverTemplateResponse {
     @Schema(description = "Lượt ở hiện tại đã có biên bản bàn giao nhận phòng đã khóa hay chưa")
     private boolean hasConfirmedMoveIn;
 
+    @Schema(description = "Lượt ở hiện tại đã có biên bản bàn giao trả phòng đã khóa hay chưa")
+    private boolean hasConfirmedMoveOut;
+
+    @Schema(description = "Biên bản nhận phòng đã chốt dùng làm đường chuẩn đối soát")
+    private HandoverReportResponse confirmedMoveInReport;
+
     @Schema(description = "Biên bản nháp hiện tại nếu có")
     private HandoverReportResponse draftReport;
 

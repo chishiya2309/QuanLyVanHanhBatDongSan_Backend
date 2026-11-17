@@ -25,4 +25,10 @@ public class AvailableAssetItemResponse {
 
     @Schema(description = "Ghi chú tài sản")
     private String note;
+
+    @Schema(description = "Tình trạng tài sản tại thời điểm nhận phòng (từ biên bản MOVE_IN hoặc ban đầu)")
+    private AssetState initialCondition;
+
+    @Schema(description = "Ghi chú tài sản tại thời điểm nhận phòng")
+    private String initialNote;
 }
