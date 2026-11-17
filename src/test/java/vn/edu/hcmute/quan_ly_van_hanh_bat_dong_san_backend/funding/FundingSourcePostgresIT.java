@@ -23,6 +23,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FundingSourcePostgresIT extends FundingSourceApiTest {
     static PostgreSQLContainer postgres;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired jakarta.persistence.EntityManager entities;
+    @Autowired java.time.Clock clock;
+    @Autowired vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.AuthSessionRepository authSessions;
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
         String url=System.getenv("UC40_TEST_JDBC_URL");
         if(url!=null && !url.isBlank()) {
@@ -47,10 +50,48 @@ class FundingSourcePostgresIT extends FundingSourceApiTest {
         jdbc.update("insert into rooms(id,floor_id,code,name,area,default_rent,default_deposit,maintenance,created_at) values(?,?,'P101','Room',20,1000000,0,false,?)",room,floor,now);return room;
     }
     void policy(UUID room,UUID cash,UUID bank) {
-        jdbc.update("insert into room_payment_policies(room_id,host_id,allow_cash,allow_transfer,cash_default_id,bank_default_id,version) values(?,?,true,true,?,?,0)",room,host,cash,bank);
+        jdbc.update("insert into room_payment_policies(room_id,host_id,allow_cash,allow_transfer,cash_default_id,bank_default_id,version) values(?,?,?,?,?,?,0)",room,host,cash!=null,bank!=null,cash,bank);
+    }
+    @Test void cachedSourceIsRefreshedAndTriggerOwnedFieldsSurviveJpaUpdate() throws Exception {
+        var id=create(true);var room=room();
+        var independent=new TransactionTemplate(transactions);
+        independent.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        new TransactionTemplate(transactions).executeWithoutResult(tx->{
+            var cached=entities.find(FundingEntities.FundingSource.class,id);
+            assertEquals(0,cached.getPolicyVersion());assertFalse(cached.isHistoryLocked());
+            independent.executeWithoutResult(other->{policy(room,null,id);history("bank_transfers",id);});
+            var current=repository.find(host,id,true).orElseThrow();
+            assertEquals(1,current.policyVersion());assertTrue(current.source().hasTransactions());
+            assertTrue(cached.isHistoryLocked());
+            repository.update(host,current.source(),"Updated through JPA",current.source().bankDetails());
+            assertEquals(1,cached.getVersion());assertEquals(1,cached.getPolicyVersion());assertTrue(cached.isHistoryLocked());
+        });
+        assertEquals(1,jdbc.queryForObject("select policy_version from funding_sources where id=?",Long.class,id));
+        assertTrue(jdbc.queryForObject("select history_locked from funding_sources where id=?",Boolean.class,id));
+    }
+    @Test void hostProjectionSeesRevokedSessionEvenWhenSessionEntityIsCached() {
+        var sessionId=jdbc.queryForObject("select id from auth_sessions where account_id=?",UUID.class,account);
+        var independent=new TransactionTemplate(transactions);
+        independent.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        new TransactionTemplate(transactions).executeWithoutResult(tx->{
+            entities.find(vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.AuthSession.class,sessionId);
+            assertEquals(host,authSessions.findValidHostId(sessionId,account,clock.instant()).orElseThrow());
+            independent.executeWithoutResult(other->jdbc.update("update auth_sessions set revoked_at=? where id=?",Timestamp.from(Instant.now()),sessionId));
+            assertTrue(authSessions.findValidHostId(sessionId,account,clock.instant()).isEmpty());
+        });
+    }
+    @Test void renamedSourceUsesDatabaseNormalizedKeyAndListOrder() throws Exception {
+        var id=create(false);create(true);
+        write(patch(BASE+"/"+id),"{\"name\":\"Á Quỹ\",\"version\":0}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+        assertEquals("á quỹ",jdbc.queryForObject("select name_key from funding_sources where id=?",String.class,id));
+        var expected=jdbc.queryForList("select id from funding_sources where host_id=? order by name_key,id",UUID.class,host);
+        var response=mvc.perform(get(BASE).cookie(cookie)).andExpect(status().isOk()).andReturn();
+        var actual=new ArrayList<UUID>();data(response).forEach(s->actual.add(UUID.fromString(s.get("id").asText())));
+        assertEquals(expected,actual);
     }
     @Test void migrationAndBothPolicyRolesAreRealAndUnchangedAfterDeactivation() throws Exception {
-        assertEquals("19",jdbc.queryForObject("select version from flyway_schema_history where success order by installed_rank desc limit 1",String.class));
+        assertEquals(1,jdbc.queryForObject("select count(*) from flyway_schema_history where success and version='19'",Integer.class));
         UUID cash=create(false),bank=create(true);policy(room(),cash,bank);policy(room(),cash,null);
         assertEquals(2,impact(cash).get("totalRooms").asInt());assertEquals("CASH",impact(cash).get("affectedRooms").get(0).get("defaultRole").asText());
         assertEquals(1,impact(bank).get("totalRooms").asInt());assertEquals("BANK",impact(bank).get("affectedRooms").get(0).get("defaultRole").asText());
@@ -119,7 +160,8 @@ class FundingSourcePostgresIT extends FundingSourceApiTest {
         do {
             if(Boolean.TRUE.equals(jdbc.queryForObject("""
                 select exists(select 1 from pg_stat_activity where datname=current_database()
-                  and wait_event_type='Lock' and query ilike '%funding_sources%' and query ilike '%for update%')
+                  and wait_event_type='Lock' and query ilike '%funding_sources%'
+                  and (query ilike '%for update%' or query ilike '%for no key update%'))
                 """,Boolean.class))) return;
             TimeUnit.MILLISECONDS.sleep(25);
         } while(System.nanoTime()<deadline);

@@ -172,6 +172,27 @@ public class FundingSourceApiTest {
         assertEquals("Quỹ tiền mặt",jdbc.queryForObject("select name from funding_sources where id=?",String.class,id));
         assertEquals(0,jdbc.queryForObject("select version from funding_sources where id=?",Long.class,id));
     }
+    @Test void unchangedLowercasePatchStillReturnsIncrementedVersion() throws Exception {
+        var id=create(false,"cash",cookie);
+        write(patch(BASE+"/"+id),"{\"name\":\"cash\",\"version\":0}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+        write(patch(BASE+"/"+id),"{\"name\":\"renamed\",\"version\":1}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(2));
+        assertEquals(2,jdbc.queryForObject("select version from funding_sources where id=?",Long.class,id));
+    }
+    @ParameterizedTest @ValueSource(booleans={false,true})
+    void jpaLockFailuresReturnConflictAndRollback(boolean pessimistic) throws Exception {
+        var id=create(false);
+        doAnswer(invocation->{
+            invocation.callRealMethod();
+            if(pessimistic) throw new org.springframework.dao.PessimisticLockingFailureException("injected lock failure");
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(FundingEntities.FundingSource.class,id);
+        }).when(repository).update(any(),any(),any(),any());
+        write(patch(BASE+"/"+id),"{\"name\":\"Must rollback\",\"version\":0}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FUNDING_VERSION_STALE"));
+        assertEquals("Quỹ tiền mặt",jdbc.queryForObject("select name from funding_sources where id=?",String.class,id));
+        assertEquals(0,jdbc.queryForObject("select version from funding_sources where id=?",Long.class,id));
+    }
     @Test void openApiDescribesAllSevenEndpointsAndSecurity() throws Exception {
         var result=mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
         var paths=json.readTree(result.getResponse().getContentAsString()).get("paths");

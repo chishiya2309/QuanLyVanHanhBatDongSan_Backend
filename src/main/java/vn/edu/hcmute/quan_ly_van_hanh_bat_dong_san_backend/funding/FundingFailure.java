@@ -11,7 +11,7 @@ public class FundingFailure extends RuntimeException {
     private final String code;
     private final Map<String, String> fieldErrors;
     public FundingFailure(HttpStatus status, String code, String message) { this(status, code, message, Map.of()); }
-    private FundingFailure(HttpStatus status, String code, String message, Map<String,String> fields) {
+    protected FundingFailure(HttpStatus status, String code, String message, Map<String,String> fields) {
         super(message); this.status=status; this.code=code; this.fieldErrors=fields;
     }
     public static FundingFailure invalid(String field, String message) {
