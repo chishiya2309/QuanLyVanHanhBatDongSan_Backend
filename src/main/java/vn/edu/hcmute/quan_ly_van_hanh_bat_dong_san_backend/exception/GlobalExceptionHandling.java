@@ -460,6 +460,7 @@ public class GlobalExceptionHandling {
             response.setMessage(FAILURE);
             return ResponseEntity.status(INTERNAL_SERVER_ERROR).body(response);
         }
+        log.warn("Data integrity violation: uri={}, cause={}", request.getDescription(false), e.getMostSpecificCause().getMessage());
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
         errorResponse.setMessage("Dữ liệu không hợp lệ hoặc đã tồn tại. Vui lòng kiểm tra lại.");
         return ResponseEntity.badRequest().body(errorResponse);

@@ -62,4 +62,18 @@ public final class RentalContractMessages {
     public static final String DEDUCTION_AMOUNT_INVALID = "Số tiền khấu trừ hoặc công nợ không được âm";
     public static final String DEDUCTION_REASON_REQUIRED = "Vui lòng nhập diễn giải lý do khấu trừ khi có phát sinh chi phí bồi thường";
     public static final String TERMINATION_RECORD_NOT_FOUND = "Không tìm thấy biên bản thanh lý của hợp đồng này";
+
+    // UC32: Bàn giao nhận phòng
+    public static final String HANDOVER_ALREADY_CONFIRMED = "Lượt ở này đã có biên bản bàn giao nhận phòng được xác nhận";
+    public static final String HANDOVER_LOCKED_CANNOT_EDIT = "Biên bản bàn giao nhận phòng đã xác nhận khóa, không thể chỉnh sửa";
+    public static final String HANDOVER_ROOM_CONDITION_REQUIRED = "Vui lòng nhập mô tả hiện trạng phòng khi xác nhận bàn giao";
+    public static final String HANDOVER_ASSETS_INCOMPLETE = "Vui lòng đánh giá tình trạng cho toàn bộ tài sản trong phòng";
+    public static final String HANDOVER_METER_INDEX_INVALID = "Chỉ số công tơ dịch vụ không được âm";
+    public static final String HANDOVER_NOT_FOUND = "Không tìm thấy biên bản bàn giao";
+    public static final String GET_HANDOVER_TEMPLATE_SUCCESS = "Tải dữ liệu mẫu biên bản bàn giao thành công";
+    public static final String CREATE_HANDOVER_SUCCESS = "Ghi nhận biên bản bàn giao thành công";
+    public static final String UPDATE_HANDOVER_SUCCESS = "Cập nhật biên bản bàn giao thành công";
+    public static final String CONFIRM_HANDOVER_SUCCESS = "Xác nhận biên bản bàn giao thành công";
+    public static final String GET_HANDOVERS_SUCCESS = "Tải danh sách biên bản bàn giao thành công";
+    public static final String GET_HANDOVER_DETAIL_SUCCESS = "Tải chi tiết biên bản bàn giao thành công";
 }

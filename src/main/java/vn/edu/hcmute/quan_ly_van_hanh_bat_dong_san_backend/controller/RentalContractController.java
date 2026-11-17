@@ -17,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ConvertDepositToRentalRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateHandoverReportRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
@@ -28,9 +29,13 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.A
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableCustomerForDepositResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableRoomForDepositResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.HandoverReportResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.HandoverTemplateResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.TerminationRecordResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ErrorResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.HandoverType;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.HandoverService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RentalContractService;
 
 import java.util.List;
@@ -43,6 +48,7 @@ import java.util.UUID;
 public class RentalContractController {
 
         private final RentalContractService rentalContractService;
+        private final HandoverService handoverService;
 
         @PostMapping
         @PreAuthorize("hasRole('HOST')")
@@ -258,5 +264,73 @@ public class RentalContractController {
                 TerminationRecordResponse response = rentalContractService.getTerminationRecord(id);
                 return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
                                 RentalContractMessages.GET_TERMINATION_RECORD_SUCCESS, response));
+        }
+
+        // --- UC32: Bàn giao nhận phòng (Move-in Handover) ---
+
+        @GetMapping("/{id}/handover-template")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Lấy dữ liệu mẫu biên bản bàn giao nhận phòng (UC32)", description = "Trả về thông tin phòng, danh sách tài sản phòng, dịch vụ đo đếm và biên bản nháp nếu có")
+        public ResponseEntity<ApiResponse<HandoverTemplateResponse>> getHandoverTemplate(
+                        @PathVariable("id") UUID id,
+                        @RequestParam(value = "type", defaultValue = "MOVE_IN") HandoverType type) {
+                HandoverTemplateResponse response = handoverService.getHandoverTemplate(id, type);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.GET_HANDOVER_TEMPLATE_SUCCESS, response));
+        }
+
+        @PostMapping("/{id}/handover")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Tạo / Xác nhận biên bản bàn giao nhận phòng (UC32)", description = "Lưu nháp hoặc xác nhận bàn giao nhận phòng, chụp snapshot tài sản và chỉ số công tơ")
+        public ResponseEntity<ApiResponse<HandoverReportResponse>> createHandoverReport(
+                        @PathVariable("id") UUID id,
+                        @Valid @RequestBody CreateHandoverReportRequest request) {
+                HandoverReportResponse response = handoverService.createHandoverReport(id, request);
+                return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse<>(HttpStatus.CREATED.value(),
+                                RentalContractMessages.CREATE_HANDOVER_SUCCESS, response));
+        }
+
+        @PutMapping("/{id}/handover/{reportId}")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Cập nhật biên bản bàn giao nháp (UC32)", description = "Chỉnh sửa biên bản bàn giao nháp (chưa xác nhận)")
+        public ResponseEntity<ApiResponse<HandoverReportResponse>> updateDraftHandoverReport(
+                        @PathVariable("id") UUID id,
+                        @PathVariable("reportId") UUID reportId,
+                        @Valid @RequestBody CreateHandoverReportRequest request) {
+                HandoverReportResponse response = handoverService.updateDraftHandoverReport(id, reportId, request);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.UPDATE_HANDOVER_SUCCESS, response));
+        }
+
+        @PostMapping("/{id}/handover/{reportId}/confirm")
+        @PreAuthorize("hasRole('HOST')")
+        @Operation(summary = "Xác nhận khóa chính thức biên bản bàn giao (UC32)", description = "Khóa biên bản bàn giao vĩnh viễn và đồng bộ chỉ số điện nước sang lượt ở")
+        public ResponseEntity<ApiResponse<HandoverReportResponse>> confirmHandoverReport(
+                        @PathVariable("id") UUID id,
+                        @PathVariable("reportId") UUID reportId) {
+                HandoverReportResponse response = handoverService.confirmHandoverReport(id, reportId);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.CONFIRM_HANDOVER_SUCCESS, response));
+        }
+
+        @GetMapping("/{id}/handovers")
+        @PreAuthorize("hasAnyRole('HOST', 'CUSTOMER')")
+        @Operation(summary = "Xem danh sách các biên bản bàn giao của hợp đồng (UC32)")
+        public ResponseEntity<ApiResponse<List<HandoverReportResponse>>> getHandoverReports(
+                        @PathVariable("id") UUID id) {
+                List<HandoverReportResponse> response = handoverService.getHandoverReports(id);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.GET_HANDOVERS_SUCCESS, response));
+        }
+
+        @GetMapping("/{id}/handovers/{reportId}")
+        @PreAuthorize("hasAnyRole('HOST', 'CUSTOMER')")
+        @Operation(summary = "Xem chi tiết biên bản bàn giao (UC32)")
+        public ResponseEntity<ApiResponse<HandoverReportResponse>> getHandoverReportDetail(
+                        @PathVariable("id") UUID id,
+                        @PathVariable("reportId") UUID reportId) {
+                HandoverReportResponse response = handoverService.getHandoverReportDetail(id, reportId);
+                return ResponseEntity.ok(new ApiResponse<>(HttpStatus.OK.value(),
+                                RentalContractMessages.GET_HANDOVER_DETAIL_SUCCESS, response));
         }
 }
