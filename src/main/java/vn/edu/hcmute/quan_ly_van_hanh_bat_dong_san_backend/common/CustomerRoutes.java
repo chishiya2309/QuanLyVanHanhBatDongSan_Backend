@@ -6,6 +6,8 @@ public final class CustomerRoutes {
     public static boolean vehicle(String path) { return path.startsWith(BASE + "/") && path.contains("/vehicles"); }
     public static boolean account(String path) { return path.startsWith(BASE + "/") && path.contains("/account"); }
     public static String failureMessage(String method, String path) {
+        if ((BASE + "/search").equals(path)) return CustomerLookupMessages.SEARCH_FAILURE;
+        if (path.endsWith("/rental-history")) return CustomerLookupMessages.HISTORY_FAILURE;
         if (account(path)) {
             if ("POST".equals(method)) return CustomerAccountMessages.PROVISION_FAILURE;
             if ("PATCH".equals(method)) {
