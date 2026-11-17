@@ -18,7 +18,9 @@ spring:
         jdbc:
           time_zone: Asia/Ho_Chi_Minh
   flyway:
-    ignore-migration-patterns: "*:missing"
+    ignore-migration-patterns:
+      - "*:missing"
+      - "*:future"
 springdoc:
   api-docs:
     enabled: true
