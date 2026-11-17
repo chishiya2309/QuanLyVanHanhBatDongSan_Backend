@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.UUID;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Host;
 
-/** Schema mappings. JDBC repository owns locking and projections, as in the meter/usage modules. */
+/** UC40 persistence mappings. PostgreSQL triggers also protect financial history. */
 public final class FundingEntities {
     @Entity(name="SupportedBank") @Table(name="supported_banks") @Getter
     public static class Bank {
@@ -22,14 +22,27 @@ public final class FundingEntities {
         @Id private UUID id;
         @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="host_id",nullable=false) private Host host;
         @Column(nullable=false,length=100) private String name;
+        @org.hibernate.annotations.ColumnTransformer(write="lower(?)")
         @Column(name="name_key",nullable=false,length=200) private String nameKey;
         @Enumerated(EnumType.STRING) @Column(nullable=false,length=10) private FundingType type;
         @Embedded private BankDetails bankDetails;
         @Column(nullable=false) private boolean active;
         @Version private long version;
-        @Column(name="policy_version",nullable=false) private long policyVersion;
-        @Column(name="history_locked",nullable=false) private boolean historyLocked;
+        @org.hibernate.annotations.ColumnDefault("0")
+        @Column(name="policy_version",nullable=false,insertable=false,updatable=false) private long policyVersion;
+        @org.hibernate.annotations.ColumnDefault("false")
+        @Column(name="history_locked",nullable=false,insertable=false,updatable=false) private boolean historyLocked;
         protected FundingSource() {}
+        public static FundingSource create(UUID id, Host host, String name, FundingType type, BankDetails details) {
+            var source=new FundingSource();
+            source.id=id; source.host=host; source.name=name; source.nameKey=name;
+            source.type=type; source.bankDetails=details; source.active=true;
+            return source;
+        }
+        public void update(String name, BankDetails details) {
+            this.name=name; this.nameKey=name; this.bankDetails=details;
+        }
+        public void changeStatus(boolean active) { this.active=active; }
     }
     @MappedSuperclass @Getter
     public abstract static class FinancialRecord {
@@ -78,6 +91,18 @@ public final class FundingEntities {
         @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="bank_default_id") private FundingSource bankDefault;
         @Version private long version;
         protected RoomPaymentPolicy() {}
+        public static RoomPaymentPolicy create(UUID roomId, UUID hostId) {
+            var policy = new RoomPaymentPolicy();
+            policy.roomId = roomId;
+            policy.hostId = hostId;
+            return policy;
+        }
+        public void configure(boolean allowCash, boolean allowTransfer, FundingSource cash, FundingSource bank) {
+            this.allowCash = allowCash;
+            this.allowTransfer = allowTransfer;
+            this.cashDefault = allowCash ? cash : null;
+            this.bankDefault = allowTransfer ? bank : null;
+        }
     }
     private FundingEntities() {}
 }

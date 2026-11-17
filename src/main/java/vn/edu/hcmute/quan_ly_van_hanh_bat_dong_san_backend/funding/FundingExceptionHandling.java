@@ -30,6 +30,11 @@ public class FundingExceptionHandling {
     }
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> unexpected(Exception f,HttpServletRequest req) {
+        if(f instanceof org.springframework.dao.OptimisticLockingFailureException
+                || f instanceof org.springframework.dao.PessimisticLockingFailureException
+                || f instanceof jakarta.persistence.OptimisticLockException
+                || f instanceof jakarta.persistence.PessimisticLockException
+                || f instanceof jakarta.persistence.LockTimeoutException) return business(FundingFailure.stale(),req);
         for(Throwable c=f;c!=null;c=c.getCause()) if(c instanceof SQLException sql) {
             String message=Objects.toString(sql.getMessage(),"").toLowerCase(Locale.ROOT);
             if("23505".equals(sql.getSQLState())) {

@@ -1,71 +1,85 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.funding;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.*;
 import org.springframework.stereotype.Repository;
 import java.util.*;
+import java.util.stream.Collectors;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Host;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.funding.FundingDtos.*;
 
 @Repository @RequiredArgsConstructor
 public class FundingRepository {
-    private final JdbcTemplate jdbc;
-    private static final String SELECT="""
-        select s.*, (exists(select 1 from payments p where p.source_id=s.id)
-            or exists(select 1 from cash_entries c where c.source_id=s.id)
-            or exists(select 1 from bank_transfers b where b.source_id=s.id)) as has_transactions
-        from funding_sources s
-        """;
+    private final EntityManager entities;
+    private final FundingSourceRepository sources;
+    private final SupportedBankRepository banks;
+    private final FundingPolicyRepository policies;
+
     public record State(Source source,long policyVersion) {}
-    private static final RowMapper<State> MAPPER=(r,n)-> {
-        var type=FundingType.valueOf(r.getString("type")); boolean used=r.getBoolean("has_transactions");
-        var details=type==FundingType.BANK?new Details(r.getString("bank_code"),r.getString("account_number"),r.getString("account_holder")):null;
-        return new State(new Source(r.getObject("id",UUID.class),r.getString("name"),type,details,r.getBoolean("active"),
-                used,r.getLong("version"),type==FundingType.BANK&&!used),r.getLong("policy_version"));
-    };
+
     public List<Source> list(UUID host,FundingType type,Boolean active) {
-        String sql=SELECT+" where s.host_id=?"; var args=new ArrayList<Object>(); args.add(host);
-        if(type!=null) {sql+=" and s.type=?"; args.add(type.name());}
-        if(active!=null) {sql+=" and s.active=?"; args.add(active);}
-        return jdbc.query(sql+" order by s.name_key,s.id",MAPPER,args.toArray()).stream().map(State::source).toList();
+        var found=sources.list(host,type,active);
+        if(found.isEmpty()) return List.of();
+        var usage=sources.usage(host,found.stream().map(FundingEntities.FundingSource::getId).toList())
+                .stream().collect(Collectors.toMap(FundingSourceRepository.Usage::getId,FundingSourceRepository.Usage::getUsed));
+        return found.stream().map(s->state(s,usage.getOrDefault(s.getId(),false)).source()).toList();
     }
     public Optional<State> find(UUID host,UUID id,boolean lock) {
-        // Separate lock and projection: after waiting, READ COMMITTED sees the committed first transaction.
-        if(lock && jdbc.queryForList("select id from funding_sources where id=? and host_id=? for update",id,host).isEmpty()) return Optional.empty();
-        return jdbc.query(SELECT+" where s.id=? and s.host_id=?",MAPPER,id,host).stream().findFirst();
+        var found=lock?sources.lock(host,id):sources.findByIdAndHostId(id,host);
+        return found.map(s->{
+            // Read again after a lock wait, even if this entity was already managed.
+            if(lock) entities.refresh(s,LockModeType.PESSIMISTIC_WRITE);
+            boolean used=sources.usage(host,List.of(id)).stream().anyMatch(FundingSourceRepository.Usage::getUsed);
+            return state(s,used);
+        });
     }
-    public boolean belongsToAnotherHost(UUID id,UUID host) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from funding_sources where id=? and host_id<>?)",Boolean.class,id,host));
+    public boolean belongsToAnotherHost(UUID id,UUID host) {return sources.existsByIdAndHostIdNot(id,host);}
+    public List<Bank> banks() {
+        return banks.findAllByOrderByBankCodeAsc().stream().map(b->new Bank(b.getBankCode(),b.getName())).toList();
     }
-    public List<Bank> banks() { return jdbc.query("select bank_code,name from supported_banks order by bank_code",(r,n)->new Bank(r.getString(1),r.getString(2))); }
-    public boolean bankExists(String code) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from supported_banks where bank_code=?)",Boolean.class,code));
-    }
+    public boolean bankExists(String code) {return banks.existsById(code);}
+
     public void insert(UUID id,UUID host,FundingRequests.Create c) {
-        var b=c.bankDetails();
-        jdbc.update("""
-            insert into funding_sources(id,host_id,name,name_key,type,bank_code,account_number,account_holder,active,version,policy_version,history_locked)
-            values(?,?,?,lower(?),?,?,?,?,true,0,0,false)
-            """,id,host,c.name(),c.name(),c.type().name(),b==null?null:b.bankCode(),b==null?null:b.accountNumber(),b==null?null:b.accountHolder());
+        var source=FundingEntities.FundingSource.create(id,entities.getReference(Host.class,host),c.name(),c.type(),details(c.bankDetails()));
+        entities.persist(source);
+        flushAndRefresh(source);
     }
     public void update(UUID host,Source old,String name,Details b) {
-        int count=jdbc.update("""
-            update funding_sources set name=?,name_key=lower(?),bank_code=?,account_number=?,account_holder=?,version=version+1
-            where id=? and host_id=? and version=?
-            """,name,name,b==null?null:b.bankCode(),b==null?null:b.accountNumber(),b==null?null:b.accountHolder(),old.id(),host,old.version());
-        if(count!=1) throw FundingFailure.stale();
+        var source=current(host,old);
+        var details=details(b);
+        if(Objects.equals(source.getName(),name) && Objects.equals(source.getBankDetails(),details)) {
+            // PATCH increments the version even when submitted values are unchanged.
+            entities.lock(source,LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        } else source.update(name,details);
+        flushAndRefresh(source);
     }
     public void status(UUID host,Source old,boolean active) {
-        if(jdbc.update("update funding_sources set active=?,version=version+1 where id=? and host_id=? and version=?",
-                active,old.id(),host,old.version())!=1) throw FundingFailure.stale();
+        var source=current(host,old);
+        source.changeStatus(active);
+        flushAndRefresh(source);
     }
     public List<AffectedRoom> affected(UUID host,UUID source) {
-        return jdbc.query("""
-            select r.id,r.code,r.name,b.name as building_name,
-              case when p.cash_default_id=? then 'CASH' else 'BANK' end as default_role
-            from room_payment_policies p join rooms r on r.id=p.room_id
-            join floors f on f.id=r.floor_id join buildings b on b.id=f.building_id join areas a on a.id=b.area_id
-            where p.host_id=? and a.host_id=? and (p.cash_default_id=? or p.bank_default_id=?) order by r.id
-            """,(r,n)->new AffectedRoom(r.getObject("id",UUID.class),r.getString("code"),r.getString("name"),
-                r.getString("building_name"),r.getString("default_role")),source,host,host,source,source);
+        return policies.affected(host,source).stream().map(r->new AffectedRoom(r.getRoomId(),r.getRoomCode(),r.getRoomName(),
+                r.getBuildingName(),r.getDefaultRole())).toList();
+    }
+    private FundingEntities.FundingSource current(UUID host,Source old) {
+        var source=sources.findByIdAndHostId(old.id(),host).orElseThrow(FundingFailure::missing);
+        if(source.getVersion()!=old.version()) throw FundingFailure.stale();
+        return source;
+    }
+    private void flushAndRefresh(FundingEntities.FundingSource source) {
+        entities.flush();
+        // Read database-normalized names and trigger-owned history/policy revisions.
+        entities.refresh(source);
+    }
+    private static BankDetails details(Details b) {
+        return b==null?null:new BankDetails(b.bankCode(),b.accountNumber(),b.accountHolder());
+    }
+    private static State state(FundingEntities.FundingSource s,boolean used) {
+        var b=s.getBankDetails();
+        var details=s.getType()==FundingType.BANK?new Details(b.getBankCode(),b.getAccountNumber(),b.getAccountHolder()):null;
+        return new State(new Source(s.getId(),s.getName(),s.getType(),details,s.isActive(),used,s.getVersion(),
+                s.getType()==FundingType.BANK&&!used),s.getPolicyVersion());
     }
 }
