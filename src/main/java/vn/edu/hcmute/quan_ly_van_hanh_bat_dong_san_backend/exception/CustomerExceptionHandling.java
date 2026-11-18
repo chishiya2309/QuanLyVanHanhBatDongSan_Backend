@@ -21,12 +21,14 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerRoutes
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.CustomerAccountController;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.CustomerController;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.CustomerLookupController;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.CustomerRentalProfileController;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Customer;
 import java.time.Clock;
 import java.util.*;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerMessages.*;
 
-@RestControllerAdvice(assignableTypes = {CustomerController.class, CustomerAccountController.class, CustomerLookupController.class})
+@RestControllerAdvice(assignableTypes = {CustomerController.class, CustomerAccountController.class,
+        CustomerLookupController.class, CustomerRentalProfileController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
 @Slf4j

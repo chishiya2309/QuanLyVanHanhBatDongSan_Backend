@@ -39,6 +39,33 @@ public class CustomerLookupRepository {
             """;
     private static final String STARTED = "rc.status<>'DRAFT' and t.from_date<=:today";
     private static final String CURRENT_STAY = "rc.status='ACTIVE' and t.from_date<=:today and (t.to_date is null or t.to_date>:today)";
+    public List<Tuple> currentRentalProfileRooms(UUID accountId, UUID customerId, UUID hostId, LocalDate today) {
+        String sql = """
+                select cast(r.id as varchar) as room_id, r.code as room_code, r.name as room_name, r.area as room_area,
+                    f.name as floor_name, b.name as building_name, b.address as building_address,
+                    case
+                        when c.host_id<>:hostId or k.host_id<>:hostId or a.host_id<>:hostId then 'FORBIDDEN'
+                        when t.id is null or t.from_date is null or t.to_date<t.from_date
+                            or r.id is null or f.id is null or b.id is null or a.host_id is null then 'INVALID_LINK'
+                        else 'VALID'
+                    end as link_status
+                from customers c
+                join contracts k on k.customer_id=c.id
+                join rental_contracts rc on rc.id=k.id
+                left join room_tenancies t on t.rental_contract_id=rc.id
+                """ + ROOMS + """
+                where c.id=:customerId and c.account_id=:accountId and k.contract_type='RENTAL'
+                  and rc.status='ACTIVE'
+                  and ((t.id is null and (rc.start_date is null or rc.start_date<=:today))
+                       or (t.id is not null and (t.from_date is null or
+                           (t.from_date<=:today and (t.to_date is null or t.to_date>:today or t.to_date<t.from_date)))))
+                order by r.code, r.id
+                """;
+        return entities.createNativeQuery(sql, Tuple.class)
+                .setParameter("accountId", accountId).setParameter("customerId", customerId)
+                .setParameter("hostId", hostId).setParameter("today", today).getResultList();
+    }
+
     public void requireRoom(UUID hostId, UUID roomId) {
         if (roomId == null) return;
         long count = query("""
