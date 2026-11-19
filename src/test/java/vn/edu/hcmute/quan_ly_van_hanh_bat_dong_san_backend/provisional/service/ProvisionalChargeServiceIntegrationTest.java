@@ -148,7 +148,7 @@ class ProvisionalChargeServiceIntegrationTest {
     String etag() throws Exception { return detail(hostCookie).andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag"); }
 
     @Test void migrationsValidateAndHostListsMultiplePeriodsIncludingOldTenancy() throws Exception {
-        assertEquals("24",jdbc.queryForObject("select version from flyway_schema_history where success order by installed_rank desc limit 1",String.class));
+        assertEquals(1,jdbc.queryForObject("select count(*) from flyway_schema_history where success and version='24'",Integer.class));
         var old=tenancy(room,customer,LocalDate.parse("2026-08-01"),LocalDate.parse("2026-10-01"),"TERMINATED");
         period(old,LocalDate.parse("2026-09-01"),LocalDate.parse("2026-10-01"));
         mvc.perform(get(path("host")).cookie(hostCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));

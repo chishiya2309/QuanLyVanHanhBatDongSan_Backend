@@ -18,7 +18,7 @@ class FlywayMigrationDiscoveryTest {
                 .dataSource("jdbc:h2:mem:flyway-discovery-" + UUID.randomUUID(), "sa", "")
                 .load().info().all();
 
-        var expected = new ArrayList<>(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "23"));
+        var expected = new ArrayList<>(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "23", "24", "25"));
         assertEquals(expected,
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
@@ -41,5 +41,6 @@ class FlywayMigrationDiscoveryTest {
         var handover = Arrays.stream(migrations).filter(m -> "21".equals(m.getVersion().toString())).findFirst().orElseThrow();
         assertEquals("V21__handover_reports_and_snapshots.sql", handover.getScript());
         assertEquals("V23__room_payment_policy_constraints.sql", migrations[22].getScript());
+        assertEquals("V25__cash_invoice_payments.sql", migrations[24].getScript());
     }
 }
