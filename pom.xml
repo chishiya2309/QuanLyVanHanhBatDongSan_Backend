@@ -80,6 +80,7 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
+            <version>2.5.252</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -167,55 +168,6 @@
 
     <profiles>
         <profile>
-            <id>uc42-postgres-it</id>
-            <properties><spring.profiles.active>test</spring.profiles.active></properties>
-            <build><plugins><plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-failsafe-plugin</artifactId>
-                <configuration>
-                    <includes><include>**/PaymentPolicyPostgresIT.java</include></includes>
-                    <argLine>-Duser.timezone=Asia/Ho_Chi_Minh</argLine>
-                </configuration>
-                <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
-            </plugin></plugins></build>
-        </profile>
-        <profile>
-            <id>local</id>
-            <properties><spring.profiles.active>dev,local</spring.profiles.active></properties>
-        </profile>
-        <profile>
-            <id>uc40-postgres-it</id>
-            <properties><spring.profiles.active>test</spring.profiles.active></properties>
-            <build><plugins><plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-failsafe-plugin</artifactId>
-                <configuration>
-                    <includes><include>**/FundingSourcePostgresIT.java</include></includes>
-                    <argLine>-Duser.timezone=Asia/Ho_Chi_Minh</argLine>
-                </configuration>
-                <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
-            </plugin></plugins></build>
-        </profile>
-        <profile>
-            <id>uc39-postgres-it</id>
-            <properties><spring.profiles.active>test</spring.profiles.active></properties>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-failsafe-plugin</artifactId>
-                        <configuration>
-                            <includes><include>**/ProvisionalChargeServiceIntegrationTest.java</include></includes>
-                            <argLine>-Duser.timezone=Asia/Ho_Chi_Minh</argLine>
-                        </configuration>
-                        <executions>
-                            <execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-        <profile>
             <id>dev</id>
             <activation>
                 <activeByDefault>true</activeByDefault>
@@ -291,5 +243,4 @@
         </plugins>
         <finalName>backend-service</finalName>
     </build>
-
 </project>
