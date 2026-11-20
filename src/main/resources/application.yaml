@@ -47,6 +47,8 @@ spring:
         ApplicationName: ${DB_APPLICATION_NAME:crm-backend-${spring.profiles.active:default}}
   jpa:
     open-in-view: false
+  flyway:
+    ignore-migration-patterns: "*:missing"
   servlet:
     multipart:
       max-file-size: ${PROFILE_IMAGE_MAX_BYTES:5242880}B

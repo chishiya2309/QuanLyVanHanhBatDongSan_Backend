@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 @Component
 public class DocumentTemplateParser {
 
-    private static final Pattern VARIABLE_PATTERN = Pattern.compile("\\{([a-zA-Z0-9_]+)\\}");
+    private static final Pattern VARIABLE_PATTERN = Pattern.compile("\\{([a-zA-Z0-9_\\s]+)\\}");
 
     public List<String> extractVariables(byte[] fileBytes, String filename) {
         if (fileBytes == null || fileBytes.length == 0) {
@@ -30,7 +30,7 @@ public class DocumentTemplateParser {
         }
 
         String lowerName = (filename != null) ? filename.toLowerCase() : "";
-        Set<String> variables = new TreeSet<>();
+        Set<String> variables = new LinkedHashSet<>();
 
         if (lowerName.endsWith(".docx")) {
             extractDocxVariables(fileBytes, variables);
@@ -53,21 +53,22 @@ public class DocumentTemplateParser {
         try (InputStream in = new ByteArrayInputStream(bytes);
              XWPFDocument document = new XWPFDocument(in)) {
 
-            // 1. Quét đoạn văn bản chính (quét ở cấp độ paragraph.getText() để tránh Word phân mảnh XWPFRun)
-            for (XWPFParagraph p : document.getParagraphs()) {
-                scanText(p.getText(), variables);
-            }
-
-            // 2. Quét bảng biểu (Table -> Row -> Cell.getText())
-            for (XWPFTable table : document.getTables()) {
-                for (XWPFTableRow row : table.getRows()) {
-                    for (XWPFTableCell cell : row.getTableCells()) {
-                        scanText(cell.getText(), variables);
+            // 1. Quét toàn bộ phần thân văn bản theo đúng thứ tự xuất hiện (Paragraphs & Tables xen kẽ)
+            for (IBodyElement elem : document.getBodyElements()) {
+                if (elem instanceof XWPFParagraph p) {
+                    scanText(p.getText(), variables);
+                } else if (elem instanceof XWPFTable table) {
+                    for (XWPFTableRow row : table.getRows()) {
+                        for (XWPFTableCell cell : row.getTableCells()) {
+                            for (XWPFParagraph cp : cell.getParagraphs()) {
+                                scanText(cp.getText(), variables);
+                            }
+                        }
                     }
                 }
             }
 
-            // 3. Quét Header & Footer
+            // 2. Quét Header & Footer
             for (XWPFHeader header : document.getHeaderList()) {
                 for (XWPFParagraph p : header.getParagraphs()) {
                     scanText(p.getText(), variables);

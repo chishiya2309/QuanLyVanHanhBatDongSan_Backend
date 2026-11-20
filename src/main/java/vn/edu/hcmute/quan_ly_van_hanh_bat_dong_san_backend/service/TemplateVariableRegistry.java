@@ -32,10 +32,7 @@ public class TemplateVariableRegistry {
     }
 
     public Set<String> getRequiredVariableKeys(TemplateType type) {
-        return getSupportedVariables(type).stream()
-                .filter(TemplateVariable::isRequired)
-                .map(TemplateVariable::getKey)
-                .collect(Collectors.toSet());
+        return Collections.emptySet();
     }
 
     private void initDepositContractVariables() {
@@ -179,7 +176,7 @@ public class TemplateVariableRegistry {
                 .key(key)
                 .description(description)
                 .type(type)
-                .required(required)
+                .required(false)
                 .sampleValue(sample)
                 .build();
     }
