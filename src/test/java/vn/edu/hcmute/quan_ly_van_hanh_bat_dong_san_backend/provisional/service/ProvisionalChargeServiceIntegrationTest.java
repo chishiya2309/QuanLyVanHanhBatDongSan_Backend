@@ -11,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.*;
@@ -147,11 +148,142 @@ class ProvisionalChargeServiceIntegrationTest {
     String etag() throws Exception { return detail(hostCookie).andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag"); }
 
     @Test void migrationsValidateAndHostListsMultiplePeriodsIncludingOldTenancy() throws Exception {
-        assertEquals("19",jdbc.queryForObject("select version from flyway_schema_history where success order by installed_rank desc limit 1",String.class));
+        assertEquals(1,jdbc.queryForObject("select count(*) from flyway_schema_history where success and version='24'",Integer.class));
         var old=tenancy(room,customer,LocalDate.parse("2026-08-01"),LocalDate.parse("2026-10-01"),"TERMINATED");
         period(old,LocalDate.parse("2026-09-01"),LocalDate.parse("2026-10-01"));
         mvc.perform(get(path("host")).cookie(hostCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
         mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
+    }
+
+    @Test void invoiceIssuanceFreezesChargesAndRecipientAndUsesConfirmedBalance() throws Exception {
+        var fixed = service("FIXED", 100L, "Internet");
+        var bank = UUID.randomUUID();
+        jdbc.update("""
+            insert into funding_sources(id,host_id,name,name_key,type,bank_code,account_number,account_holder)
+            values(?,?,'Bank','bank','BANK','MB','0123456789','NGUYEN VAN A')
+            """, bank, host);
+        String base = "/api/v1/invoices";
+        String id;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<String> create = () -> json.readTree(invoicePost(base + "/host/drafts", Map.of("periodId", period))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).at("/data/invoiceId").asText();
+            var first = pool.submit(create);
+            var second = pool.submit(create);
+            id = first.get(15, TimeUnit.SECONDS);
+            assertEquals(id, second.get(15, TimeUnit.SECONDS));
+        }
+        String hostPath = base + "/host/" + id, customerPath = base + "/customer/" + id;
+        mvc.perform(get(customerPath).cookie(customerCookie)).andExpect(status().isNotFound());
+        mvc.perform(get(base + "/customer").cookie(customerCookie)).andExpect(jsonPath("$.data.items.length()").value(0));
+        mvc.perform(get(hostPath).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.lines.length()").value(2)).andExpect(jsonPath("$.data.transfer.status").value("DRAFT"));
+        var dueDate = Map.of("dueDate", "2026-11-20");
+        invoicePost(hostPath + "/issue", dueDate).andExpect(status().is4xxClientError());
+        assertEquals("OPEN", jdbc.queryForObject("select status from billing_periods where id=?", String.class, period));
+        jdbc.update("""
+            insert into room_payment_policies(room_id,host_id,allow_cash,allow_transfer,bank_default_id) values(?,?,false,true,?)
+            """, room, host, bank);
+        String reference;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<String> issue = () -> json.readTree(invoicePost(hostPath + "/issue", dueDate).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.invoice.total").value(1_000_100))
+                .andExpect(jsonPath("$.data.transfer.status").value("READY"))
+                .andReturn().getResponse().getContentAsString()).at("/data/transfer/reference").asText();
+            var first = pool.submit(issue);
+            var second = pool.submit(issue);
+            reference = first.get(15, TimeUnit.SECONDS);
+            assertEquals(reference, second.get(15, TimeUnit.SECONDS));
+        }
+        invoicePost(hostPath + "/issue", Map.of("dueDate", "2026-12-20")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.transfer.reference").value(reference));
+        assertEquals("SEALED", jdbc.queryForObject("select status from billing_periods where id=?", String.class, period));
+        jdbc.update("update funding_sources set account_number='9999999999' where id=?", bank);
+        jdbc.update("update service_price_revisions set unit_price=500 where id=?", fixed.catalogRevision());
+        jdbc.update("update rental_contracts set status='TERMINATED' where id=?", contract);
+        for (String state : List.of("CONFIRMED", "PENDING", "VOIDED")) {
+            jdbc.update("""
+                insert into payments(id,host_id,source_id,invoice_id,amount,method,status,paid_at)
+                values(?,?,?,?,500000,'BANK_TRANSFER',?,?)
+                """, UUID.randomUUID(), host, bank, UUID.fromString(id), state, Timestamp.from(clock.instant()));
+        }
+        clock.now = Instant.parse("2026-11-21T00:00:00Z");
+        hostCookie = cookie(hostAccount);
+        customerCookie = cookie(customerAccount);
+        long detailStart = System.nanoTime();
+        mvc.perform(get(customerPath).cookie(customerCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.payments.length()").value(3))
+            .andExpect(jsonPath("$.data.invoice.total").value(1_000_100))
+            .andExpect(jsonPath("$.data.invoice.payment_status").value("PARTIALLY_PAID"))
+            .andExpect(jsonPath("$.data.transfer.amount").value(500_100))
+            .andExpect(jsonPath("$.data.transfer.accountNumber").value("0123456789"));
+        System.out.println("UC52 detail and UC43 PNG through MockMvc: "
+            + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - detailStart) + " ms");
+        mvc.perform(get(base + "/host").cookie(hostCookie).param("month", "2026-11").param("overdue", "true")
+                .param("paymentStatus", "PARTIALLY_PAID").param("q", reference))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1));
+        UUID otherAccount = account("CUSTOMER");
+        jdbc.update("insert into customers(id,host_id,account_id,full_name) values(?,?,?,'Other')", UUID.randomUUID(), host, otherAccount);
+        mvc.perform(get(customerPath).cookie(cookie(otherAccount))).andExpect(status().isForbidden());
+        UUID otherHost = account("HOST");
+        jdbc.update("insert into hosts(id,account_id,business_name,business_phone,business_email) values(?,?,'Other','+84901234568','other@example.com')",
+            UUID.randomUUID(), otherHost);
+        mvc.perform(get(hostPath).cookie(cookie(otherHost))).andExpect(status().isForbidden());
+        assertEquals(reference, jdbc.queryForObject("select payment_reference from invoices where id=?", String.class, UUID.fromString(id)));
+        assertEquals(3, jdbc.queryForObject("select count(*) from payments where invoice_id=?", Integer.class, UUID.fromString(id)));
+        jdbc.update("""
+            insert into payments(id,host_id,source_id,invoice_id,amount,method,status,paid_at)
+            values(?,?,?,?,500100,'BANK_TRANSFER','CONFIRMED',?)
+            """, UUID.randomUUID(), host, bank, UUID.fromString(id), Timestamp.from(clock.instant()));
+        mvc.perform(get(customerPath).cookie(customerCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.invoice.is_overdue").value(false))
+            .andExpect(jsonPath("$.data.invoice.payment_status").value("PAID"))
+            .andExpect(jsonPath("$.data.transfer.status").value("SETTLED"));
+    }
+
+    @Test void invoicePagesStayBoundedAndLegacyInvoicesDoNotExposeTransferDetails() throws Exception {
+        jdbc.update("""
+            insert into billing_periods(id,tenancy_id,from_date,to_date,cycle_start,cycle_end,status)
+            select gen_random_uuid(),?, day::date, day::date+1, day::date, day::date+1,'SEALED'
+              from generate_series(date '2026-12-01',date '2028-12-31',interval '1 day') day
+            """, tenancy);
+        jdbc.update("""
+            insert into invoices(id,period_id,lifecycle,issued_at)
+            select gen_random_uuid(),id,'ISSUED',? from billing_periods where tenancy_id=? and status='SEALED'
+            """, Timestamp.from(clock.instant()), tenancy);
+        String path = "/api/v1/invoices/customer";
+        mvc.perform(get(path).cookie(customerCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items.length()").value(20)).andExpect(jsonPath("$.data.hasNext").value(true));
+        MvcResult second;
+        String statement;
+        long listMs;
+        Trace.begin();
+        try {
+            long begin = System.nanoTime();
+            second = mvc.perform(get(path).param("page", "1").cookie(customerCookie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(20)).andReturn();
+            listMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
+            statement = Trace.sql.get().stream().filter(sql -> sql.contains("join lateral")
+                && sql.contains("limit 21")).findFirst().orElseThrow();
+        } finally {
+            Trace.end();
+        }
+        var plan = jdbc.queryForList("explain (analyze, buffers) " + statement, String.class,
+            LocalDate.of(2026, 11, 15), host, customer, 20L);
+        assertTrue(plan.getFirst().contains("Limit"));
+        System.out.println("UC52 PostgreSQL plan: " + String.join(System.lineSeparator(), plan));
+        var id = json.readTree(second.getResponse().getContentAsString()).at("/data/items/0/id").asText();
+        mvc.perform(get(path + "/" + id).cookie(customerCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.missingSnapshot").value(true))
+            .andExpect(jsonPath("$.data.transfer.status").value("MISSING_INSTRUCTIONS"))
+            .andExpect(jsonPath("$.data.transfer.png").doesNotExist());
+        System.out.println("UC52 warmed MockMvc 20-row page with 762 legacy invoices: " + listMs + " ms");
+    }
+
+    private ResultActions invoicePost(String url, Map<String, ?> body) throws Exception {
+        var csrf = mvc.perform(get("/api/v1/auth/csrf").cookie(hostCookie)).andExpect(status().isOk()).andReturn();
+        String token = json.readTree(csrf.getResponse().getContentAsString()).at("/data/token").asText();
+        return mvc.perform(post(url).cookie(hostCookie, csrf.getResponse().getCookie("crm_csrf"))
+            .header("X-CSRF-TOKEN", token).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
     }
     @Test void customerSeesAllOpenPeriodsOfMultipleCurrentRooms() throws Exception {
         period(tenancy,DEC,DEC.plusMonths(1));

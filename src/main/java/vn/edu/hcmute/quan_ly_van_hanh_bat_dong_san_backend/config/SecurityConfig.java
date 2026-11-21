@@ -22,6 +22,7 @@ import org.springframework.security.web.csrf.*;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.web.cors.*;
 import org.springframework.web.servlet.config.annotation.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerRoutes;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionService;
 import java.time.Clock;
@@ -53,7 +54,7 @@ public class SecurityConfig {
         var cors = new CorsConfiguration();
         cors.setAllowedOrigins(List.of(properties.frontendOrigin()));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN", "If-None-Match"));
+        cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN", "If-None-Match", "Idempotency-Key"));
         cors.setExposedHeaders(List.of("ETag"));
         cors.setAllowCredentials(true);
         var source = new UrlBasedCorsConfigurationSource();
@@ -69,8 +70,10 @@ public class SecurityConfig {
         regularAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticate(token)));
         var profileAuthentication = new JwtAuthenticationProvider(decoder);
         profileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateProfile(token)));
+        var rentalProfileAuthentication = new JwtAuthenticationProvider(decoder);
+        rentalProfileAuthentication.setJwtAuthenticationConverter(token -> authenticated(sessions.authenticateRentalProfile(token)));
         http.addFilterBefore(new GoogleAuthCacheControlFilter(), CsrfFilter.class)
-                .addFilterBefore(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.funding.FundingCacheControlFilter(), CsrfFilter.class)
+                .addFilterBefore(new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.FundingCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new PasswordResetCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new HostAccountCacheControlFilter(), CsrfFilter.class)
                 .addFilterBefore(new AssetCacheControlFilter(), CsrfFilter.class)
@@ -101,6 +104,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/services", "/api/v1/services/**").hasRole("HOST")
                         .requestMatchers("/api/v1/funding-sources", "/api/v1/funding-sources/**", "/api/v1/banks").hasRole("HOST")
                         .requestMatchers("/api/v1/rooms/*/services", "/api/v1/rooms/*/services/**").hasRole("HOST")
+                        .requestMatchers("/api/v1/rooms/*/payment-policy", "/api/v1/rooms/*/payment-policy/**").hasRole("HOST")
+                        .requestMatchers(CustomerRoutes.RENTAL_PROFILE).hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/customers", "/api/v1/customers/**").hasRole("HOST")
                         .requestMatchers("/api/v1/billing-periods", "/api/v1/meter-readings", "/api/v1/meter-readings/**").hasRole("HOST")
                         .requestMatchers("/api/v1/provisional-charges/host/**").hasRole("HOST")
@@ -109,9 +114,11 @@ public class SecurityConfig {
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))
                                 || !route(request).startsWith("/api/") ? null : cookies.read(request, AuthCookies.ACCESS))
-                        .authenticationManagerResolver(request -> "/api/v1/profile".equals(route(request))
-                                || "/api/v1/auth/change-password".equals(route(request))
-                                ? profileAuthentication::authenticate : regularAuthentication::authenticate));
+                        .authenticationManagerResolver(request -> switch (route(request)) {
+                            case CustomerRoutes.RENTAL_PROFILE -> rentalProfileAuthentication::authenticate;
+                            case "/api/v1/profile", "/api/v1/auth/change-password" -> profileAuthentication::authenticate;
+                            default -> regularAuthentication::authenticate;
+                        }));
         if (properties.googleEnabled()) {
             var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations.getObject(), "/oauth2/authorization");
             resolver.setAuthorizationRequestCustomizer(builder -> {

@@ -50,9 +50,10 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
             return;
         }
         if (CustomerRoutes.matches(route)) {
-            boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
-            write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
-                    missingScope ? CustomerMessages.FORBIDDEN : CustomerMessages.SESSION_INVALID);
+            boolean forbidden = failure != null && (PROFILE_MISSING.equals(failure.getMessage())
+                    || (CustomerRoutes.RENTAL_PROFILE.equals(route) && failure.getStatus() == HttpStatus.FORBIDDEN));
+            write(request, response, forbidden ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
+                    forbidden ? CustomerMessages.FORBIDDEN : CustomerMessages.SESSION_INVALID);
             return;
         }
         if (AssetRoutes.matches(route)) {

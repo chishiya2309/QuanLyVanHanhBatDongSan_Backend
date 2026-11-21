@@ -26,6 +26,22 @@ public interface RoomRepository extends JpaRepository<Room, UUID> {
 
     List<Room> findAllByFloor_Building_IdOrderByFloor_LevelAscCodeAsc(UUID buildingId);
 
+    @Query("""
+        select r from Room r join fetch r.floor f join fetch f.building b join fetch b.area a
+        where b.id=:buildingId and a.host.id=:hostId and r.id<>:sourceRoomId
+        order by f.level,r.code,r.id
+        """)
+    List<Room> findPaymentPolicyTargets(UUID hostId, UUID buildingId, UUID sourceRoomId);
+
+    // Keep ownership joins in a subquery so PostgreSQL locks only the outer room row.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select r from Room r where r.id=:roomId and exists (
+            select owned.id from Room owned join owned.floor f join f.building b join b.area a
+            where owned.id=r.id and a.host.id=:hostId)
+        """)
+    Optional<Room> lockPaymentPolicyRoom(UUID roomId, UUID hostId);
+
     List<Room> findAllByFloorIdOrderByCodeAsc(UUID floorId);
 
     Optional<Room> findByIdAndFloor_Building_Area_Host_Id(UUID id, UUID hostId);

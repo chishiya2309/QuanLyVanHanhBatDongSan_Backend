@@ -256,7 +256,7 @@ class MeterReadingApiTest extends ServiceCatalogApiTest {
     }
     UUID snapshot(MeterFixture f,BigDecimal value) {
         UUID report=UUID.randomUUID(),snapshot=UUID.randomUUID(); var at=Timestamp.from(clock.instant());
-        jdbc.update("insert into handover_reports(id,tenancy_id,type,confirmed,occurred_at,version) values(?,?,'MOVE_IN',false,?,0)",report,f.tenancy(),at);
+        jdbc.update("insert into handover_reports(id,tenancy_id,type,confirmed,occurred_at,recorded_at,version) values(?,?,'MOVE_IN',false,?,?,0)",report,f.tenancy(),at,at);
         jdbc.update("insert into meter_snapshots(id,report_id,room_service_id,index_value,recorded_at) values(?,?,?,?,?)",snapshot,report,f.config(),value,at);
         jdbc.update("update handover_reports set confirmed=true,version=1 where id=?",report);
         return snapshot;
