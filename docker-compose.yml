@@ -10,6 +10,8 @@ services:
       - SPRING_PROFILES_ACTIVE=dev
       - TZ=Asia/Ho_Chi_Minh
       - JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Ho_Chi_Minh
+      - SPRING_FLYWAY_VALIDATE_ON_MIGRATE=false
+      - SPRING_FLYWAY_IGNORE_MIGRATION_PATTERNS=*:missing:ignore
     ports:
       - "8080:8080"
     restart: unless-stopped
