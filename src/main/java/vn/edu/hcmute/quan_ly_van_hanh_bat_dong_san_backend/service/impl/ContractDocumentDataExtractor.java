@@ -6,12 +6,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChargeMethod;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DocumentMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.FundingType;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ResourceNotFoundException;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.funding.FundingDtos;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.funding.FundingRepository;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.funding.FundingType;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.DepositContractRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.FundingRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RentalContractRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RoomServiceConfigRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.DocumentDataExtractor;
@@ -260,13 +259,12 @@ public class ContractDocumentDataExtractor implements DocumentDataExtractor {
         try {
             var bankSources = fundingRepository.list(hostId, FundingType.BANK, true);
             if (bankSources != null && !bankSources.isEmpty()) {
-                var defaultBank = bankSources.get(0);
-                var details = defaultBank.bankDetails();
+                var details = bankSources.get(0).source().getBankDetails();
                 if (details != null) {
-                    values.put("chu_nha_ngan_hang", defaultStr(details.bankCode()));
-                    values.put("ten_ngan_hang", defaultStr(details.bankCode()));
-                    values.put("chu_nha_stk", defaultStr(details.accountNumber()));
-                    values.put("chu_nha_chu_tk", defaultStr(details.accountHolder()));
+                    values.put("chu_nha_ngan_hang", defaultStr(details.getBankCode()));
+                    values.put("ten_ngan_hang", defaultStr(details.getBankCode()));
+                    values.put("chu_nha_stk", defaultStr(details.getAccountNumber()));
+                    values.put("chu_nha_chu_tk", defaultStr(details.getAccountHolder()));
                 } else {
                     values.put("chu_nha_ngan_hang", "---");
                     values.put("ten_ngan_hang", "---");
