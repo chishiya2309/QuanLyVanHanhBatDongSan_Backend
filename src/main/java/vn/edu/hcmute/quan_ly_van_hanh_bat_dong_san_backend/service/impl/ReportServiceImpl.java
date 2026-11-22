@@ -23,6 +23,15 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.OccupancyR
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.OccupancyReportRepository.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ReportService;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExpiringLeaseFilter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringLeaseReport;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringLeaseReport.Bucket;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringLeaseReport.LeaseView;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.ExpiringLeaseReportRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.ExpiringLeaseReportRepository.LeaseRow;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.AuthorizationService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.HostExpirySettingsService;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -48,6 +57,96 @@ public class ReportServiceImpl implements ReportService {
     private final AreaRepository areaRepository;
     private final BuildingRepository buildingRepository;
     private final Clock clock;
+    private final AuthorizationService authorizationService;
+    private final HostExpirySettingsService expirySettings;
+    private final ExpiringLeaseReportRepository expiringLeases;
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ExpiringLeaseReport expiringLeases(SessionIdentity identity, ExpiringLeaseFilter filter) {
+        UUID hostId = HostExpirySettingsServiceImpl.hostId(identity, authorizationService);
+        Instant now = clock.instant();
+        LocalDate day = now.atZone(REPORT_ZONE).toLocalDate();
+        try {
+            validateScope(hostId, filter.areaId(), filter.buildingId());
+            boolean defaultRange = filter.fromDate() == null;
+            LocalDate from = defaultRange ? day : filter.fromDate();
+            LocalDate to = defaultRange ? day.plusDays(expirySettings.get(identity).expiryThresholdDays()) : filter.toDate();
+            var applied = new ExpiringLeaseReport.AppliedFilter(filter.areaId(), filter.buildingId(), from, to,
+                    defaultRange, filter.sort());
+            var rows = expiringLeases.leases(hostId, filter.areaId(), filter.buildingId(), day, from, to,
+                    defaultRange, now);
+            return summarizeExpiring(rows, filter, applied, day, now);
+        } catch (DataAccessException failure) {
+            throw new PropertyOperationException(
+                    "Không thể tải dữ liệu phòng sắp trống lúc này. Vui lòng thử lại sau.", failure);
+        }
+    }
+
+    static ExpiringLeaseReport summarizeExpiring(List<LeaseRow> rows, ExpiringLeaseFilter filter,
+                                                 ExpiringLeaseReport.AppliedFilter applied, LocalDate day, Instant now) {
+        List<ExpiringLeaseReport.Warning> warnings = new ArrayList<>();
+        List<LeaseView> valid = new ArrayList<>();
+        var byContract = rows.stream().collect(Collectors.groupingBy(LeaseRow::getContractId, TreeMap::new,
+                Collectors.toList()));
+        for (var entries : byContract.values()) {
+            if (entries.size() > 1) {
+                entries.forEach(row -> warnings.add(leaseWarning("AMBIGUOUS_TENANCY", row)));
+                continue;
+            }
+            LeaseRow row = entries.getFirst();
+            if (row.getInvalidDates()) {
+                warnings.add(leaseWarning("INVALID_CONTRACT_PERIOD", row));
+            }
+            if (row.getOverlapping()) {
+                warnings.add(leaseWarning("OVERLAPPING_CONTRACTS", row));
+            }
+            if (row.getVacant()) {
+                warnings.add(leaseWarning("VACANT_WITH_ACTIVE_CONTRACT", row));
+            }
+            if (!row.getInvalidDates() && !row.getOverlapping() && row.getEndDate() != null) {
+                long remaining = ChronoUnit.DAYS.between(day, row.getEndDate());
+                String handover = row.getConfirmedMoveOut() ? "Đã bàn giao – Chờ hoàn tất hợp đồng"
+                        : row.getVacant() ? "Cần xác minh bàn giao" : "Chưa bàn giao";
+                valid.add(new LeaseView(row.getContractId(), row.getContractNumber(), row.getRoomId(), row.getRoomCode(),
+                        row.getBuildingName(), row.getCustomerName(), row.getCustomerPhone(), row.getEndDate(),
+                        remaining, handover, row.getDepositRequired(), null));
+            }
+        }
+
+        Comparator<LeaseView> order = Comparator.comparingLong(LeaseView::daysRemaining);
+        if (filter.sort().endsWith(",desc")) {
+            order = order.reversed();
+        }
+        valid.sort(order.thenComparing(LeaseView::contractId));
+        int start = (int) Math.min((long) filter.page() * filter.size(), valid.size());
+        int end = start + Math.min(filter.size(), valid.size() - start);
+        var totals = valid.stream().collect(Collectors.groupingBy(item -> bucket(item.daysRemaining()), Collectors.counting()));
+        var pageItems = valid.subList(start, end).stream().collect(Collectors.groupingBy(item -> bucket(item.daysRemaining())));
+        var groups = Arrays.stream(Bucket.values()).map(bucket -> new ExpiringLeaseReport.Group(bucket,
+                totals.getOrDefault(bucket, 0L).intValue(), pageItems.getOrDefault(bucket, List.of()))).toList();
+        int overdue = totals.getOrDefault(Bucket.OVERDUE, 0L).intValue();
+        int distinctRooms = (int) valid.stream().filter(item -> item.daysRemaining() >= 0).map(LeaseView::roomId)
+                .distinct().count();
+        return new ExpiringLeaseReport(day, now, applied,
+                new ExpiringLeaseReport.Kpi(valid.size() - overdue, distinctRooms, overdue), groups,
+                new ExpiringLeaseReport.Page(filter.page(), filter.size(), valid.size(),
+                        Math.ceilDiv(valid.size(), filter.size())), List.copyOf(warnings));
+    }
+
+    private static ExpiringLeaseReport.Warning leaseWarning(String code, LeaseRow row) {
+        return new ExpiringLeaseReport.Warning(code, row.getContractId(), row.getRoomId());
+    }
+
+    private static Bucket bucket(long remaining) {
+        if (remaining < 0) {
+            return Bucket.OVERDUE;
+        }
+        if (remaining <= 7) {
+            return Bucket.DAYS_0_TO_7;
+        }
+        return remaining <= 30 ? Bucket.DAYS_8_TO_30 : Bucket.OVER_30;
+    }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -63,7 +162,7 @@ public class ReportServiceImpl implements ReportService {
         UUID hostId = identity.principal().hostId();
         Instant now = clock.instant();
         try {
-            validateScope(hostId, filter);
+            validateScope(hostId, filter.areaId(), filter.buildingId());
             List<RoomRow> rooms = repository.rooms(hostId, filter.areaId(), filter.buildingId());
             return summarize(rooms, filter, now);
         } catch (DataAccessException failure) {
@@ -72,14 +171,14 @@ public class ReportServiceImpl implements ReportService {
         }
     }
 
-    private void validateScope(UUID hostId, ReportFilter filter) {
-        if (filter.areaId() != null && areaRepository.findByIdAndHostId(filter.areaId(), hostId).isEmpty()) {
+    private void validateScope(UUID hostId, UUID areaId, UUID buildingId) {
+        if (areaId != null && areaRepository.findByIdAndHostId(areaId, hostId).isEmpty()) {
             throw new ResourceNotFoundException("Khu vực không tồn tại hoặc không còn khả dụng.");
         }
-        if (filter.buildingId() != null) {
-            var building = buildingRepository.findByIdAndArea_Host_Id(filter.buildingId(), hostId)
+        if (buildingId != null) {
+            var building = buildingRepository.findByIdAndArea_Host_Id(buildingId, hostId)
                     .orElseThrow(() -> new ResourceNotFoundException(PropertyMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN));
-            if (filter.areaId() != null && !filter.areaId().equals(building.getArea().getId())) {
+            if (areaId != null && !areaId.equals(building.getArea().getId())) {
                 throw new BadRequestException("Bộ lọc không hợp lệ. Vui lòng chọn lại khu vực hoặc tòa nhà.");
             }
         }

@@ -7,19 +7,23 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExpiringLeaseFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ReportFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringLeaseReport;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.OccupancyDto;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ErrorResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ReportService;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 @RestController
@@ -29,6 +33,35 @@ import java.util.UUID;
 public class ReportController {
 
     private final ReportService reportService;
+
+    @GetMapping("/expiring-leases")
+    @Operation(summary = "Theo dõi và phân nhóm phòng sắp trống (UC70)", description = """
+            Bỏ cả hai mốc ngày để dùng ngưỡng của Host và lấy riêng hợp đồng quá hạn.
+            Khoảng tùy chỉnh yêu cầu đủ hai ngày ISO (yyyy-MM-dd), không đảo thứ tự,
+            chênh lệch tối đa 366 ngày lịch, tính cả hai đầu mút khi lọc ngày hết hạn.
+            KPI và tổng nhóm tính trên toàn tập, chi tiết nhóm chỉ gồm các hợp đồng trên trang.
+            """)
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Đã tải báo cáo", useReturnTypeSchema = true),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Bộ lọc không hợp lệ"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Chưa xác thực"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Thiếu quyền Host"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Khu vực hoặc tòa nhà không tìm thấy trong phạm vi"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Không thể tải báo cáo")
+    })
+    public ApiResponse<ExpiringLeaseReport> expiringLeases(
+            @Parameter(hidden = true) @AuthenticationPrincipal SessionIdentity identity,
+            @RequestParam(required = false) UUID areaId,
+            @RequestParam(required = false) UUID buildingId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "daysRemaining,asc hoặc daysRemaining,desc", example = "daysRemaining,asc")
+            @RequestParam(defaultValue = "daysRemaining,asc") String sort) {
+        var filter = new ExpiringLeaseFilter(areaId, buildingId, fromDate, toDate, page, size, sort);
+        return new ApiResponse<>(200, "Đã tải báo cáo phòng sắp trống.", reportService.expiringLeases(identity, filter));
+    }
 
     @GetMapping("/occupancy")
     @Operation(summary = "Phân tích phòng trống và giá thuê tiềm năng (UC69)", description = """

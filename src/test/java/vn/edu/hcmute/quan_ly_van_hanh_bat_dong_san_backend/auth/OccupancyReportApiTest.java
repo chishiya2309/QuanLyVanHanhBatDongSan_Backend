@@ -295,7 +295,7 @@ class OccupancyReportApiTest {
         return id;
     }
 
-    private Lease lease(UUID host, UUID room, LocalDate from, LocalDate to) {
+    Lease lease(UUID host, UUID room, LocalDate from, LocalDate to) {
         UUID contract = contract(host, "RENTAL");
         jdbc.update("""
                 insert into rental_contracts(id,start_date,end_date,deposit_required,cycle_months,billing_anchor,status)
@@ -313,7 +313,7 @@ class OccupancyReportApiTest {
         return id;
     }
 
-    private void handover(UUID tenancy, String type) {
+    void handover(UUID tenancy, String type) {
         Timestamp at = Timestamp.from(clock.instant().minusSeconds(60));
         jdbc.update("""
                 insert into handover_reports(id,tenancy_id,type,confirmed,occurred_at,recorded_at,version)
@@ -323,5 +323,5 @@ class OccupancyReportApiTest {
 
     record Owner(UUID id, Cookie cookie) {}
     record BuildingFixture(UUID area, UUID id, UUID floor) {}
-    private record Lease(UUID contract, UUID tenancy) {}
+    record Lease(UUID contract, UUID tenancy) {}
 }
