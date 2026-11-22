@@ -77,6 +77,10 @@ public class Host implements Persistable<UUID> {
     @Column(name = "logo_object_key", columnDefinition = "text")
     private String logoObjectKey;
 
+    // Written through the settings repository update so profile saves cannot overwrite it.
+    @Column(name = "expiry_threshold_days", updatable = false)
+    private Integer expiryThresholdDays;
+
     @NotNull
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "account_id", nullable = false, unique = true, updatable = false)

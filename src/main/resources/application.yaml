@@ -63,6 +63,13 @@ spring:
       - optional:file:./.env[.properties]
       - optional:file:../.env[.properties]
 
+reports:
+  export:
+    xlsx-max-rows: ${REPORTS_EXPORT_XLSX_MAX_ROWS:10000}
+    pdf-max-rows: ${REPORTS_EXPORT_PDF_MAX_ROWS:2000}
+    pdf-max-pages: ${REPORTS_EXPORT_PDF_MAX_PAGES:100}
+    max-bytes: ${REPORTS_EXPORT_MAX_BYTES:20971520}
+
 management:
   endpoints:
     web:

@@ -19,7 +19,8 @@ public record OccupancyDto(
         BigDecimal vacantRentPotential,
         List<BuildingOccupancy> byBuilding,
         RoomPage availableRooms,
-        List<Warning> warnings) {
+        List<Warning> warnings,
+        OccupancyAnalysis occupancyAnalysis) {
 
     public record BuildingOccupancy(UUID buildingId, String buildingName, int availableVacantRooms,
                                     BigDecimal vacantRentPotential) {}
@@ -31,7 +32,7 @@ public record OccupancyDto(
                            @Schema(nullable = true) Long daysVacant) {}
 
     public record Warning(
-            @Schema(allowableValues = {"INVALID_DEFAULT_RENT", "UNKNOWN_VACANT_SINCE", "ROOM_STATE_CONFLICT"})
+            @Schema(allowableValues = {"INVALID_DEFAULT_RENT", "UNKNOWN_VACANT_SINCE", "ROOM_STATE_CONFLICT", "UNKNOWN_ROOM_STATUS"})
             String code,
             @Schema(description = "Số phòng gặp vấn đề trong toàn bộ phạm vi lọc") int count) {}
 }
