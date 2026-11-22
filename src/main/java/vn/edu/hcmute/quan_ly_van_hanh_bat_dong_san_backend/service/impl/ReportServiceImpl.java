@@ -4,12 +4,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Isolation;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PropertyMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ReportFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.OccupancyDto;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.OccupancyAnalysis.TimePoint;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.OccupancyDto.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
@@ -47,16 +53,19 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Handover
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RoomStatus.*;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class ReportServiceImpl implements ReportService {
 
     private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final int ROOM_BATCH_SIZE = 2000;
+    static final int ROOM_BATCH_SIZE = 2000;
 
     private final OccupancyReportRepository repository;
     private final AreaRepository areaRepository;
     private final BuildingRepository buildingRepository;
     private final Clock clock;
+    private final PlatformTransactionManager transactions;
+    private final OccupancyTrendReader occupancyTrendReader;
     private final AuthorizationService authorizationService;
     private final HostExpirySettingsService expirySettings;
     private final ExpiringLeaseReportRepository expiringLeases;
@@ -149,7 +158,6 @@ public class ReportServiceImpl implements ReportService {
     }
 
     @Override
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public OccupancyDto occupancy(SessionIdentity identity, ReportFilter filter) {
         if (identity == null) {
             throw new AuthFailure(HttpStatus.UNAUTHORIZED, PropertyMessages.SESSION_INVALID);
@@ -161,17 +169,63 @@ public class ReportServiceImpl implements ReportService {
 
         UUID hostId = identity.principal().hostId();
         Instant now = clock.instant();
+        LocalDate day = now.atZone(REPORT_ZONE).toLocalDate();
+        validateTrendDates(filter, day);
+        LocalDate from = filter.fromDate() == null ? day.withDayOfYear(1) : filter.fromDate();
+        LocalDate to = filter.toDate() == null ? day : filter.toDate();
+
+        CurrentOccupancy current;
         try {
-            validateScope(hostId, filter.areaId(), filter.buildingId());
-            List<RoomRow> rooms = repository.rooms(hostId, filter.areaId(), filter.buildingId());
-            return summarize(rooms, filter, now);
-        } catch (DataAccessException failure) {
+            var transaction = new TransactionTemplate(transactions);
+            transaction.setReadOnly(true);
+            transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            current = Objects.requireNonNull(transaction.execute(status -> {
+                validateScope(hostId, filter.areaId(), filter.buildingId(), ReportFilter.INVALID_FILTER);
+                var rooms = repository.rooms(hostId, filter.areaId(), filter.buildingId());
+                var analysis = new OccupancyAnalysisTotals(repository.buildings(hostId, filter.areaId(), filter.buildingId()));
+                return summarize(hostId, rooms, filter, now, day, analysis);
+            }));
+        } catch (DataAccessException | TransactionException failure) {
             throw new PropertyOperationException(
-                    "Không thể tải dữ liệu báo cáo phòng trống lúc này. Vui lòng thử lại sau.", failure);
+                    "Không thể tải báo cáo tỷ lệ lấp đầy lúc này. Vui lòng thử lại sau.", failure);
+        }
+
+        List<TimePoint> series;
+        boolean trendFailed = false;
+        try {
+            series = occupancyTrendReader.read(hostId, filter, from, to, day, now);
+        } catch (DataAccessException | TransactionException failure) {
+            log.warn("Không thể tải xu hướng tỷ lệ lấp đầy", failure);
+            series = List.of();
+            trendFailed = true;
+        }
+        return new OccupancyDto(now, current.total(), current.occupied(), current.available(),
+                current.total() - current.occupied() - current.available(), current.rate(), current.potential(),
+                current.buildings(), current.page(), current.warnings(),
+                current.analysis().response(day, now, from, to, series, trendFailed));
+    }
+
+    private static void validateTrendDates(ReportFilter filter, LocalDate day) {
+        var from = filter.fromDate();
+        var to = filter.toDate();
+        if (from == null && to == null) {
+            return;
+        }
+        if (from == null || to == null || from.isAfter(to) || to.isAfter(day)
+                || ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new BadRequestException(ReportFilter.INVALID_FILTER);
         }
     }
 
+    private record CurrentOccupancy(int total, int occupied, int available, BigDecimal rate, BigDecimal potential,
+                                    List<BuildingOccupancy> buildings, RoomPage page, List<Warning> warnings,
+                                    OccupancyAnalysisTotals analysis) {}
+
     private void validateScope(UUID hostId, UUID areaId, UUID buildingId) {
+        validateScope(hostId, areaId, buildingId, "Bộ lọc không hợp lệ. Vui lòng chọn lại khu vực hoặc tòa nhà.");
+    }
+
+    private void validateScope(UUID hostId, UUID areaId, UUID buildingId, String invalidFilterMessage) {
         if (areaId != null && areaRepository.findByIdAndHostId(areaId, hostId).isEmpty()) {
             throw new ResourceNotFoundException("Khu vực không tồn tại hoặc không còn khả dụng.");
         }
@@ -179,13 +233,13 @@ public class ReportServiceImpl implements ReportService {
             var building = buildingRepository.findByIdAndArea_Host_Id(buildingId, hostId)
                     .orElseThrow(() -> new ResourceNotFoundException(PropertyMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN));
             if (areaId != null && !areaId.equals(building.getArea().getId())) {
-                throw new BadRequestException("Bộ lọc không hợp lệ. Vui lòng chọn lại khu vực hoặc tòa nhà.");
+                throw new BadRequestException(invalidFilterMessage);
             }
         }
     }
 
-    private OccupancyDto summarize(List<RoomRow> rooms, ReportFilter filter, Instant now) {
-        LocalDate day = now.atZone(REPORT_ZONE).toLocalDate();
+    private CurrentOccupancy summarize(UUID hostId, List<RoomRow> rooms, ReportFilter filter, Instant now,
+                                       LocalDate day, OccupancyAnalysisTotals analysis) {
         Map<UUID, BuildingTotals> buildings = new TreeMap<>();
         Map<String, Integer> warnings = new TreeMap<>();
         List<RoomItem> vacant = new ArrayList<>();
@@ -195,23 +249,26 @@ public class ReportServiceImpl implements ReportService {
         for (int start = 0; start < rooms.size(); start += ROOM_BATCH_SIZE) {
             List<RoomRow> batch = rooms.subList(start, Math.min(start + ROOM_BATCH_SIZE, rooms.size()));
             List<UUID> ids = batch.stream().map(RoomRow::getRoomId).toList();
-            var tenancies = repository.effectiveTenancies(ids, day).stream()
+            var tenancies = repository.effectiveTenancies(ids, day, hostId).stream()
                     .collect(Collectors.groupingBy(TenancyRow::getRoomId,
                             Collectors.mapping(TenancyRow::getTenancyId, Collectors.toSet())));
-            var handovers = repository.confirmedHandovers(ids, now).stream()
+            var handovers = repository.confirmedHandovers(ids, now, hostId).stream()
                     .collect(Collectors.groupingBy(HandoverRow::getRoomId));
             var states = repository.latestStates(ids, now).stream().collect(Collectors.groupingBy(StateRow::getRoomId));
-            var reserved = Set.copyOf(repository.reservedRooms(ids));
+            var reserved = Set.copyOf(repository.reservedRooms(ids, hostId));
             var futureStates = Set.copyOf(repository.futureStateRooms(ids, now));
+            var leasePeriods = OccupancyLeasePeriods.load(repository, hostId, ids, day, now);
 
             for (RoomRow room : batch) {
                 UUID id = room.getRoomId();
                 BuildingTotals building = buildings.computeIfAbsent(room.getBuildingId(),
                         ignored -> new BuildingTotals(room.getBuildingName()));
                 List<StateRow> history = states.getOrDefault(id, List.of());
+                var roomHandovers = handovers.getOrDefault(id, List.of());
+                analysis.add(room, day, leasePeriods.getOrDefault(id, List.of()), history, roomHandovers);
                 Set<UUID> effective = tenancies.getOrDefault(id, Set.of());
                 RoomStatus status = classify(room.getMaintenance(), reserved.contains(id), effective,
-                        handovers.getOrDefault(id, List.of()), history);
+                        roomHandovers, history);
 
                 if (status == null) {
                     warnings.merge("ROOM_STATE_CONFLICT", 1, Integer::sum);
@@ -247,9 +304,10 @@ public class ReportServiceImpl implements ReportService {
                 .map(entry -> new BuildingOccupancy(entry.getKey(), entry.getValue().name,
                         entry.getValue().vacant, entry.getValue().potential))
                 .toList();
-        return new OccupancyDto(now, rooms.size(), occupied, available, rooms.size() - usable,
-                rate, potential, byBuilding, paginate(vacant, filter),
-                warnings.entrySet().stream().map(entry -> new Warning(entry.getKey(), entry.getValue())).toList());
+        return new CurrentOccupancy(rooms.size(), occupied, available, rate, potential, byBuilding,
+                paginate(vacant, filter),
+                warnings.entrySet().stream().map(entry -> new Warning(entry.getKey(), entry.getValue())).toList(),
+                analysis);
     }
 
     // Room has no persisted status. Infer it for legacy rooms without a state record.

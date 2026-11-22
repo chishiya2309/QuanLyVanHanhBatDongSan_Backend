@@ -32,6 +32,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -216,9 +217,12 @@ class OccupancyReportApiTest {
     @Test
     void reportsInvalidNullRentAndDoesNotReturnZeroKpisOnQueryFailure() throws Exception {
         var owner = host();
+        var building = building(owner.id());
         var row = mock(OccupancyReportRepository.RoomRow.class);
         when(row.getRoomId()).thenReturn(UUID.randomUUID());
-        when(row.getBuildingId()).thenReturn(UUID.randomUUID());
+        when(row.getBuildingId()).thenReturn(building.id());
+        when(row.getAreaId()).thenReturn(building.area());
+        when(row.getCreatedAt()).thenReturn(clock.instant());
         when(row.getAreaActive()).thenReturn(true);
         when(row.getBuildingActive()).thenReturn(true);
         doReturn(List.of(row)).when(repository).rooms(eq(owner.id()), isNull(), isNull());
@@ -229,6 +233,149 @@ class OccupancyReportApiTest {
         doThrow(new DataAccessResourceFailureException("database unavailable"))
                 .when(repository).rooms(eq(owner.id()), isNull(), isNull());
         report(owner).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.data").doesNotExist());
+    }
+
+    @Test
+    void occupancyAnalysisIsWeightedAndIndependentOfTheTrendFilter() throws Exception {
+        var owner = host();
+        var small = building(owner.id());
+        var large = building(owner.id());
+        building(owner.id());
+        var occupied = room(small, 100, false);
+        var secondOccupied = room(large, 100, false);
+        room(large, 100, false);
+        room(large, 100, false);
+        lease(owner.id(), occupied, DAY.minusDays(1), DAY);
+        lease(owner.id(), secondOccupied, DAY, DAY.plusDays(3));
+        var path = "$.data.occupancyAnalysis";
+
+        report(owner).andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".asOfDate").value(DAY.toString()))
+                .andExpect(jsonPath(path + ".activeRooms").value(4))
+                .andExpect(jsonPath(path + ".occupiedRooms").value(2))
+                .andExpect(jsonPath(path + ".occupancyRate").value(50.0))
+                .andExpect(jsonPath(path + ".byBuilding[0].buildingId").value(small.id().toString()))
+                .andExpect(jsonPath(path + ".byBuilding[1].rate").value(33.3))
+                .andExpect(jsonPath(path + ".byBuilding[2].rate").value(nullValue()));
+
+        mvc.perform(get(ROUTE).cookie(owner.cookie()).param("fromDate", "2026-09-02")
+                        .param("toDate", "2026-09-05").param("asOfDate", "2026-09-05").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".asOfDate").value(DAY.toString()))
+                .andExpect(jsonPath(path + ".occupancyRate").value(50.0))
+                .andExpect(jsonPath(path + ".series.length()").value(1));
+
+        for (var dates : List.of(List.of("2026-02-30", "2026-04-01"), List.of("2026-09-06", "2026-09-05"),
+                List.of("2026-10-20", "2026-10-22"), List.of("2025-10-19", "2026-10-21"))) {
+            mvc.perform(get(ROUTE).cookie(owner.cookie()).param("fromDate", dates.getFirst()).param("toDate", dates.getLast()))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get(ROUTE).cookie(owner.cookie()).param("fromDate", "2026-09-02"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(ROUTE).cookie(owner.cookie()).param("fromDate", "2025-10-20").param("toDate", "2026-10-21"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void occupancyAnalysisIsolatesUnverifiableBuildingsAndKeepsNonBlockingWarnings() throws Exception {
+        var owner = host();
+        var healthy = building(owner.id());
+        var conflict = building(owner.id());
+        var secondConflict = building(owner.id());
+        var expired = room(healthy, 100, false);
+        lease(owner.id(), expired, DAY.minusDays(3), DAY.minusDays(1));
+        var overlapping = room(conflict, 100, false);
+        lease(owner.id(), overlapping, DAY, DAY.plusDays(1));
+        lease(owner.id(), overlapping, DAY, DAY.plusDays(2));
+        var staleState = room(secondConflict, 100, false);
+        state(staleState, "VACANT", "OCCUPIED", clock.instant().minusSeconds(30));
+        var path = "$.data.occupancyAnalysis";
+        report(owner).andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".dataStatus").value("INCOMPLETE"))
+                .andExpect(jsonPath(path + ".activeRooms").value(3))
+                .andExpect(jsonPath(path + ".occupiedRooms").value(nullValue()))
+                .andExpect(jsonPath(path + ".occupancyRate").value(nullValue()))
+                .andExpect(jsonPath(path + ".byBuilding[0].buildingId").value(healthy.id().toString()))
+                .andExpect(jsonPath(path + ".byBuilding[0].rate").value(0.0))
+                .andExpect(jsonPath(path + ".byBuilding[1].rate").value(nullValue()))
+                .andExpect(jsonPath(path + ".byBuilding[2].rate").value(nullValue()));
+        mvc.perform(get(ROUTE).cookie(owner.cookie()).param("buildingId", healthy.id().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".dataStatus").value("COMPLETE"))
+                .andExpect(jsonPath(path + ".occupancyRate").value(0.0))
+                .andExpect(jsonPath(path + ".warnings[0].code").value("EXPIRED_ACTIVE_CONTRACT"));
+    }
+
+    @Test
+    void occupancyAnalysisUsesRecordedExtensionsAndTerminations() throws Exception {
+        var owner = host();
+        var building = building(owner.id());
+        var extended = lease(owner.id(), room(building, 100, false), DAY.minusDays(20), DAY.plusDays(5));
+        var ended = lease(owner.id(), room(building, 100, false), DAY.minusDays(10), DAY.plusDays(8));
+        jdbc.update("""
+                insert into contract_amendments(id,rental_contract_id,old_end_date,new_end_date,reason,recorded_at)
+                values (?,?,?,?,'extension',?)
+                """, UUID.randomUUID(), extended.contract(), DAY.minusDays(1), DAY.plusDays(5),
+                Timestamp.from(clock.instant().minusSeconds(86400)));
+        jdbc.update("""
+                insert into termination_records(id,rental_contract_id,ended_at,reason,recorded_at,
+                    deposit_held,debt_remaining,deduction_amount,refund_due,status)
+                values (?,?,?,'termination',?,0,0,0,0,'CONFIRMED')
+                """, UUID.randomUUID(), ended.contract(), DAY.minusDays(1), Timestamp.from(clock.instant().minusSeconds(60)));
+
+        report(owner).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.occupancyAnalysis.activeRooms").value(2))
+                .andExpect(jsonPath("$.data.occupancyAnalysis.occupiedRooms").value(1))
+                .andExpect(jsonPath("$.data.occupancyAnalysis.occupancyRate").value(50.0));
+    }
+
+    @Test
+    void occupancyTrendUsesActualRoomDaysAndReportsMissingCoverageAndQueryErrors() throws Exception {
+        var owner = host();
+        var building = building(owner.id());
+        Instant baseline = Instant.parse("2026-09-30T17:00:00Z");
+        jdbc.update("insert into property_activity_records(id,area_id,active,changed_at) values (?,?,true,?)",
+                UUID.randomUUID(), building.area(), Timestamp.from(baseline));
+        jdbc.update("insert into property_activity_records(id,building_id,active,changed_at) values (?,?,true,?)",
+                UUID.randomUUID(), building.id(), Timestamp.from(baseline));
+
+        var occupied = room(building, 100, false);
+        var later = room(building, 100, false);
+        var lease = lease(owner.id(), occupied, LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-15"));
+        jdbc.update("update contracts set created_at = ? where id = ?", Timestamp.from(baseline), lease.contract());
+        jdbc.update("update rooms set created_at = ? where id = ?", Timestamp.from(baseline), occupied);
+        Instant oct16 = Instant.parse("2026-10-15T17:00:00Z");
+        jdbc.update("update rooms set created_at = ? where id = ?", Timestamp.from(oct16), later);
+        state(occupied, "VACANT", "OCCUPIED", baseline);
+        state(occupied, "OCCUPIED", "VACANT", oct16);
+        state(later, "RESERVED", "VACANT", oct16);
+        var path = "$.data.occupancyAnalysis";
+        mvc.perform(get(ROUTE).cookie(owner.cookie()).param("fromDate", "2026-10-01").param("toDate", "2026-10-21"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".series[0].dataStatus").value("COMPLETE"))
+                .andExpect(jsonPath(path + ".series[0].occupancyRate").value(55.6))
+                .andExpect(jsonPath(path + ".series[0].partialMonth").value(true));
+
+        mvc.perform(get(ROUTE).cookie(owner.cookie()).param("fromDate", "2026-09-01").param("toDate", "2026-09-30"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".series[0].dataStatus").value("NO_ACTIVE_ROOM_DAYS"))
+                .andExpect(jsonPath(path + ".series[0].occupancyRate").value(nullValue()));
+        state(later, "VACANT", "OCCUPIED", oct16.plusSeconds(10));
+        mvc.perform(get(ROUTE).cookie(owner.cookie()).param("fromDate", "2026-10-01").param("toDate", "2026-10-21"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".series[0].dataStatus").value("MISSING_DATA"));
+        jdbc.update("delete from room_state_records where room_id = ? and to_status = 'OCCUPIED'", later);
+        jdbc.update("delete from property_activity_records where building_id = ?", building.id());
+        report(owner).andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".occupancyRate").value(0.0))
+                .andExpect(jsonPath(path + ".series[9].dataStatus").value("MISSING_DATA"))
+                .andExpect(jsonPath(path + ".series[9].occupancyRate").value(nullValue()));
+
+        doThrow(new DataAccessResourceFailureException("history unavailable"))
+                .when(repository).activity(eq(owner.id()), isNull(), isNull(), eq(clock.instant()));
+        report(owner).andExpect(status().isOk())
+                .andExpect(jsonPath(path + ".trendStatus").value("ERROR"))
+                .andExpect(jsonPath(path + ".occupancyRate").value(0.0));
     }
 
     ResultActions report(Owner owner) throws Exception {

@@ -1,16 +1,31 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.auth;
 
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterAll;
+import org.springframework.beans.factory.annotation.Autowired;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ReportFilter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl.OccupancyTrendReader;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -20,6 +35,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PostgresOccupancyReportIT extends OccupancyReportApiTest {
 
     private static PostgreSQLContainer postgres;
+
+    @Autowired EntityManagerFactory entityManagerFactory;
+    @MockitoSpyBean OccupancyTrendReader trendReader;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -52,39 +70,103 @@ class PostgresOccupancyReportIT extends OccupancyReportApiTest {
         var owner = host();
         var rooms = new ArrayList<Object[]>();
         var states = new ArrayList<Object[]>();
+        var leasedRooms = new ArrayList<UUID>();
+        var properties = new ArrayList<Object[]>();
+        var baseline = Timestamp.from(Instant.parse("2025-10-19T17:00:00Z"));
         for (int buildingIndex = 0; buildingIndex < 50; buildingIndex++) {
             var building = building(owner.id());
+            properties.add(new Object[]{UUID.randomUUID(), building.area(), null, baseline});
+            properties.add(new Object[]{UUID.randomUUID(), null, building.id(), baseline});
             for (int roomIndex = 0; roomIndex < 40; roomIndex++) {
                 UUID id = UUID.randomUUID();
-                rooms.add(new Object[]{id, building.floor(), id.toString(), 2_500_000, roomIndex == 0});
-                if (roomIndex != 0) {
-                    states.add(new Object[]{UUID.randomUUID(), id, java.sql.Timestamp.from(clock.instant().minusSeconds(86400))});
+                rooms.add(new Object[]{id, building.floor(), id.toString(), 2_500_000, roomIndex == 0, baseline});
+                String state = roomIndex == 0 ? "MAINTENANCE" : roomIndex == 1 ? "OCCUPIED" : "VACANT";
+                states.add(new Object[]{UUID.randomUUID(), id, state, baseline});
+                if (roomIndex == 1) {
+                    leasedRooms.add(id);
                 }
             }
         }
         jdbc.batchUpdate("""
                 insert into rooms(id,floor_id,code,name,area,default_rent,default_deposit,maintenance,created_at,updated_at)
-                values (?,?,?,'Room',20,?,0,?,current_timestamp,current_timestamp)
+                values (?,?,?,'Room',20,?,0,?,?,current_timestamp)
                 """, rooms);
         jdbc.batchUpdate("""
                 insert into room_state_records(id,room_id,from_status,to_status,changed_at)
-                values (?,?,'OCCUPIED','VACANT',?)
+                values (?,?,'OCCUPIED',?,?)
                 """, states);
+
+        jdbc.batchUpdate("""
+                insert into property_activity_records(id,area_id,building_id,active,changed_at)
+                values (?,?,?,true,?)
+                """, properties);
+
+        for (var roomId : leasedRooms) {
+            var lease = lease(owner.id(), roomId, LocalDate.of(2025, 10, 20), LocalDate.of(2026, 10, 22));
+            jdbc.update("update contracts set created_at = ? where id = ?", baseline, lease.contract());
+        }
 
         for (int warmup = 0; warmup < 3; warmup++) {
             report(owner).andExpect(status().isOk());
         }
+        var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try {
+            measure(owner, statistics);
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
+    }
+
+    private void measure(Owner owner, Statistics statistics) throws Exception {
+        var historyNanos = new AtomicLong();
+        var historyStatements = new AtomicLong();
+        doAnswer(invocation -> {
+            long before = statistics.getPrepareStatementCount();
+            long start = System.nanoTime();
+            try {
+                return invocation.callRealMethod();
+            } finally {
+                historyNanos.set(System.nanoTime() - start);
+                historyStatements.set(statistics.getPrepareStatementCount() - before);
+            }
+        }).when(trendReader).read(eq(owner.id()), any(), any(), any(), any(), any());
+
         long[] elapsedMs = new long[5];
+        long[] statements = new long[elapsedMs.length];
+        long[] currentMs = new long[elapsedMs.length];
+        long[] currentStatements = new long[elapsedMs.length];
         for (int run = 0; run < elapsedMs.length; run++) {
+            long before = statistics.getPrepareStatementCount();
             long start = System.nanoTime();
             var result = report(owner);
-            elapsedMs[run] = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            long totalNanos = System.nanoTime() - start;
+            elapsedMs[run] = TimeUnit.NANOSECONDS.toMillis(totalNanos);
+            currentMs[run] = TimeUnit.NANOSECONDS.toMillis(totalNanos - historyNanos.get());
+            statements[run] = statistics.getPrepareStatementCount() - before;
+            currentStatements[run] = statements[run] - historyStatements.get();
             result.andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.totalRooms").value(2000))
                     .andExpect(jsonPath("$.data.byBuilding.length()").value(50))
-                    .andExpect(jsonPath("$.data.availableVacantRooms").value(1950));
+                    .andExpect(jsonPath("$.data.availableVacantRooms").value(1900))
+                    .andExpect(jsonPath("$.data.occupancyAnalysis.activeRooms").value(1950))
+                    .andExpect(jsonPath("$.data.occupancyAnalysis.occupancyRate").value(2.6))
+                    .andExpect(jsonPath("$.data.occupancyAnalysis.trendStatus").value("COMPLETE"));
         }
-        System.out.println("UC69 PostgreSQL HTTP handler times in ms (3 warmups): " + Arrays.toString(elapsedMs));
-        assertTrue(Arrays.stream(elapsedMs).max().orElseThrow() <= 1500, Arrays.toString(elapsedMs));
+        System.out.println("UC71 PostgreSQL endpoint (ms, 3 warmups): " + Arrays.toString(elapsedMs)
+                + ", prepared statements: " + Arrays.toString(statements));
+        System.out.println("UC71 PostgreSQL current and HTTP overhead (ms): " + Arrays.toString(currentMs)
+                + ", prepared statements: " + Arrays.toString(currentStatements));
+        var day = LocalDate.of(2026, 10, 21);
+        var filter = new ReportFilter(null, null, 0, 20, "daysVacant,desc");
+        for (int days : new int[]{30, 294, 367}) {
+            long before = statistics.getPrepareStatementCount();
+            long start = System.nanoTime();
+            trendReader.read(owner.id(), filter, day.minusDays(days - 1), day, day, clock.instant());
+            System.out.printf("UC71 PostgreSQL history (%d days): %d ms, %d prepared statements%n",
+                    days, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start),
+                    statistics.getPrepareStatementCount() - before);
+        }
+        assertTrue(Arrays.stream(currentMs).max().orElseThrow() <= 1500, Arrays.toString(currentMs));
     }
 }

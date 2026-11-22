@@ -19,7 +19,8 @@ public record OccupancyDto(
         BigDecimal vacantRentPotential,
         List<BuildingOccupancy> byBuilding,
         RoomPage availableRooms,
-        List<Warning> warnings) {
+        List<Warning> warnings,
+        OccupancyAnalysis occupancyAnalysis) {
 
     public record BuildingOccupancy(UUID buildingId, String buildingName, int availableVacantRooms,
                                     BigDecimal vacantRentPotential) {}

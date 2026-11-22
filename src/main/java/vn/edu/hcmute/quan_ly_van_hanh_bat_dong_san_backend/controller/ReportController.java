@@ -24,6 +24,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIden
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ReportService;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
 import java.util.UUID;
 
 @RestController
@@ -64,7 +66,8 @@ public class ReportController {
     }
 
     @GetMapping("/occupancy")
-    @Operation(summary = "Phân tích phòng trống và giá thuê tiềm năng (UC69)", description = """
+    @Operation(summary = "Báo cáo phòng trống (UC69) và phân tích tỷ lệ lấp đầy (UC71)", description = """
+            fromDate và toDate chỉ lọc xu hướng UC71. Ngày chốt do server xác định theo giờ Việt Nam.
             KPI và thống kê tòa nhà tính trên toàn bộ phạm vi lọc. Chỉ danh sách phòng được phân trang.
             Ví dụ: GET /api/v1/reports/occupancy?page=0&size=20&sort=daysVacant,desc
             """)
@@ -87,7 +90,11 @@ public class ReportController {
                                 "availableRooms": {
                                   "items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0
                                 },
-                                "warnings": []
+                                "warnings": [],
+                                "occupancyAnalysis": {
+                                  "asOfDate": "2026-10-21", "generatedAt": "2026-10-21T00:00:00Z",
+                                  "activeRooms": 0, "occupiedRooms": 0, "occupancyRate": null
+                                }
                               }
                             }
                             """))),
@@ -101,11 +108,27 @@ public class ReportController {
             @Parameter(hidden = true) @AuthenticationPrincipal SessionIdentity identity,
             @Parameter(description = "ID khu vực thuộc phạm vi Host") @RequestParam(required = false) UUID areaId,
             @Parameter(description = "ID tòa nhà thuộc phạm vi Host") @RequestParam(required = false) UUID buildingId,
+            @Parameter(schema = @Schema(type = "string", format = "date")) @RequestParam(required = false) String fromDate,
+            @Parameter(schema = @Schema(type = "string", format = "date")) @RequestParam(required = false) String toDate,
             @Parameter(description = "Chỉ số trang, bắt đầu từ 0") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Số dòng từ 1 đến 100") @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "defaultRent hoặc daysVacant, theo sau bởi asc hoặc desc", example = "daysVacant,desc")
             @RequestParam(defaultValue = "daysVacant,desc") String sort) {
-        var report = reportService.occupancy(identity, new ReportFilter(areaId, buildingId, page, size, sort));
+        var report = reportService.occupancy(identity, new ReportFilter(areaId, buildingId, page, size, sort,
+                parseOccupancyDate(fromDate), parseOccupancyDate(toDate)));
         return new ApiResponse<>(200, "Đã tải báo cáo phòng trống.", report);
+    }
+    private static LocalDate parseOccupancyDate(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+                throw new BadRequestException(ReportFilter.INVALID_FILTER);
+            }
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException failure) {
+            throw new BadRequestException(ReportFilter.INVALID_FILTER);
+        }
     }
 }
