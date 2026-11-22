@@ -1,6 +1,10 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.auth;
 
 import jakarta.servlet.http.Cookie;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +25,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostReposi
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.OccupancyReportRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.HostAccountCreator;
 
+import java.io.ByteArrayInputStream;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
@@ -88,8 +94,8 @@ class OccupancyReportApiTest {
         assertHidden(owner, "areaId", outside.area());
         assertHidden(owner, "buildingId", outside.id());
 
-        room(first, 10, false);
-        room(second, 20, false);
+        state(room(first, 10, false), "VACANT", "VACANT", clock.instant().minusSeconds(10));
+        state(room(second, 20, false), "VACANT", "VACANT", clock.instant().minusSeconds(10));
         room(outside, 30, false);
         report(owner).andExpect(jsonPath("$.data.totalRooms").value(2));
         mvc.perform(get(ROUTE).cookie(owner.cookie()).param("areaId", first.area().toString())
@@ -112,6 +118,7 @@ class OccupancyReportApiTest {
         room(second, 10, true);
 
         state(firstVacant, "OCCUPIED", "VACANT", clock.instant().minus(Duration.ofMinutes(4)));
+        state(secondVacant, "VACANT", "VACANT", clock.instant().minusSeconds(30));
         state(secondVacant, "OCCUPIED", "VACANT", clock.instant().plusSeconds(60));
         lease(owner.id(), occupied, DAY, DAY.plusDays(1));
         var statesBefore = jdbc.queryForList("select * from room_state_records where room_id in (?, ?, ?)",
@@ -165,6 +172,9 @@ class OccupancyReportApiTest {
         tenancy(old.contract(), newRoom, DAY, DAY.plusDays(1));
         lease(owner.id(), future, DAY.plusDays(1), DAY.plusDays(2));
         lease(owner.id(), expired, DAY.minusDays(2), DAY.minusDays(1));
+        for (var vacant : List.of(oldRoom, future, expired)) {
+            state(vacant, "VACANT", "VACANT", clock.instant().minusSeconds(30));
+        }
         var unreturned = lease(owner.id(), pending, DAY.minusDays(2), DAY.minusDays(1));
         handover(unreturned.tenancy(), "MOVE_IN");
         var returned = lease(owner.id(), contradictory, DAY.minusDays(1), DAY);
@@ -219,13 +229,19 @@ class OccupancyReportApiTest {
         var owner = host();
         var building = building(owner.id());
         var row = mock(OccupancyReportRepository.RoomRow.class);
-        when(row.getRoomId()).thenReturn(UUID.randomUUID());
+        var roomId = UUID.randomUUID();
+        when(row.getRoomId()).thenReturn(roomId);
         when(row.getBuildingId()).thenReturn(building.id());
         when(row.getAreaId()).thenReturn(building.area());
         when(row.getCreatedAt()).thenReturn(clock.instant());
         when(row.getAreaActive()).thenReturn(true);
         when(row.getBuildingActive()).thenReturn(true);
         doReturn(List.of(row)).when(repository).rooms(eq(owner.id()), isNull(), isNull());
+        var vacancy = mock(OccupancyReportRepository.StateRow.class);
+        when(vacancy.getRoomId()).thenReturn(roomId);
+        when(vacancy.getFromStatus()).thenReturn(vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RoomStatus.VACANT);
+        when(vacancy.getToStatus()).thenReturn(vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RoomStatus.VACANT);
+        doReturn(List.of(vacancy)).when(repository).latestStates(eq(List.of(roomId)), any());
         report(owner).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.availableVacantRooms").value(1))
                 .andExpect(jsonPath("$.data.vacantRentPotential").value(0))
@@ -389,6 +405,91 @@ class OccupancyReportApiTest {
                 .andExpect(status().isNotFound()).andReturn();
         assertEquals(json.readTree(missing.getResponse().getContentAsString()).get("message"),
                 json.readTree(foreign.getResponse().getContentAsString()).get("message"));
+    }
+
+    @Test
+    void exportsBothFormatsAndUsesTheSameConfirmedVacanciesAsTheScreen() throws Exception {
+        var owner = host();
+        var property = building(owner.id());
+        var unknown = room(property, 100, false);
+        var confirmed = room(property, 2500000, false);
+        jdbc.update("update rooms set code='0001', name='=Tên phòng' where id=?", confirmed);
+        state(confirmed, "VACANT", "VACANT", clock.instant().minusSeconds(1));
+        for (int i = 0; i < 40; i++) {
+            state(room(property, 100, false), "VACANT", "VACANT", clock.instant().minusSeconds(1));
+        }
+        var occupied = room(property, 100, false);
+        var lease = lease(owner.id(), occupied, DAY.minusDays(1), DAY.plusDays(2));
+        var statesBefore = jdbc.queryForList("select * from room_state_records where room_id = ?", confirmed);
+        report(owner).andExpect(jsonPath("$.data.availableVacantRooms").value(41))
+                .andExpect(jsonPath("$.data.warnings[?(@.code == 'UNKNOWN_ROOM_STATUS')].count", contains(1)));
+
+        var xlsx = export(owner, "{}").andExpect(status().isOk())
+                .andExpect(content().contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.endsWith(".xlsx\"")))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            var sheet = workbook.getSheet("Phòng trống");
+            assertEquals(41, sheet.getLastRowNum());
+            var leaseSheet = workbook.getSheet("Hợp đồng sắp hết hạn");
+            assertEquals(1, leaseSheet.getLastRowNum());
+            assertEquals(lease.contract().toString(), leaseSheet.getRow(1).getCell(1).getStringCellValue());
+            assertEquals(7, leaseSheet.getRow(1).getLastCellNum());
+            var row = java.util.stream.StreamSupport.stream(sheet.spliterator(), false)
+                    .filter(item -> "0001".equals(item.getCell(0).getStringCellValue())).findFirst().orElseThrow();
+            assertEquals(CellType.STRING, row.getCell(1).getCellType());
+            assertEquals("=Tên phòng", row.getCell(1).getStringCellValue());
+            assertEquals("Chưa xác định", row.getCell(6).getStringCellValue());
+            assertTrue(java.util.stream.StreamSupport.stream(sheet.spliterator(), false)
+                    .noneMatch(item -> unknown.toString().equals(item.getCell(0).getStringCellValue())));
+        }
+
+        var pdf = export(owner, "{\"format\":\"PDF\"}").andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF_VALUE))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (var document = Loader.loadPDF(pdf)) {
+            assertTrue(document.getNumberOfPages() > 1);
+            String contents = new PDFTextStripper().getText(document);
+            assertTrue(contents.contains("Báo cáo tổng hợp bất động sản"));
+            assertTrue(contents.contains("=Tên phòng"));
+            assertTrue(!contents.contains("UC69 customer"));
+        }
+        assertEquals(statesBefore, jdbc.queryForList("select * from room_state_records where room_id = ?", confirmed));
+    }
+
+    @Test
+    void rejectsInvalidExportFiltersAndSeparatesMissingDataFromReadFailure() throws Exception {
+        var owner = host();
+        var foreign = building(host().id());
+        export(null, "{}").andExpect(status().isUnauthorized());
+        export(owner, "{\"buildingId\":\"" + foreign.id() + "\"}").andExpect(status().isNotFound());
+        export(owner, "{\"format\":\"DOCX\"}").andExpect(status().isBadRequest());
+        export(owner, """
+                {"expiryRange":{"fromDate":"2026-10-21"}}
+                """).andExpect(status().isBadRequest());
+        export(owner, """
+                {"trendRange":{"fromDate":"2025-10-19","toDate":"2026-10-21"}}
+                """).andExpect(status().isBadRequest());
+        export(owner, """
+                {"trendRange":{"fromDate":"2026-10-21","toDate":"2026-10-22"}}
+                """).andExpect(status().isBadRequest());
+        export(owner, """
+                {"expiryRange":{"fromDate":"2026-10-21","toDate":"2027-10-22"},
+                 "trendRange":{"fromDate":"2026-09-02","toDate":"2026-09-05"}}
+                """).andExpect(status().isOk());
+
+        doThrow(new DataAccessResourceFailureException("trend query failed"))
+                .when(repository).activity(eq(owner.id()), isNull(), isNull(), any());
+        export(owner, "{}").andExpect(status().isInternalServerError());
+    }
+
+    ResultActions export(Owner owner, String body) throws Exception {
+        var request = CsrfTestClient.protect(mvc, post("/api/v1/reports/export"))
+                .contentType(MediaType.APPLICATION_JSON).content(body);
+        if (owner != null) {
+            request.cookie(owner.cookie());
+        }
+        return mvc.perform(request);
     }
 
     Owner host() throws Exception {

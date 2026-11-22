@@ -335,6 +335,14 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(ReportExportLimitException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    public ErrorResponse handleReportExportLimit(ReportExportLimitException ex, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, request);
+        response.setMessage(ex.getMessage());
+        return response;
+    }
+
     @ExceptionHandler(BadRequestException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {

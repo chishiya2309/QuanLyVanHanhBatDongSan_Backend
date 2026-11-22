@@ -141,7 +141,7 @@ class ExpiringLeaseReportApiTest extends OccupancyReportApiTest {
                 .andExpect(jsonPath("$.data.page.totalElements").value(0));
 
         doThrow(new DataAccessResourceFailureException("test")).when(expiringRepository)
-                .leases(eq(owner.id()), isNull(), isNull(), any(), any(), any(), anyBoolean(), any());
+                .leases(eq(owner.id()), isNull(), isNull(), any(), any(), any(), anyBoolean(), any(), eq(true));
         mvc.perform(get(EXPIRING).cookie(owner.cookie())).andExpect(status().isInternalServerError());
     }
 

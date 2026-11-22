@@ -83,6 +83,10 @@ final class OccupancyAnalysisTotals {
         }
     }
 
+    int buildingCount() {
+        return buildings.size();
+    }
+
     OccupancyAnalysis response(LocalDate day, Instant now, LocalDate from, LocalDate to,
                                List<TimePoint> series, boolean trendFailed) {
         var overall = new Totals(null, null, null);

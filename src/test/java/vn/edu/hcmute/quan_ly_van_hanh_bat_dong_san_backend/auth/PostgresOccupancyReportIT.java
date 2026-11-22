@@ -79,7 +79,7 @@ class PostgresOccupancyReportIT extends OccupancyReportApiTest {
             properties.add(new Object[]{UUID.randomUUID(), null, building.id(), baseline});
             for (int roomIndex = 0; roomIndex < 40; roomIndex++) {
                 UUID id = UUID.randomUUID();
-                rooms.add(new Object[]{id, building.floor(), id.toString(), 2_500_000, roomIndex == 0, baseline});
+                rooms.add(new Object[]{id, building.floor(), "R%03d".formatted(roomIndex), 2_500_000, roomIndex == 0, baseline});
                 String state = roomIndex == 0 ? "MAINTENANCE" : roomIndex == 1 ? "OCCUPIED" : "VACANT";
                 states.add(new Object[]{UUID.randomUUID(), id, state, baseline});
                 if (roomIndex == 1) {
@@ -116,6 +116,29 @@ class PostgresOccupancyReportIT extends OccupancyReportApiTest {
         } finally {
             statistics.setStatisticsEnabled(false);
         }
+        // Keep the benchmark close to the PDF detail limit while retaining all 2,000 source rooms.
+        for (int index = 2; index < 22; index++) {
+            var room = (UUID) rooms.get(index)[0];
+            jdbc.update("update rooms set maintenance=true where id=?", room);
+            state(room, "VACANT", "MAINTENANCE", clock.instant().minusSeconds(1));
+        }
+        measureExport(owner, "XLSX");
+        measureExport(owner, "PDF");
+    }
+
+    private void measureExport(Owner owner, String format) throws Exception {
+        var body = """
+                {"format":"%s","expiryRange":{"fromDate":"2026-11-01","toDate":"2026-11-02"}}
+                """.formatted(format);
+        export(owner, body).andExpect(status().isOk());
+        var thread = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long allocated = thread.getCurrentThreadAllocatedBytes();
+        long start = System.nanoTime();
+        var response = export(owner, body).andExpect(status().isOk()).andReturn().getResponse();
+        long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        long allocatedBytes = thread.getCurrentThreadAllocatedBytes() - allocated;
+        System.out.printf("UC72 PostgreSQL %s, 50 buildings, 2,000 rooms, 50 source leases: %d ms, %,d request-thread allocated bytes, %,d output bytes%n",
+                format, elapsed, allocatedBytes, response.getContentAsByteArray().length);
     }
 
     private void measure(Owner owner, Statistics statistics) throws Exception {

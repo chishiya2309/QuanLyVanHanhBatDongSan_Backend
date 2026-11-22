@@ -30,6 +30,9 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PackageLimitS
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomOccupancyChecker;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomService;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RoomStateRecord;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RoomStateRecordRepository;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -41,6 +44,7 @@ import java.util.UUID;
 public class RoomServiceImpl implements RoomService {
 
     private final RoomRepository roomRepository;
+    private final RoomStateRecordRepository roomStateRecords;
     private final FloorRepository floorRepository;
     private final BuildingRepository buildingRepository;
     private final HostRepository hostRepository;
@@ -115,6 +119,13 @@ public class RoomServiceImpl implements RoomService {
             var defaults = serviceApplications.prepare(buildingId);
             room.setCreatedAt(defaults.at());
             Room saved = roomRepository.saveAndFlush(room);
+            roomStateRecords.save(RoomStateRecord.builder()
+                    .room(saved)
+                    .fromStatus(RoomStatus.VACANT)
+                    .toStatus(RoomStatus.VACANT)
+                    .changedAt(defaults.at())
+                    .reason("Khởi tạo phòng")
+                    .build());
             serviceApplications.apply(saved, defaults);
             log.info("Thêm phòng thành công: roomId={}, code='{}', floorId={}, buildingId={}",
                     saved.getId(), saved.getCode(), floor.getId(), buildingId);

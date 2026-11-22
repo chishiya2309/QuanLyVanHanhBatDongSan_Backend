@@ -30,8 +30,10 @@ public interface ExpiringLeaseReportRepository extends Repository<RentalContract
 
     @Query("""
             select c.id as contractId, c.contractNumber as contractNumber, r.id as roomId,
-                   r.code as roomCode, b.name as buildingName, customer.fullName as customerName,
-                   customer.phone as customerPhone, c.endDate as endDate, c.depositRequired as depositRequired,
+                   r.code as roomCode, b.name as buildingName, case when :includePrivate = true then customer.fullName else null end as customerName,
+                   case when :includePrivate = true then customer.phone else null end as customerPhone,
+                   c.endDate as endDate,
+                   case when :includePrivate = true then c.depositRequired else null end as depositRequired,
                    case when c.endDate < c.startDate or t.toDate < t.fromDate
                         or (c.endDate >= :day and t.toDate < :day)
                         or exists (select 1 from Amendment m where m.rentalContract = c
@@ -57,7 +59,7 @@ public interface ExpiringLeaseReportRepository extends Repository<RentalContract
                         and h.recordedAt <= :now and h.occurredAt <= :now)
                         then true else false end as confirmedMoveOut
             from RoomTenancy t join t.rentalContract c join t.room r join r.floor f join f.building b join b.area a
-            left join c.customer customer on customer.host.id = :hostId
+            left join c.customer customer on customer.host.id = :hostId and :includePrivate = true
             where c.host.id = :hostId and a.host.id = :hostId and c.status = 'ACTIVE'
               and a.id = coalesce(:areaId, a.id) and b.id = coalesce(:buildingId, b.id)
               and c.startDate <= :day and t.fromDate <= :day
@@ -73,5 +75,5 @@ public interface ExpiringLeaseReportRepository extends Repository<RentalContract
                           @Param("buildingId") UUID buildingId, @Param("day") LocalDate day,
                           @Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate,
                           @Param("includeEarlierOverdue") boolean includeEarlierOverdue,
-                          @Param("now") Instant now);
+                          @Param("now") Instant now, @Param("includePrivate") boolean includePrivate);
 }

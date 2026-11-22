@@ -38,6 +38,11 @@ public class OccupancyTrendReader {
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     public List<TimePoint> read(UUID hostId, ReportFilter filter, LocalDate from, LocalDate to,
                                 LocalDate asOfDate, Instant now) {
+        return readSnapshot(hostId, filter, from, to, asOfDate, now);
+    }
+
+    List<TimePoint> readSnapshot(UUID hostId, ReportFilter filter, LocalDate from, LocalDate to,
+                                 LocalDate asOfDate, Instant now) {
         var months = new TreeMap<YearMonth, RoomDays>();
         for (var day = from; !day.isAfter(to); day = day.plusDays(1)) {
             var cutoff = day.plusDays(1).atStartOfDay(ZONE).toInstant().minusNanos(1);

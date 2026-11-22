@@ -6,7 +6,11 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.E
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.OccupancyDto;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExportReportRequest;
+
 public interface ReportService {
+
+    ExportedReport exportReport(SessionIdentity identity, ExportReportRequest request);
 
     ExpiringLeaseReport expiringLeases(SessionIdentity identity, ExpiringLeaseFilter filter);
 

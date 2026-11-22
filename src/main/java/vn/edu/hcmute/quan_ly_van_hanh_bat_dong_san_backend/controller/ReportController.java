@@ -1,6 +1,13 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExportReportRequest;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -35,6 +42,35 @@ import java.util.UUID;
 public class ReportController {
 
     private final ReportService reportService;
+
+    @PostMapping(value = "/export", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Xuất báo cáo bất động sản (UC72)")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Tệp báo cáo",
+                    content = {
+                            @Content(mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    schema = @Schema(type = "string", format = "binary")),
+                            @Content(mediaType = "application/pdf", schema = @Schema(type = "string", format = "binary"))
+                    }),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Bộ lọc không hợp lệ"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Chưa xác thực"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Thiếu quyền Host"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Phạm vi không khả dụng"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "422", description = "Vượt giới hạn xuất"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Không thể tạo báo cáo")
+    })
+    public ResponseEntity<byte[]> exportReport(
+            @Parameter(hidden = true) @AuthenticationPrincipal SessionIdentity identity,
+            @RequestBody ExportReportRequest request) {
+        var report = reportService.exportReport(identity, request);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(report.format().mediaType))
+                .headers(headers -> headers.setContentDisposition(
+                        ContentDisposition.attachment().filename(report.filename()).build()))
+                .cacheControl(CacheControl.noStore())
+                .contentLength(report.bytes().length)
+                .body(report.bytes());
+    }
 
     @GetMapping("/expiring-leases")
     @Operation(summary = "Theo dõi và phân nhóm phòng sắp trống (UC70)", description = """

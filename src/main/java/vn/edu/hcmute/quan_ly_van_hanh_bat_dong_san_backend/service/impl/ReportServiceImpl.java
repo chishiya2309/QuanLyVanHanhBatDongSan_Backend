@@ -38,11 +38,17 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.ExpiringLe
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.AuthorizationService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.HostExpirySettingsService;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExportReportRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ExportedReport;
+
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.format.DateTimeFormatter;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -69,6 +75,76 @@ public class ReportServiceImpl implements ReportService {
     private final AuthorizationService authorizationService;
     private final HostExpirySettingsService expirySettings;
     private final ExpiringLeaseReportRepository expiringLeases;
+    private final ReportExportWriter exportWriter;
+
+    @Override
+    public ExportedReport exportReport(SessionIdentity identity, ExportReportRequest request) {
+        UUID hostId = HostExpirySettingsServiceImpl.hostId(identity, authorizationService);
+        Instant now = clock.instant();
+        LocalDate day = now.atZone(REPORT_ZONE).toLocalDate();
+        var expiry = request.expiryRange();
+        var trend = request.trendRange();
+        if (expiry != null) {
+            expiry.validate();
+        }
+        if (trend != null) {
+            trend.validate();
+            if (trend.toDate().isAfter(day)) {
+                throw new BadRequestException(ExportReportRequest.INVALID_FILTER);
+            }
+        }
+        var roomFilter = new ReportFilter(request.areaId(), request.buildingId(), 0, 20, "daysVacant,desc");
+        var leaseFilter = new ExpiringLeaseFilter(request.areaId(), request.buildingId(),
+                expiry == null ? null : expiry.fromDate(), expiry == null ? null : expiry.toDate(),
+                0, 20, "daysRemaining,asc");
+        LocalDate trendFrom = trend == null ? day.withDayOfYear(1) : trend.fromDate();
+        LocalDate trendTo = trend == null ? day : trend.toDate();
+
+        long started = System.nanoTime();
+        try {
+            var data = Objects.requireNonNull(reportTransaction().execute(status -> {
+                var areaId = request.areaId();
+                var buildingId = request.buildingId();
+                var scope = validateScope(hostId, areaId, buildingId, ExportReportRequest.INVALID_FILTER);
+                var current = readCurrent(hostId, roomFilter, now, day);
+                var leases = readExpiring(identity, hostId, leaseFilter, day, now, true);
+                long detailRows = (long) current.vacant().size() + current.buildings().size()
+                        + leases.page().totalElements()
+                        + current.analysis().buildingCount()
+                        + ChronoUnit.MONTHS.between(YearMonth.from(trendFrom), YearMonth.from(trendTo)) + 1;
+                exportWriter.checkRows(request.format(), detailRows);
+
+                var series = occupancyTrendReader.readSnapshot(hostId, roomFilter, trendFrom, trendTo, day, now);
+                var occupancy = current.analysis().response(day, now, trendFrom, trendTo, series, false);
+                return new ReportExportData(scope.area(), scope.building(), current.total(), current.occupied(), current.rate(),
+                        current.potential(), current.buildings(), orderedRooms(current.vacant(), roomFilter), current.warnings(), leases, occupancy);
+            }));
+            long renderStarted = System.nanoTime();
+            byte[] bytes = exportWriter.write(request.format(), data);
+            long rendered = System.nanoTime();
+            String timestamp = DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss").withZone(REPORT_ZONE).format(now);
+            log.info("UC72 success host={} format={} area={} building={} generatedAt={} readMs={} renderMs={} bytes={}",
+                    hostId, request.format(), request.areaId(), request.buildingId(), now,
+                    (renderStarted - started) / 1_000_000, (rendered - renderStarted) / 1_000_000, bytes.length);
+            return new ExportedReport(request.format(), "bao-cao-bat-dong-san-" + timestamp + "."
+                    + request.format().extension, bytes);
+        } catch (DataAccessException | TransactionException | IOException failure) {
+            log.warn("UC72 failed host={} format={} generatedAt={} reason={}",
+                    hostId, request.format(), now, failure.getClass().getSimpleName());
+            throw new PropertyOperationException("Không thể xuất báo cáo bất động sản lúc này. Vui lòng thử lại sau.", failure);
+        } catch (RuntimeException failure) {
+            log.info("UC72 failed host={} format={} generatedAt={} reason={}",
+                    hostId, request.format(), now, failure.getClass().getSimpleName());
+            throw failure;
+        }
+    }
+
+    private TransactionTemplate reportTransaction() {
+        var transaction = new TransactionTemplate(transactions);
+        transaction.setReadOnly(true);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return transaction;
+    }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -78,22 +154,28 @@ public class ReportServiceImpl implements ReportService {
         LocalDate day = now.atZone(REPORT_ZONE).toLocalDate();
         try {
             validateScope(hostId, filter.areaId(), filter.buildingId());
-            boolean defaultRange = filter.fromDate() == null;
-            LocalDate from = defaultRange ? day : filter.fromDate();
-            LocalDate to = defaultRange ? day.plusDays(expirySettings.get(identity).expiryThresholdDays()) : filter.toDate();
-            var applied = new ExpiringLeaseReport.AppliedFilter(filter.areaId(), filter.buildingId(), from, to,
-                    defaultRange, filter.sort());
-            var rows = expiringLeases.leases(hostId, filter.areaId(), filter.buildingId(), day, from, to,
-                    defaultRange, now);
-            return summarizeExpiring(rows, filter, applied, day, now);
+            return readExpiring(identity, hostId, filter, day, now, false);
         } catch (DataAccessException failure) {
             throw new PropertyOperationException(
                     "Không thể tải dữ liệu phòng sắp trống lúc này. Vui lòng thử lại sau.", failure);
         }
     }
 
+    private ExpiringLeaseReport readExpiring(SessionIdentity identity, UUID hostId, ExpiringLeaseFilter filter,
+                                             LocalDate day, Instant now, boolean allRows) {
+        boolean defaultRange = filter.fromDate() == null;
+        LocalDate from = defaultRange ? day : filter.fromDate();
+        LocalDate to = defaultRange ? day.plusDays(expirySettings.get(identity).expiryThresholdDays()) : filter.toDate();
+        var applied = new ExpiringLeaseReport.AppliedFilter(filter.areaId(), filter.buildingId(), from, to,
+                defaultRange, filter.sort());
+        var rows = expiringLeases.leases(hostId, filter.areaId(), filter.buildingId(), day, from, to,
+                defaultRange, now, !allRows);
+        return summarizeExpiring(rows, filter, applied, day, now, allRows);
+    }
+
     static ExpiringLeaseReport summarizeExpiring(List<LeaseRow> rows, ExpiringLeaseFilter filter,
-                                                 ExpiringLeaseReport.AppliedFilter applied, LocalDate day, Instant now) {
+                                                 ExpiringLeaseReport.AppliedFilter applied, LocalDate day, Instant now,
+                                                 boolean allRows) {
         List<ExpiringLeaseReport.Warning> warnings = new ArrayList<>();
         List<LeaseView> valid = new ArrayList<>();
         var byContract = rows.stream().collect(Collectors.groupingBy(LeaseRow::getContractId, TreeMap::new,
@@ -128,8 +210,8 @@ public class ReportServiceImpl implements ReportService {
             order = order.reversed();
         }
         valid.sort(order.thenComparing(LeaseView::contractId));
-        int start = (int) Math.min((long) filter.page() * filter.size(), valid.size());
-        int end = start + Math.min(filter.size(), valid.size() - start);
+        int start = allRows ? 0 : (int) Math.min((long) filter.page() * filter.size(), valid.size());
+        int end = allRows ? valid.size() : start + Math.min(filter.size(), valid.size() - start);
         var totals = valid.stream().collect(Collectors.groupingBy(item -> bucket(item.daysRemaining()), Collectors.counting()));
         var pageItems = valid.subList(start, end).stream().collect(Collectors.groupingBy(item -> bucket(item.daysRemaining())));
         var groups = Arrays.stream(Bucket.values()).map(bucket -> new ExpiringLeaseReport.Group(bucket,
@@ -176,14 +258,9 @@ public class ReportServiceImpl implements ReportService {
 
         CurrentOccupancy current;
         try {
-            var transaction = new TransactionTemplate(transactions);
-            transaction.setReadOnly(true);
-            transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-            current = Objects.requireNonNull(transaction.execute(status -> {
+            current = Objects.requireNonNull(reportTransaction().execute(status -> {
                 validateScope(hostId, filter.areaId(), filter.buildingId(), ReportFilter.INVALID_FILTER);
-                var rooms = repository.rooms(hostId, filter.areaId(), filter.buildingId());
-                var analysis = new OccupancyAnalysisTotals(repository.buildings(hostId, filter.areaId(), filter.buildingId()));
-                return summarize(hostId, rooms, filter, now, day, analysis);
+                return readCurrent(hostId, filter, now, day);
             }));
         } catch (DataAccessException | TransactionException failure) {
             throw new PropertyOperationException(
@@ -200,8 +277,9 @@ public class ReportServiceImpl implements ReportService {
             trendFailed = true;
         }
         return new OccupancyDto(now, current.total(), current.occupied(), current.available(),
-                current.total() - current.occupied() - current.available(), current.rate(), current.potential(),
-                current.buildings(), current.page(), current.warnings(),
+                current.total() - current.occupied() - current.available(),
+                current.rate() == null ? null : current.rate().setScale(2, RoundingMode.HALF_UP), current.potential(),
+                current.buildings(), paginate(orderedRooms(current.vacant(), filter), filter), current.warnings(),
                 current.analysis().response(day, now, from, to, series, trendFailed));
     }
 
@@ -218,16 +296,22 @@ public class ReportServiceImpl implements ReportService {
     }
 
     private record CurrentOccupancy(int total, int occupied, int available, BigDecimal rate, BigDecimal potential,
-                                    List<BuildingOccupancy> buildings, RoomPage page, List<Warning> warnings,
+                                    List<BuildingOccupancy> buildings, List<RoomItem> vacant, List<Warning> warnings,
                                     OccupancyAnalysisTotals analysis) {}
 
     private void validateScope(UUID hostId, UUID areaId, UUID buildingId) {
         validateScope(hostId, areaId, buildingId, "Bộ lọc không hợp lệ. Vui lòng chọn lại khu vực hoặc tòa nhà.");
     }
 
-    private void validateScope(UUID hostId, UUID areaId, UUID buildingId, String invalidFilterMessage) {
-        if (areaId != null && areaRepository.findByIdAndHostId(areaId, hostId).isEmpty()) {
-            throw new ResourceNotFoundException("Khu vực không tồn tại hoặc không còn khả dụng.");
+    private record ReportScope(String area, String building) {}
+
+    private ReportScope validateScope(UUID hostId, UUID areaId, UUID buildingId, String invalidFilterMessage) {
+        String areaName = "Tất cả khu vực được cấp quyền";
+        String buildingName = "Tất cả tòa nhà trong phạm vi";
+        if (areaId != null) {
+            areaName = areaRepository.findByIdAndHostId(areaId, hostId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Khu vực không tồn tại hoặc không còn khả dụng."))
+                    .getName();
         }
         if (buildingId != null) {
             var building = buildingRepository.findByIdAndArea_Host_Id(buildingId, hostId)
@@ -235,10 +319,21 @@ public class ReportServiceImpl implements ReportService {
             if (areaId != null && !areaId.equals(building.getArea().getId())) {
                 throw new BadRequestException(invalidFilterMessage);
             }
+            if (areaId == null) {
+                areaName = building.getArea().getName();
+            }
+            buildingName = building.getName();
         }
+        return new ReportScope(areaName, buildingName);
     }
 
-    private CurrentOccupancy summarize(UUID hostId, List<RoomRow> rooms, ReportFilter filter, Instant now,
+    private CurrentOccupancy readCurrent(UUID hostId, ReportFilter filter, Instant now, LocalDate day) {
+        var rooms = repository.rooms(hostId, filter.areaId(), filter.buildingId());
+        var analysis = new OccupancyAnalysisTotals(repository.buildings(hostId, filter.areaId(), filter.buildingId()));
+        return summarize(hostId, rooms, now, day, analysis);
+    }
+
+    private CurrentOccupancy summarize(UUID hostId, List<RoomRow> rooms, Instant now,
                                        LocalDate day, OccupancyAnalysisTotals analysis) {
         Map<UUID, BuildingTotals> buildings = new TreeMap<>();
         Map<String, Integer> warnings = new TreeMap<>();
@@ -276,6 +371,8 @@ public class ReportServiceImpl implements ReportService {
                     continue;
                 } else if (status == OCCUPIED) {
                     occupied++;
+                } else if (status == VACANT && history.isEmpty()) {
+                    warnings.merge("UNKNOWN_ROOM_STATUS", 1, Integer::sum);
                 } else if (status == VACANT) {
                     BigDecimal rent = validRent(room.getDefaultRent());
                     building.vacant++;
@@ -299,18 +396,18 @@ public class ReportServiceImpl implements ReportService {
         int available = vacant.size();
         int usable = occupied + available;
         BigDecimal rate = usable == 0 ? null : BigDecimal.valueOf(100L * available)
-                .divide(BigDecimal.valueOf(usable), 2, RoundingMode.HALF_UP);
+                .divide(BigDecimal.valueOf(usable), java.math.MathContext.DECIMAL128);
         List<BuildingOccupancy> byBuilding = buildings.entrySet().stream()
                 .map(entry -> new BuildingOccupancy(entry.getKey(), entry.getValue().name,
                         entry.getValue().vacant, entry.getValue().potential))
                 .toList();
         return new CurrentOccupancy(rooms.size(), occupied, available, rate, potential, byBuilding,
-                paginate(vacant, filter),
+                vacant,
                 warnings.entrySet().stream().map(entry -> new Warning(entry.getKey(), entry.getValue())).toList(),
                 analysis);
     }
 
-    // Room has no persisted status. Infer it for legacy rooms without a state record.
+    // An inferred vacancy requires corroborating state evidence before it is counted.
     // A null result represents conflicting evidence and keeps the room unavailable.
     private static RoomStatus classify(boolean maintenance, boolean reserved, Set<UUID> effective,
                                        List<HandoverRow> handovers, List<StateRow> states) {
@@ -341,13 +438,15 @@ public class ReportServiceImpl implements ReportService {
         return ChronoUnit.DAYS.between(states.getFirst().getChangedAt().atZone(REPORT_ZONE).toLocalDate(), day);
     }
 
-    private static RoomPage paginate(List<RoomItem> rooms, ReportFilter filter) {
+    private static List<RoomItem> orderedRooms(List<RoomItem> rooms, ReportFilter filter) {
         boolean descending = filter.sort().endsWith(",desc");
         Comparator<RoomItem> order = filter.sort().startsWith("defaultRent,")
                 ? Comparator.comparing(item -> validRent(item.defaultRent()), sortOrder(descending))
                 : Comparator.comparing(RoomItem::daysVacant, sortOrder(descending));
-        rooms.sort(order.thenComparing(RoomItem::roomId));
+        return rooms.stream().sorted(order.thenComparing(RoomItem::roomId)).toList();
+    }
 
+    private static RoomPage paginate(List<RoomItem> rooms, ReportFilter filter) {
         int total = rooms.size();
         int start = (int) Math.min((long) filter.page() * filter.size(), total);
         int end = start + Math.min(filter.size(), total - start);
