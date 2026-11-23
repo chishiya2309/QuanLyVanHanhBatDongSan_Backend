@@ -78,20 +78,20 @@ class ReportExportWriter {
         overview.add("Ngày nghiệp vụ", occupancy.asOfDate());
         overview.add("Khu vực", data.area());
         overview.add("Tòa nhà", data.building());
-        overview.add("Khoảng hết hạn UC70", leases.filter().fromDate() + " đến " + leases.filter().toDate());
-        overview.add("Gồm hợp đồng quá hạn trước khoảng UC70", leases.filter().includesEarlierOverdue() ? "Có" : "Không");
-        overview.add("Khoảng xu hướng UC71", occupancy.fromDate() + " đến " + occupancy.toDate());
+        overview.add("Khoảng ngày hết hạn hợp đồng", leases.filter().fromDate() + " đến " + leases.filter().toDate());
+        overview.add("Bao gồm hợp đồng đã quá hạn trước khoảng ngày đã chọn", leases.filter().includesEarlierOverdue() ? "Có" : "Không");
+        overview.add("Khoảng ngày phân tích xu hướng lấp đầy", occupancy.fromDate() + " đến " + occupancy.toDate());
         overview.add("Tổng số phòng", data.totalRooms());
-        overview.add("Phòng đang thuê theo UC69", data.occupiedRooms());
+        overview.add("Phòng đang cho thuê", data.occupiedRooms());
         overview.add("Phòng trống có thể khai thác", data.vacant().size());
-        overview.add("Phòng không khả dụng theo UC69", data.totalRooms() - data.occupiedRooms() - data.vacant().size());
+        overview.add("Phòng không khả dụng", data.totalRooms() - data.occupiedRooms() - data.vacant().size());
         overview.add("Tỷ lệ phòng trống", rate(data.vacancyRate()));
         overview.add("Tiền thuê tiềm năng (VNĐ/tháng)", new Money(data.rentPotential()));
         overview.add("Hợp đồng sắp hết hạn", leases.kpi().expiringContracts());
         overview.add("Phòng có hợp đồng sắp hết hạn", leases.kpi().expiringRooms());
         overview.add("Hợp đồng quá hạn", leases.kpi().overdueContracts());
-        overview.add("Phòng hoạt động theo UC71", occupancy.activeRooms());
-        overview.add("Phòng có hợp đồng hiệu lực theo UC71", occupancy.occupiedRooms());
+        overview.add("Phòng đang hoạt động", occupancy.activeRooms());
+        overview.add("Phòng có hợp đồng thuê còn hiệu lực", occupancy.occupiedRooms());
         overview.add("Tỷ lệ lấp đầy", rate(occupancy.occupancyRate()));
 
         var rooms = new Table("Phòng trống", "Mã phòng", "Tên phòng", "Khu vực", "Tòa nhà", "Diện tích",
@@ -141,20 +141,20 @@ class ReportExportWriter {
         }
 
         var notes = new Table("Ghi chú", "Phạm vi", "Nội dung", "Số trường hợp");
-        notes.add("UC69", "Tiền thuê tiềm năng ước tính theo giá niêm yết, không phải doanh thu thực tế.", "");
+        notes.add("Phòng trống", "Tiền thuê tiềm năng ước tính theo giá niêm yết, không phải doanh thu thực tế.", "");
         notes.add("Chất lượng dữ liệu", "N/A biểu thị chỉ số không xác định hoặc thiếu dữ liệu.", "");
         if (occupancy.series().stream().noneMatch(point -> point.occupancyRate() != null)) {
-            notes.add("UC71", "Chưa có đủ dữ liệu lịch sử để phân tích xu hướng tỷ lệ lấp đầy.", "");
+            notes.add("Tỷ lệ lấp đầy", "Chưa có đủ dữ liệu lịch sử để phân tích xu hướng tỷ lệ lấp đầy.", "");
         }
         for (var warning : data.vacancyWarnings()) {
-            notes.add("UC69", warningMessage(warning.code()), warning.count());
+            notes.add("Phòng trống", warningMessage(warning.code()), warning.count());
         }
         var leaseWarnings = new java.util.TreeMap<String, Integer>();
         leases.warnings().forEach(warning -> leaseWarnings.merge(warning.code(), 1, Integer::sum));
-        leaseWarnings.forEach((code, count) -> notes.add("UC70", warningMessage(code), count));
+        leaseWarnings.forEach((code, count) -> notes.add("Hợp đồng sắp hết hạn", warningMessage(code), count));
         var occupancyWarnings = new java.util.TreeMap<String, Integer>();
         occupancy.warnings().forEach(warning -> occupancyWarnings.merge(warning.code(), warning.count(), Integer::sum));
-        occupancyWarnings.forEach((code, count) -> notes.add("UC71", warningMessage(code), count));
+        occupancyWarnings.forEach((code, count) -> notes.add("Tỷ lệ lấp đầy", warningMessage(code), count));
         return List.of(overview, rooms, vacancyByBuilding, expiry, buildings, trend, notes);
     }
 
@@ -357,7 +357,7 @@ class ReportExportWriter {
             String value = Character.isISOControl(codePoint) ? " " : Character.toString(codePoint);
             try {
                 return new Glyph(value, font.getStringWidth(value) * FONT_SIZE / 1000);
-            } catch (IllegalArgumentException unsupported) {
+            } catch (IllegalArgumentException _) {
                 return new Glyph("?", FONT_SIZE);
             } catch (IOException failure) {
                 throw new java.io.UncheckedIOException(failure);

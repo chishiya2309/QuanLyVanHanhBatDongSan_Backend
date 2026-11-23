@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinanceFilter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.FinanceReport;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -18,6 +20,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -42,6 +45,16 @@ import java.util.UUID;
 public class ReportController {
 
     private final ReportService reportService;
+
+    @GetMapping("/finance")
+    public ResponseEntity<ApiResponse<FinanceReport>> finance(
+            @AuthenticationPrincipal SessionIdentity identity,
+            @ModelAttribute
+            FinanceFilter filter) {
+        var report = reportService.finance(identity, filter);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ApiResponse<>(200, report.emptyMessage() == null
+                ? "Đã tải báo cáo thu chi và dòng tiền." : report.emptyMessage(), report));
+    }
 
     @PostMapping(value = "/export", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Xuất báo cáo bất động sản (UC72)")

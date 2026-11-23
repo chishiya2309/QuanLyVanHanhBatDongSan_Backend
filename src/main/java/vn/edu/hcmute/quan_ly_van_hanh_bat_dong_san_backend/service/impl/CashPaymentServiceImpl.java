@@ -154,7 +154,7 @@ public class CashPaymentServiceImpl implements CashPaymentService {
     private static long wholeVnd(BigDecimal value) {
         try {
             return value.longValueExact();
-        } catch (ArithmeticException invalid) {
+        } catch (ArithmeticException _) {
             throw bad("Số tiền phải là số nguyên VND trong phạm vi hợp lệ.");
         }
     }
