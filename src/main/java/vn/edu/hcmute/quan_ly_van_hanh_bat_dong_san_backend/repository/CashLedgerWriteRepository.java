@@ -1,0 +1,135 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictException;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ResourceNotFoundException;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.CashEntry;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+@Repository
+@RequiredArgsConstructor
+public class CashLedgerWriteRepository {
+    private final EntityManager entities;
+
+    public record Obligation(BigDecimal limit, UUID roomId) {}
+
+    public UUID confirm(UUID host, String operation, String key, String body, Supplier<UUID> write) {
+        int inserted = request("""
+                INSERT INTO cash_confirmation_requests(host_id,operation,request_key,request_body)
+                VALUES (:host,:operation,:key,cast(:body AS jsonb))
+                ON CONFLICT (host_id,operation,request_key) DO NOTHING
+                """, host, operation, key).setParameter("body", body).executeUpdate();
+        if (inserted == 0) {
+            List<?> results = request("""
+                    SELECT entry_id FROM cash_confirmation_requests
+                    WHERE host_id=:host AND operation=:operation AND request_key=:key
+                      AND request_body=cast(:body AS jsonb)
+                    """, host, operation, key).setParameter("body", body).getResultList();
+            if (results.isEmpty()) throw new ConflictException("Idempotency-Key đã được dùng cho yêu cầu khác.");
+            return (UUID) results.getFirst();
+        }
+        UUID result = write.get();
+        entities.flush();
+        request("""
+                UPDATE cash_confirmation_requests SET entry_id=:entry
+                WHERE host_id=:host AND operation=:operation AND request_key=:key
+                """, host, operation, key).setParameter("entry", result).executeUpdate();
+        return result;
+    }
+
+    private jakarta.persistence.Query request(String sql, UUID host, String operation, String key) {
+        return entities.createNativeQuery(sql).setParameter("host", host)
+                .setParameter("operation", operation).setParameter("key", key);
+    }
+
+    public Obligation deposit(UUID host, UUID id) {
+        return obligation("""
+                SELECT d.amount_required,d.room_id FROM deposit_contracts d JOIN contracts c ON c.id=d.id
+                WHERE c.host_id=:host AND d.id=:id FOR UPDATE OF d
+                """, host, id);
+    }
+
+    public Obligation settlement(UUID host, UUID id) {
+        return obligation("""
+                SELECT t.refund_due,
+                    (SELECT r.room_id FROM room_tenancies r WHERE r.rental_contract_id=t.rental_contract_id
+                       AND r.from_date<=t.ended_at ORDER BY r.from_date DESC,r.id LIMIT 1)
+                FROM termination_records t JOIN contracts c ON c.id=t.rental_contract_id
+                WHERE c.host_id=:host AND t.id=:id AND t.status IN ('CONFIRMED','SETTLED') FOR UPDATE OF t
+                """, host, id);
+    }
+
+    private Obligation obligation(String sql, UUID host, UUID id) {
+        List<?> rows = entities.createNativeQuery(sql).setParameter("host", host).setParameter("id", id).getResultList();
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy chứng từ trong phạm vi quản lý.");
+        var row = (Object[]) rows.getFirst();
+        return new Obligation((BigDecimal) row[0], (UUID) row[1]);
+    }
+
+    public BigDecimal confirmed(UUID host, UUID id, boolean refund) {
+        String column = refund ? "settlement_id" : "deposit_id";
+        return (BigDecimal) entities.createNativeQuery("""
+                SELECT coalesce(sum(CASE WHEN correction_kind='REVERSAL' THEN -amount ELSE amount END),0)
+                FROM cash_entries WHERE host_id=:host AND
+                """ + column + "=:id")
+                .setParameter("host", host).setParameter("id", id).getSingleResult();
+    }
+
+    public CashEntry.Classification category(String code) {
+        var rows = entities.createNativeQuery("""
+                SELECT direction,default_affects_profit FROM cash_categories WHERE code=:code
+                """).setParameter("code", code).getResultList();
+        if (rows.isEmpty() || List.of("DEPOSIT_RECEIPT", "DEPOSIT_REFUND").contains(code)) {
+            throw new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException("Danh mục thu chi thủ công không hợp lệ.");
+        }
+        var row = (Object[]) rows.getFirst();
+        return new CashEntry.Classification((String) row[0], "MANUAL", code, (boolean) row[1]);
+    }
+
+    public CashEntry find(UUID host, UUID id) {
+        return entryQuery(host, id).getResultList().stream().findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Giao dịch không tồn tại trong phạm vi quản lý."));
+    }
+
+    public CashEntry entry(UUID host, UUID id) {
+        return entryQuery(host, id).setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().stream().findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Giao dịch không tồn tại trong phạm vi quản lý."));
+    }
+
+    private jakarta.persistence.TypedQuery<CashEntry> entryQuery(UUID host, UUID id) {
+        return entities.createQuery("""
+                SELECT e FROM FundingCashEntry e WHERE e.hostId=:host AND e.id=:id
+                  AND (e.adjustedPaymentId IS NULL OR EXISTS (
+                      SELECT p.id FROM FundingPayment p WHERE p.id=e.adjustedPaymentId
+                        AND p.hostId=:host AND p.status='CONFIRMED'))
+                """, CashEntry.class).setParameter("host", host).setParameter("id", id);
+    }
+
+    public List<CashEntry> transfer(UUID host, UUID transferId) {
+        return entities.createQuery("""
+                SELECT e FROM FundingCashEntry e WHERE e.hostId=:host AND e.transferId=:id ORDER BY e.id
+                """, CashEntry.class).setParameter("host", host).setParameter("id", transferId)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
+    }
+
+    public boolean reversed(UUID host, UUID id) {
+        return !entities.createQuery("""
+                SELECT e.id FROM FundingCashEntry e WHERE e.hostId=:host AND e.adjustsId=:id
+                    AND e.correctionKind='REVERSAL'
+                """, UUID.class).setParameter("host", host).setParameter("id", id)
+                .setMaxResults(1).getResultList().isEmpty();
+    }
+
+    public UUID insert(CashEntry entry) {
+        entities.persist(entry);
+        return entry.getId();
+    }
+}
+

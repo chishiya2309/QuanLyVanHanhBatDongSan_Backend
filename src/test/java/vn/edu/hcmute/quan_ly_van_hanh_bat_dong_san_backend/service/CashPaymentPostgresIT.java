@@ -222,6 +222,180 @@ class CashPaymentPostgresIT {
         assertEquals(0, balance(cash));
     }
 
+    @Test
+    void financeCombinesConfirmedLedgerAndTracesHistoricalCorrections() throws Exception {
+        UUID second = source("second");
+        postPayment(invoice, "first", 200, 1000, cash).andExpect(status().isCreated());
+        postPayment(invoice, "second", 200, 800, cash).andExpect(status().isCreated());
+        postPayment(invoice, "first", 200, 1000, cash).andExpect(status().isCreated());
+        var manual = confirmed("/manual", "manual", Map.of("sourceId", cash, "amount", 100,
+                "method", "CASH", "occurredAt", "2025-01-05T17:00:00Z", "category", "MAINTENANCE", "roomId", room));
+        assertEquals(manual, confirmed("/manual", "manual", Map.of("sourceId", cash, "amount", 100,
+                "method", "CASH", "occurredAt", "2025-01-05T17:00:00Z", "category", "MAINTENANCE", "roomId", room)));
+        confirmLedger("/manual", "manual", Map.of("sourceId", cash, "amount", 110, "method", "CASH",
+                "occurredAt", PAID_AT, "category", "MAINTENANCE")).andExpect(status().isConflict());
+        var reversal = confirmed("/" + manual + "/corrections", "fix",
+                Map.of("replacementAmount", 80, "reason", "Nhập sai số tiền"));
+        confirmed("/transfers", "move", Map.of("fromSourceId", cash, "toSourceId", second, "amount", 30,
+                "method", "CASH", "occurredAt", "2025-01-06T03:00:00Z"));
+
+        finance("2025-01-01", "2025-01-31")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.granularity").value("DAY"))
+                .andExpect(jsonPath("$.data.totalIn").value(400))
+                .andExpect(jsonPath("$.data.totalOut").value(80))
+                .andExpect(jsonPath("$.data.cashFlow").value(320))
+                .andExpect(jsonPath("$.data.byDay.length()").value(31))
+                .andExpect(jsonPath("$.data.byDay[4].totalOut").value(0))
+                .andExpect(jsonPath("$.data.byDay[5].totalOut").value(80))
+                .andExpect(jsonPath("$.data.byDay[5].transferOut").value(30))
+                .andExpect(jsonPath("$.data.byMonth[0].cashFlow").value(320));
+        finance("2025-01-01", "2025-02-01").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.granularity").value("MONTH"))
+                .andExpect(jsonPath("$.data.byMonth[1].cashFlow").value(0));
+        mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie)
+                        .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
+                        .param("sourceId", cash.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.transferOut").value(30))
+                .andExpect(jsonPath("$.data.transferIn").value(0));
+        mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie)
+                        .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
+                        .param("roomId", room.toString()).param("sourceId", cash.toString())
+                        .param("transactionCategory", "BUSINESS_REVENUE", "MAINTENANCE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.cashFlow").value(320))
+                .andExpect(jsonPath("$.data.transferOut").value(0));
+        mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
+                        .param("fromDate", "2025-01-06").param("toDate", "2025-01-06")
+                        .param("dimension", "category").param("groupKey", "MAINTENANCE").param("size", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.items.length()").value(2));
+        mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
+                        .param("fromDate", "2025-01-06").param("toDate", "2025-01-06")
+                        .param("dimension", "category").param("groupKey", "MAINTENANCE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == '%s')].adjustments[*]", manual)
+                        .value(org.hamcrest.Matchers.hasItem(reversal.toString())));
+        assertEquals(290, balance(cash));
+        assertEquals(30, balance(second));
+        finance("2025-02-02", "2025-02-03").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.byMonth").isEmpty())
+                .andExpect(jsonPath("$.data.totalIn").value(0));
+        finance("2025-02-03", "2025-02-02").andExpect(status().isBadRequest());
+
+        confirmed("/manual", "actual-refund", Map.of("sourceId", cash, "amount", 25, "method", "CASH",
+                "occurredAt", "2025-02-03T00:00:00Z", "category", "REFUND"));
+        finance("2025-02-03", "2025-02-03").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalIn").value(0))
+                .andExpect(jsonPath("$.data.totalOut").value(25));
+        finance("2025-01-01", "2025-01-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalOut").value(80));
+    }
+
+    @Test
+    void financeRecordsOnlyConfirmedDepositCashAndSerializesRefunds() throws Exception {
+        UUID settlement = UUID.randomUUID(), deposit = UUID.randomUUID(), other = source("other");
+        jdbc.update("""
+                insert into termination_records(id,rental_contract_id,ended_at,deposit_held,deduction_amount,refund_due,reason)
+                select ?,rental_contract_id,'2025-01-10',200,100,100,'settled' from room_tenancies where id=?
+                """, settlement, tenancy);
+        jdbc.update("""
+                insert into contracts(id,host_id,customer_id,contract_number,contract_type,created_at,updated_at)
+                values(?,?,?,?,'DEPOSIT',now(),now())
+                """, deposit, host, customer, deposit.toString());
+        jdbc.update("""
+                insert into deposit_contracts(id,room_id,amount_required,reserved_from,move_in_date)
+                values(?,?,200,'2025-01-01','2025-01-02')
+                """, deposit, room);
+        finance("2025-01-01", "2025-01-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalOut").value(0));
+        confirmed("/deposits/" + deposit + "/receipts", "receive", money(cash, 200));
+        var refundPath = "/settlements/" + settlement + "/refunds";
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> confirmed(refundPath, "partial", money(cash, 60)));
+            var retry = pool.submit(() -> confirmed(refundPath, "partial", money(cash, 60)));
+            assertEquals(first.get(15, TimeUnit.SECONDS), retry.get(15, TimeUnit.SECONDS));
+        }
+        confirmLedger(refundPath, "too-much", money(other, 41)).andExpect(status().isConflict());
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> confirmLedger(refundPath, "last-a", money(other, 40))
+                    .andReturn().getResponse().getStatus());
+            var second = pool.submit(() -> confirmLedger(refundPath, "last-b", money(other, 40))
+                    .andReturn().getResponse().getStatus());
+            assertEquals(java.util.List.of(200, 409), java.util.stream.Stream.of(
+                    first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)).sorted().toList());
+        }
+        finance("2025-01-01", "2025-01-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalIn").value(200))
+                .andExpect(jsonPath("$.data.totalOut").value(100))
+                .andExpect(jsonPath("$.data.composition[0].key").value("DEPOSIT"));
+        assertEquals(140, balance(cash));
+        assertEquals(-40, balance(other));
+    }
+
+    @Test
+    void financeValidatesAccessAndReturnsAnEmptyDefaultYear() throws Exception {
+        UUID outsiderAccount = account("HOST");
+        UUID outsider = UUID.randomUUID(), outsideSource = UUID.randomUUID(), outsideArea = UUID.randomUUID();
+        jdbc.update("insert into hosts(id,account_id,business_name,business_phone,business_email) values(?,?,'Other','+84901234568',?)",
+                outsider, outsiderAccount, outsider + "@example.com");
+        jdbc.update("insert into funding_sources(id,host_id,name,name_key,type) values(?,?,'Other','other','CASH')",
+                outsideSource, outsider);
+        jdbc.update("insert into areas(id,host_id,name,active,created_at) values(?,?,'Other',true,now())", outsideArea, outsider);
+        jdbc.update("""
+                insert into cash_entries(id,host_id,source_id,amount,direction,origin,affects_profit,occurred_at,recorded_at,confirmed_at)
+                values(?,?,?,500,'IN','MANUAL',false,now(),now(),now())
+                """, UUID.randomUUID(), outsider, outsideSource);
+        mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalIn").value(0)).andExpect(jsonPath("$.data.granularity").value("MONTH"));
+        mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie).param("sourceId", outsideSource.toString()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie).param("areaId", outsideArea.toString()))
+                .andExpect(status().isNotFound());
+        UUID anotherArea = UUID.randomUUID();
+        jdbc.update("insert into areas(id,host_id,name,active,created_at) values(?,?,'Area2',true,now())", anotherArea, host);
+        mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie)
+                        .param("roomId", room.toString()).param("areaId", anotherArea.toString()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie).param("fromDate", "not-a-date"))
+                .andExpect(status().isBadRequest());
+        confirmLedger("/manual", "foreign", Map.of("sourceId", outsideSource, "amount", 100,
+                "method", "CASH", "occurredAt", PAID_AT, "category", "OTHER_IN"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void financeReturnsRetryableErrorWhenTheLedgerQueryFails() throws Exception {
+        jdbc.execute("alter table cash_categories rename to cash_categories_uc73_test");
+        try {
+            finance("2025-01-01", "2025-01-31").andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("FINANCE_REPORT_UNAVAILABLE"))
+                    .andExpect(jsonPath("$.message")
+                            .value("Không thể tải báo cáo thu chi và dòng tiền lúc này. Vui lòng thử lại sau."));
+        } finally {
+            jdbc.execute("alter table cash_categories_uc73_test rename to cash_categories");
+        }
+    }
+
+    private ResultActions finance(String from, String to) throws Exception {
+        return mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie)
+                .param("fromDate", from).param("toDate", to));
+    }
+
+    private static Map<String, Object> money(UUID source, long amount) {
+        return Map.of("sourceId", source, "amount", amount, "method", "CASH", "occurredAt", "2025-01-12T00:00:00Z");
+    }
+
+    private UUID confirmed(String path, String key, Object request) throws Exception {
+        var response = confirmLedger(path, key, request).andExpect(status().isOk()).andReturn().getResponse();
+        return UUID.fromString(json.readTree(response.getContentAsString()).at("/data/entryId").asText());
+    }
+
+    private ResultActions confirmLedger(String path, String key, Object request) throws Exception {
+        return mvc.perform(post("/api/v1/cash-ledger" + path).cookie(hostCookie, csrfCookie)
+                .header("Idempotency-Key", key).header("X-CSRF-TOKEN", csrf).contentType("application/json")
+                .content(json.writeValueAsString(request)));
+    }
+
     private int httpStatus(UUID id, String key, long amount, long expected) throws Exception {
         return postPayment(id, key, amount, expected, cash).andReturn().getResponse().getStatus();
     }

@@ -1,13 +1,18 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringLeaseReport;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.OccupancyAnalysis;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.OccupancyDto.RoomItem;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ReportExportLimitException;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.util.regex.Pattern;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collections;
@@ -45,6 +50,30 @@ class ReportExportWriterTest {
         for (var format : List.of(XLSX, PDF)) {
             assertThrows(ReportExportLimitException.class,
                     () -> new ReportExportWriter(10000, 2000, 100, 1).write(format, report));
+        }
+    }
+
+    @Test
+    void usesBusinessLabelsInBothFormats() throws Exception {
+        var report = report(1);
+        var writer = new ReportExportWriter(10000, 2000, 100, 20 * 1024 * 1024);
+        var useCaseCode = Pattern.compile("UC(?:69|70|71|72)");
+        var formatter = new DataFormatter();
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(writer.write(XLSX, report)))) {
+            for (var sheet : workbook) {
+                assertFalse(useCaseCode.matcher(sheet.getSheetName()).find());
+                for (var row : sheet) {
+                    for (var cell : row) {
+                        String label = formatter.formatCellValue(cell);
+                        assertFalse(useCaseCode.matcher(label).find(), label);
+                    }
+                }
+            }
+        }
+        try (var document = Loader.loadPDF(writer.write(PDF, report))) {
+            String content = new PDFTextStripper().getText(document);
+            assertTrue(content.contains("Phòng đang cho thuê"));
+            assertFalse(useCaseCode.matcher(content).find());
         }
     }
 

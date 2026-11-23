@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinanceFilter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.FinanceReport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -76,6 +78,18 @@ public class ReportServiceImpl implements ReportService {
     private final HostExpirySettingsService expirySettings;
     private final ExpiringLeaseReportRepository expiringLeases;
     private final ReportExportWriter exportWriter;
+    private final FinanceReportReader financeReader;
+
+    @Override
+    public FinanceReport finance(
+            SessionIdentity identity, FinanceFilter filter) {
+        try {
+            UUID host = HostExpirySettingsServiceImpl.hostId(identity, authorizationService);
+            return financeReader.report(host, filter);
+        } catch (org.springframework.transaction.TransactionException | org.springframework.dao.DataAccessException failure) {
+            throw FinanceReportReader.unavailable(failure);
+        }
+    }
 
     @Override
     public ExportedReport exportReport(SessionIdentity identity, ExportReportRequest request) {
