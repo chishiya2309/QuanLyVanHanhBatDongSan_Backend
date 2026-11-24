@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpenseBreakdownReport;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExpenseBreakdownFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProfitLossFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ProfitLossReport;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinanceFilter;
@@ -13,6 +15,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIden
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExportReportRequest;
 
 public interface ReportService {
+
+    ExpenseBreakdownReport expenseBreakdown(SessionIdentity identity, ExpenseBreakdownFilter filter);
 
     ProfitLossReport profitLoss(SessionIdentity identity, ProfitLossFilter filter);
 

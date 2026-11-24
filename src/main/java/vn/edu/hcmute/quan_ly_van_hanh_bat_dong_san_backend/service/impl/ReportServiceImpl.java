@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpenseBreakdownReport;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExpenseBreakdownFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProfitLossFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ProfitLossReport;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinanceFilter;
@@ -82,6 +84,20 @@ public class ReportServiceImpl implements ReportService {
     private final ReportExportWriter exportWriter;
     private final FinanceReportReader financeReader;
     private final ProfitLossReportReader profitLossReader;
+
+    @Override
+    public ExpenseBreakdownReport expenseBreakdown(SessionIdentity identity, ExpenseBreakdownFilter filter) {
+        try {
+            var host = HostExpirySettingsServiceImpl.hostId(identity, authorizationService);
+            return profitLossReader.expenseBreakdown(host, filter);
+        } catch (TransactionException | DataAccessException failure) {
+            var error = new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.FundingFailure(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "EXPENSE_BREAKDOWN_UNAVAILABLE",
+                    "Không thể tải báo cáo cơ cấu chi phí lúc này. Vui lòng thử lại.");
+            error.initCause(failure);
+            throw error;
+        }
+    }
 
     @Override
     public ProfitLossReport profitLoss(SessionIdentity identity, ProfitLossFilter filter) {
