@@ -220,7 +220,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -Dspring.test.context.cache.maxSize=1</argLine>
+                    <argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=1</argLine>
                     <excludes><exclude>**/ProvisionalChargeServiceIntegrationTest.java</exclude></excludes>
                 </configuration>
             </plugin>
