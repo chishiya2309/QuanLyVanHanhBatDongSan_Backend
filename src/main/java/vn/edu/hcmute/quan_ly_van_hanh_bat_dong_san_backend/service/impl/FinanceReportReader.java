@@ -64,12 +64,12 @@ public class FinanceReportReader {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public CashLedgerPage entries(UUID host, FinanceFilter request, int page, int size) {
+    public CashLedgerPage entries(UUID host, FinanceFilter request, int page, int size, UUID entryId) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new BadRequestException("Phân trang không hợp lệ.");
         }
         var filter = validate(host, request);
-        return ledger.entries(host, filter, start(filter), end(filter), page, size);
+        return ledger.entries(host, filter, start(filter), end(filter), page, size, entryId);
     }
 
     private FinanceFilter validate(UUID host, FinanceFilter filter) {

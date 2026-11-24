@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProfitLossFilter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ProfitLossReport;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinanceFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.FinanceReport;
 import lombok.RequiredArgsConstructor;
@@ -79,6 +81,36 @@ public class ReportServiceImpl implements ReportService {
     private final ExpiringLeaseReportRepository expiringLeases;
     private final ReportExportWriter exportWriter;
     private final FinanceReportReader financeReader;
+    private final ProfitLossReportReader profitLossReader;
+
+    @Override
+    public ProfitLossReport profitLoss(SessionIdentity identity, ProfitLossFilter filter) {
+        try {
+            var host = HostExpirySettingsServiceImpl.hostId(identity, authorizationService);
+            return profitLossReader.report(host, filter);
+        } catch (TransactionException | DataAccessException failure) {
+            throw profitLossUnavailable(failure);
+        }
+    }
+
+    @Override
+    public ProfitLossReport.Details profitLossDetails(SessionIdentity identity, ProfitLossFilter filter,
+            ProfitLossFilter.Metric metric, String categoryCode, boolean unallocated, int page, int size) {
+        try {
+            var host = HostExpirySettingsServiceImpl.hostId(identity, authorizationService);
+            return profitLossReader.details(host, filter, metric, categoryCode, unallocated, page, size);
+        } catch (TransactionException | DataAccessException failure) {
+            throw profitLossUnavailable(failure);
+        }
+    }
+
+    private static RuntimeException profitLossUnavailable(RuntimeException failure) {
+        var error = new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.FundingFailure(
+                HttpStatus.INTERNAL_SERVER_ERROR, "PROFIT_LOSS_REPORT_UNAVAILABLE",
+                "Không thể tải báo cáo doanh thu và lời lỗ lúc này. Vui lòng thử lại sau.");
+        error.initCause(failure);
+        return error;
+    }
 
     @Override
     public FinanceReport finance(

@@ -24,7 +24,7 @@ public class CashLedgerRepository {
             "area", "e.area_id", "building", "e.building_id", "room", "e.room_id",
             "source", "e.source_id", "category", "e.category_code", "composition", "e.composition");
 
-    private static final String FILTERED = """
+    static final String FILTERED = """
             WITH filtered AS (
                 SELECT e.*, p.method AS payment_method, g.name AS category_name,
                     CASE WHEN e.origin='INTERNAL_TRANSFER' THEN 'TRANSFER'
@@ -130,10 +130,13 @@ public class CashLedgerRepository {
         }).toList();
     }
 
-    public CashLedgerPage entries(UUID host, FinanceFilter filter, Instant start, Instant end, int page, int size) {
-        var total = (Number) filteredQuery("SELECT count(*) FROM filtered e", "", host, filter, start, end)
-                .getSingleResult();
-        List<?> rows = filteredQuery("""
+    public CashLedgerPage entries(UUID host, FinanceFilter filter, Instant start, Instant end,
+                                  int page, int size, UUID entryId) {
+        var idPredicate = entryId == null ? "" : " AND e.id=:entryId";
+        var count = filteredQuery("SELECT count(*) FROM filtered e", idPredicate, host, filter, start, end);
+        if (entryId != null) count.setParameter("entryId", entryId);
+        var total = (Number) count.getSingleResult();
+        var items = filteredQuery("""
                 SELECT e.id,e.source_id,e.amount,e.direction,e.origin,e.category_code,e.occurred_at,e.recorded_at,
                     e.confirmed_at,e.confirmed_by,coalesce(e.method,e.payment_method),e.area_id,e.building_id,e.room_id,e.transfer_id,
                     e.adjusts_id,e.correction_kind,e.deposit_id,e.settlement_id,coalesce(e.payment_id,e.adjusted_payment_id),e.note,
@@ -144,8 +147,9 @@ public class CashLedgerRepository {
                          WHEN e.payment_id IS NOT NULL THEN 'PAYMENT_CONFIRMED'
                          ELSE 'LEGACY_LEDGER' END
                 FROM filtered e
-                """, " ORDER BY e.occurred_at DESC,e.id DESC", host, filter, start, end)
-                .setFirstResult(page * size).setMaxResults(size).getResultList();
+                """, idPredicate + " ORDER BY e.occurred_at DESC,e.id DESC", host, filter, start, end);
+        if (entryId != null) items.setParameter("entryId", entryId);
+        List<?> rows = items.setFirstResult(page * size).setMaxResults(size).getResultList();
         return new CashLedgerPage(rows.stream().map(result -> {
             var r = (Object[]) result;
             return new CashLedgerPage.Entry((UUID) r[0], (UUID) r[1], ((Number) r[2]).longValue(),
@@ -189,7 +193,7 @@ public class CashLedgerRepository {
 
     private static BigDecimal decimal(Object result) { return new BigDecimal(result.toString()); }
 
-    private static Instant instant(Object result) {
+    static Instant instant(Object result) {
         return switch (result) {
             case null -> null;
             case Instant value -> value;
