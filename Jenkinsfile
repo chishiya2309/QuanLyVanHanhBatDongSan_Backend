@@ -175,11 +175,12 @@ pipeline {
                     aws ecs update-service \
                         --cluster ${env.ECS_CLUSTER} \
                         --service ${env.ECS_SERVICE} \
+                        --task-definition rentops-backend \
                         --desired-count ${env.DESIRED_COUNT} \
                         --force-new-deployment \
                         --region ${env.AWS_REGION} \
                         --no-cli-pager \
-                        --query 'service.{serviceName:serviceName,status:status,desiredCount:desiredCount}'
+                        --query 'service.{serviceName:serviceName,taskDefinition:taskDefinition,status:status,desiredCount:desiredCount}'
                 """
             }
         }
