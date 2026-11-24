@@ -292,6 +292,121 @@ class CashPaymentPostgresIT {
     }
 
     @Test
+    void profitLossReconcilesAcrossPagesAndSeparatesUnidentifiedCash() throws Exception {
+        postPayment(invoice, "part-a", 200, 1000, cash).andExpect(status().isCreated());
+        postPayment(invoice, "part-b", 200, 800, cash).andExpect(status().isCreated());
+        postPayment(invoice, "part-a", 200, 1000, cash).andExpect(status().isCreated());
+        var manual = profitLossCash("expense", "MAINTENANCE", 100, "Bảo trì", room);
+        confirmed("/" + manual + "/corrections", "uc74-fix", Map.of("replacementAmount", 80, "reason", "Sửa số tiền"));
+        profitLossCash("common", "OPERATING_EXPENSE", 20, "Chi phí chung chưa phân bổ", null);
+        profitLossCash("rent", "RENT", 50, "Thu ngoài hóa đơn", room);
+        profitLossCash("rent-refund", "REFUND", 25, "Hoàn tiền thuê", room);
+        profitLossCash("overpayment", "REFUND", 10, "Hoàn thanh toán thừa", room);
+        profitLossCash("wrong-transfer", "REFUND", 5, "Hoàn chuyển nhầm", null);
+        var unknownRefund = profitLossCash("refund-unknown", "REFUND", 7, "Hoàn tiền", null);
+        profitLossCash("other-in", "OTHER_IN", 30, "Mô tả: tiền thuê", null);
+        profitLossCash("other-out", "OTHER_OUT", 11, "Mô tả: chi vận hành", null);
+
+        profitLoss("", "2025-01-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.revenue").value(450))
+                .andExpect(jsonPath("$.data.expense").value(100))
+                .andExpect(jsonPath("$.data.profit").value(350))
+                .andExpect(jsonPath("$.data.profitMargin").value(77.78))
+                .andExpect(jsonPath("$.data.granularity").value("DAY"))
+                .andExpect(jsonPath("$.data.byPeriod.length()").value(31))
+                .andExpect(jsonPath("$.data.byBuilding[0].directExpense").value(80))
+                .andExpect(jsonPath("$.data.byRoom[0].directContribution").value(370))
+                .andExpect(jsonPath("$.data.unallocated.expense").value(20))
+                .andExpect(jsonPath("$.data.provisional").value(true))
+                .andExpect(jsonPath("$.data.unknown.count").value(6))
+                .andExpect(jsonPath("$.data.unknown.totalIn").value(30))
+                .andExpect(jsonPath("$.data.unknown.totalOut").value(58));
+        profitLoss("", "2025-02-01").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.granularity").value("MONTH"))
+                .andExpect(jsonPath("$.data.byPeriod[1].partial").value(true))
+                .andExpect(jsonPath("$.data.byPeriod[1].totals.profit").value(0));
+        profitLoss("/details", "2025-01-31", "metric", "UNKNOWN", "size", "2", "page", "1")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(6))
+                .andExpect(jsonPath("$.data.totalContribution").value(88))
+                .andExpect(jsonPath("$.data.entries.length()").value(2));
+        profitLoss("/details", "2025-01-31", "size", "2", "page", "1").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalContribution").value(350))
+                .andExpect(jsonPath("$.data.totalElements").value(7));
+        profitLoss("", "2025-01-31", "roomId", room.toString()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.directContribution").value(370));
+        finance("2025-01-01", "2025-01-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalIn").value(480))
+                .andExpect(jsonPath("$.data.totalOut").value(158));
+        mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie).param("fromDate", "2025-01-01")
+                        .param("toDate", "2025-01-31").param("transactionCategory", "REFUND"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(4));
+        mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie).param("fromDate", "2025-01-01")
+                        .param("toDate", "2025-01-31").param("entryId", unknownRefund.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(unknownRefund.toString()));
+    }
+
+    @Test
+    void measuresProfitLossWithTenThousandLedgerRows() throws Exception {
+        jdbc.update("""
+            INSERT INTO cash_entries (id,host_id,source_id,amount,direction,origin,affects_profit,
+                occurred_at,recorded_at,confirmed_at,category_code)
+            SELECT gen_random_uuid(),?,?,10,'OUT','MANUAL',true,
+                timestamptz '2025-01-01 00:00:00+07' + n * interval '1 minute',now(),now(),'OPERATING_EXPENSE'
+            FROM generate_series(1,10000) n
+            """, host, cash);
+        for (int i = 0; i < 5; i++) profitLoss("", "2025-01-31").andExpect(status().isOk());
+        long[] samples = new long[30];
+        for (int i = 0; i < samples.length; i++) {
+            long start = System.nanoTime();
+            profitLoss("", "2025-01-31").andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.expense").value(100000))
+                    .andExpect(jsonPath("$.data.profitMargin").value(org.hamcrest.Matchers.nullValue()));
+            samples[i] = System.nanoTime() - start;
+        }
+        java.util.Arrays.sort(samples);
+        System.out.printf("UC74 local p95 (10,000 rows, 30 sequential MockMvc requests): %.1f ms%n",
+                samples[(int) Math.ceil(samples.length * 0.95) - 1] / 1_000_000.0);
+    }
+
+    @Test
+    void profitLossKeepsArchivedPropertyAndSeparatesBuildingCommonExpensesFromRooms() throws Exception {
+        var building = jdbc.queryForObject("""
+                SELECT f.building_id FROM rooms r JOIN floors f ON f.id=r.floor_id WHERE r.id=?
+                """, UUID.class, room);
+        profitLossCash("room-only", "REPAIR", 60, "Chi sửa phòng", room);
+        confirmed("/manual", "building-common", Map.of("sourceId", cash, "amount", 20,
+                "category", "OPERATING_EXPENSE", "occurredAt", PAID_AT, "method", "CASH", "buildingId", building));
+        jdbc.update("UPDATE buildings SET active=false WHERE id=?", building);
+        profitLoss("", "2025-01-31", "buildingId", building.toString(), "sort", "PROFIT_MARGIN", "order", "ASC")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.profit").value(-80))
+                .andExpect(jsonPath("$.data.byBuilding[0].commonExpense").value(20))
+                .andExpect(jsonPath("$.data.byBuilding[0].directExpense").value(60))
+                .andExpect(jsonPath("$.data.byRoom[0].directContribution").value(-60));
+        profitLoss("", "2025-01-31", "roomId", room.toString(), "buildingPage", "1", "groupSize", "1")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.directContribution").value(-60))
+                .andExpect(jsonPath("$.data.byBuilding").isEmpty())
+                .andExpect(jsonPath("$.data.buildingPagination.totalElements").value(1));
+    }
+
+    private UUID profitLossCash(String key, String category, int amount, String note, UUID roomId) throws Exception {
+        var body = new java.util.HashMap<String, Object>(Map.of("sourceId", cash, "amount", amount,
+                "occurredAt", "2025-01-05T17:00:00Z", "method", "CASH", "category", category, "note", note));
+        if (roomId != null) body.put("roomId", roomId);
+        return confirmed("/manual", key, body);
+    }
+
+    private ResultActions profitLoss(String suffix, String to, String... params) throws Exception {
+        var request = get("/api/v1/reports/profit-loss" + suffix).cookie(hostCookie)
+                .param("fromDate", "2025-01-01").param("toDate", to);
+        for (int i = 0; i < params.length; i += 2) request.param(params[i], params[i + 1]);
+        return mvc.perform(request);
+    }
+
+    @Test
     void financeRecordsOnlyConfirmedDepositCashAndSerializesRefunds() throws Exception {
         UUID settlement = UUID.randomUUID(), deposit = UUID.randomUUID(), other = source("other");
         jdbc.update("""
@@ -328,6 +443,11 @@ class CashPaymentPostgresIT {
                 .andExpect(jsonPath("$.data.totalIn").value(200))
                 .andExpect(jsonPath("$.data.totalOut").value(100))
                 .andExpect(jsonPath("$.data.composition[0].key").value("DEPOSIT"));
+        profitLoss("", "2025-01-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("NO_DATA"))
+                .andExpect(jsonPath("$.data.expense").value(0))
+                .andExpect(jsonPath("$.data.unknown.count").value(0))
+                .andExpect(jsonPath("$.data.dataLimitations").isNotEmpty());
         assertEquals(140, balance(cash));
         assertEquals(-40, balance(other));
     }
@@ -351,6 +471,12 @@ class CashPaymentPostgresIT {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie).param("areaId", outsideArea.toString()))
                 .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/reports/profit-loss").cookie(hostCookie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("NO_DATA"))
+                .andExpect(jsonPath("$.data.byPeriod.length()").value(12))
+                .andExpect(jsonPath("$.data.unknown.count").value(0));
+        profitLoss("", "2025-01-31", "areaId", outsideArea.toString()).andExpect(status().isNotFound());
+        profitLoss("/details", "2025-01-31", "areaId", outsideArea.toString()).andExpect(status().isNotFound());
         UUID anotherArea = UUID.randomUUID();
         jdbc.update("insert into areas(id,host_id,name,active,created_at) values(?,?,'Area2',true,now())", anotherArea, host);
         mvc.perform(get("/api/v1/reports/finance").cookie(hostCookie)
@@ -371,6 +497,10 @@ class CashPaymentPostgresIT {
                     .andExpect(jsonPath("$.code").value("FINANCE_REPORT_UNAVAILABLE"))
                     .andExpect(jsonPath("$.message")
                             .value("Không thể tải báo cáo thu chi và dòng tiền lúc này. Vui lòng thử lại sau."));
+            for (var suffix : java.util.List.of("", "/details")) {
+                profitLoss(suffix, "2025-01-31").andExpect(status().isInternalServerError())
+                        .andExpect(jsonPath("$.code").value("PROFIT_LOSS_REPORT_UNAVAILABLE"));
+            }
         } finally {
             jdbc.execute("alter table cash_categories_uc73_test rename to cash_categories");
         }

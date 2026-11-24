@@ -29,8 +29,9 @@ public class CashLedgerController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<CashLedgerPage>> entries(@ModelAttribute FinanceFilter filter,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        var data = reportReader.entries(access.requireHost(), filter, page, size);
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) UUID entryId) {
+        var data = reportReader.entries(access.requireHost(), filter, page, size, entryId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new ApiResponse<>(200, "Đã tải sổ thu chi.", data));
     }
