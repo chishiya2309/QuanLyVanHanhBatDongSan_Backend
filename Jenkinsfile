@@ -59,7 +59,6 @@ pipeline {
                         gitleaks detect \
                             --source=. \
                             --verbose \
-                            --no-git \
                             --redact \
                             --report-format json \
                             --report-path reports/gitleaks-report.json
@@ -199,6 +198,7 @@ pipeline {
             echo '=== Dọn dẹp Workspace & Docker Cache chống đầy ổ cứng 40 GB ==='
             sh """
                 rm -rf reports || true
+                rm -rf src/main/resources/keys src/test/resources/keys || true
                 docker rmi ${env.IMAGE_URI}:${env.BUILD_NUMBER} || true
                 docker image prune -f || true
                 docker builder prune --keep-storage 5GB -f || true
