@@ -9,7 +9,7 @@ pipeline {
         ECS_SERVICE   = 'rentops-backend-service'
         DESIRED_COUNT = '2'
 
-        // SonarQube URL (Jenkins chạy trực tiếp trên EC2 host kết nối tới SonarQube container qua port 9000)
+        // SonarQube URL
         SONAR_URL     = 'http://localhost:9000'
 
         // Java 22 Environment (Khớp với <java.version>22</java.version> trong pom.xml)
@@ -18,10 +18,10 @@ pipeline {
     }
 
     options {
-        timeout(time: 45, unit: 'MINUTES') 
+        timeout(time: 45, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '10'))
         disableConcurrentBuilds()
-        skipDefaultCheckout(true) // Tránh checkout trùng lặp 2 lần với Stage Checkout SCM
+        skipDefaultCheckout(true)
     }
 
     stages {
@@ -70,12 +70,34 @@ pipeline {
         }
 
         stage('Build & Test Application (Maven)') {
+            environment {
+                // Biến giả lập để Spring Boot test context phân giải placeholder trong application.yaml
+                PROFILE_S3_ENABLED = 'false'
+                PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
+                PROFILE_S3_REGION  = 'ap-southeast-1'
+                PROFILE_S3_URL_TTL = '10m'
+                BREVO_API_KEY      = 'dummy-key'
+                BREVO_SENDER_EMAIL = 'test@rentops.cloud'
+            }
             steps {
-                echo '=== Bước 4: Biên dịch mã nguồn & Chạy Tests với Maven Wrapper (Java 22) ==='
+                echo '=== Bước 4: Chuẩn bị khóa JWT & Biên dịch đóng gói với Maven (Java 22) ==='
                 sh 'java -version'
                 sh 'chmod +x ./mvnw'
-                // Chỉ gọi package (đã tự động bao gồm phase test 1 lần, không bị chạy lặp)
-                sh './mvnw clean package -Dspring.profiles.active=test'
+
+                // Tự động khởi tạo cặp khóa RSA cho JWT nếu chưa có (do .gitignore chặn *.pem)
+                sh '''
+                    mkdir -p src/main/resources/keys src/test/resources/keys
+                    if [ ! -f src/main/resources/keys/crm-private.pem ]; then
+                        echo "Đang tạo cặp khóa RSA 2048-bit cho JWT..."
+                        openssl genpkey -algorithm RSA -out src/main/resources/keys/crm-private.pem -pkeyopt rsa_keygen_bits:2048
+                        openssl rsa -pubout -in src/main/resources/keys/crm-private.pem -out src/main/resources/keys/crm-public.pem
+                    fi
+                    cp -n src/main/resources/keys/crm-private.pem src/test/resources/keys/test-private.pem || true
+                    cp -n src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem || true
+                '''
+
+                // Tăng bộ nhớ JVM heap cho Surefire (-Xmx1536m) để tránh lỗi Java heap space khi chạy toàn bộ test suite
+                sh './mvnw clean package -DargLine="-Xmx1536m -Duser.timezone=Asia/Ho_Chi_Minh"'
             }
         }
 
@@ -83,7 +105,6 @@ pipeline {
             steps {
                 echo '=== Bước 5: Phân tích chất lượng mã nguồn & Lỗ hổng SAST với SonarQube ==='
                 catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
-                    // Sử dụng Credential loại "Secret text" tên 'sonarqube-token' trong Jenkins
                     withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
                         sh '''
                             ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
