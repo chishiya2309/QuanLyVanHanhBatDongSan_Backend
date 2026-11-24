@@ -2,10 +2,13 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common;
 
 public final class CustomerRoutes {
     public static final String BASE = "/api/v1/customers";
+    public static final String RENTAL_PROFILE = BASE + "/me/rental-profile";
     public static boolean matches(String path) { return BASE.equals(path) || path.startsWith(BASE + "/"); }
     public static boolean vehicle(String path) { return path.startsWith(BASE + "/") && path.contains("/vehicles"); }
     public static boolean account(String path) { return path.startsWith(BASE + "/") && path.contains("/account"); }
     public static String failureMessage(String method, String path) {
+        if ((BASE + "/search").equals(path)) return CustomerLookupMessages.SEARCH_FAILURE;
+        if (path.endsWith("/rental-history")) return CustomerLookupMessages.HISTORY_FAILURE;
         if (account(path)) {
             if ("POST".equals(method)) return CustomerAccountMessages.PROVISION_FAILURE;
             if ("PATCH".equals(method)) {

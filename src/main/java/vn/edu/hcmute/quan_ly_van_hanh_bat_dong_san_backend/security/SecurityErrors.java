@@ -36,6 +36,13 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                                    @NonNull AuthenticationException exception) throws IOException {
         AuthFailure failure = exception instanceof AuthFailure f ? f : null;
         String route = request.getRequestURI().substring(request.getContextPath().length());
+        if (route.startsWith("/api/v1/provisional-charges/")) {
+            boolean forbidden = failure != null && failure.getStatus() == HttpStatus.FORBIDDEN;
+            write(request, response, forbidden ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
+                    forbidden ? "Không có quyền truy cập chức năng này."
+                            : "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.");
+            return;
+        }
         if (CatalogRoutes.matches(route)) {
             boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
             write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
@@ -43,9 +50,10 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
             return;
         }
         if (CustomerRoutes.matches(route)) {
-            boolean missingScope = failure != null && PROFILE_MISSING.equals(failure.getMessage());
-            write(request, response, missingScope ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
-                    missingScope ? CustomerMessages.FORBIDDEN : CustomerMessages.SESSION_INVALID);
+            boolean forbidden = failure != null && (PROFILE_MISSING.equals(failure.getMessage())
+                    || (CustomerRoutes.RENTAL_PROFILE.equals(route) && failure.getStatus() == HttpStatus.FORBIDDEN));
+            write(request, response, forbidden ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED,
+                    forbidden ? CustomerMessages.FORBIDDEN : CustomerMessages.SESSION_INVALID);
             return;
         }
         if (AssetRoutes.matches(route)) {
@@ -97,6 +105,10 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
         body.setPath(request.getRequestURI());
         body.setError(status.getReasonPhrase());
         body.setMessage(message);
+        if (request.getRequestURI().substring(request.getContextPath().length()).startsWith("/api/v1/provisional-charges/")) {
+            body.setCode(status == HttpStatus.UNAUTHORIZED ? "INVALID_SESSION" : "ACCESS_DENIED");
+            body.setIsStale(false);
+        }
         response.setStatus(status.value());
         if (status == HttpStatus.UNAUTHORIZED) response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);

@@ -43,6 +43,21 @@ public class RoomTenancy {
     @Column(name = "rent", nullable = false, precision = 18, scale = 2)
     private BigDecimal rent;
 
+    @Column(name = "start_electricity_index", precision = 10, scale = 2)
+    private BigDecimal startElectricityIndex;
+
+    @Column(name = "start_water_index", precision = 10, scale = 2)
+    private BigDecimal startWaterIndex;
+
+    @Column(name = "end_electricity_index", precision = 10, scale = 2)
+    private BigDecimal endElectricityIndex;
+
+    @Column(name = "end_water_index", precision = 10, scale = 2)
+    private BigDecimal endWaterIndex;
+
+    @Column(name = "handover_note", columnDefinition = "text")
+    private String handoverNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

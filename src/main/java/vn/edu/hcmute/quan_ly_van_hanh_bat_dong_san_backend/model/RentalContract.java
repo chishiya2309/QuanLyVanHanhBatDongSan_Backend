@@ -49,7 +49,12 @@ public class RentalContract extends Contract {
     private DepositContract convertedFrom;
 
     @OneToMany(mappedBy = "rentalContract", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("fromDate ASC, id ASC")
     private List<RoomTenancy> tenancies = new ArrayList<>();
+
+    @OneToMany(mappedBy = "rentalContract", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("recordedAt DESC")
+    private List<Amendment> amendments = new ArrayList<>();
 
     public void addTenancy(RoomTenancy tenancy) {
         if (tenancies == null) {
@@ -57,6 +62,33 @@ public class RentalContract extends Contract {
         }
         tenancies.add(tenancy);
         tenancy.setRentalContract(this);
+    }
+
+    public RoomTenancy getCurrentTenancy() {
+        if (tenancies == null || tenancies.isEmpty()) {
+            return null;
+        }
+        return tenancies.stream()
+                .filter(t -> t.getToDate() == null || (this.endDate != null && t.getToDate().isEqual(this.endDate)))
+                .findFirst()
+                .orElse(tenancies.get(tenancies.size() - 1));
+    }
+
+    public Amendment extend(LocalDate until, String reason, Account actor) {
+        Amendment amendment = Amendment.builder()
+                .rentalContract(this)
+                .oldEndDate(this.endDate)
+                .newEndDate(until)
+                .reason(reason != null ? reason.trim() : null)
+                .recordedAt(java.time.Instant.now())
+                .createdBy(actor)
+                .build();
+        if (this.amendments == null) {
+            this.amendments = new ArrayList<>();
+        }
+        this.amendments.add(amendment);
+        this.endDate = until;
+        return amendment;
     }
 
     public boolean isDraft() {
@@ -69,6 +101,14 @@ public class RentalContract extends Contract {
 
     public boolean isTerminated() {
         return this.status == RentalStatus.TERMINATED;
+    }
+
+    public void terminate(LocalDate endedAt) {
+        this.status = RentalStatus.TERMINATED;
+        RoomTenancy current = getCurrentTenancy();
+        if (current != null) {
+            current.setToDate(endedAt);
+        }
     }
 
     public void updateDraftDetails(Customer customer, BigDecimal depositRequired,

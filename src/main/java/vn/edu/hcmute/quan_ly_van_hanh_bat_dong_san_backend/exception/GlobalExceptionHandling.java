@@ -48,6 +48,18 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 @Slf4j
 public class GlobalExceptionHandling {
 
+    @ExceptionHandler(FundingFailure.class)
+    public ResponseEntity<ErrorResponse> handleFundingFailure(FundingFailure failure, WebRequest request) {
+        if (failure.getStatus().is5xxServerError()) {
+            log.error("Financial request failed", failure);
+        }
+        ErrorResponse response = baseErrorResponse(failure.getStatus(), request);
+        response.setMessage(failure.getMessage());
+        response.setCode(failure.getCode());
+        response.setFieldErrors(failure.getFieldErrors());
+        return ResponseEntity.status(failure.getStatus()).header("Cache-Control", "no-store").body(response);
+    }
+
     @ExceptionHandler(HostAccountFailure.class)
     public ResponseEntity<ErrorResponse> handleHostAccountFailure(HostAccountFailure failure, WebRequest request) {
         return ResponseEntity.status(failure.getStatus()).header("Cache-Control", "no-store")
@@ -335,6 +347,14 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(ReportExportLimitException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    public ErrorResponse handleReportExportLimit(ReportExportLimitException ex, WebRequest request) {
+        ErrorResponse response = baseErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, request);
+        response.setMessage(ex.getMessage());
+        return response;
+    }
+
     @ExceptionHandler(BadRequestException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorResponse handleBadRequestException(BadRequestException e, WebRequest request) {
@@ -460,6 +480,7 @@ public class GlobalExceptionHandling {
             response.setMessage(FAILURE);
             return ResponseEntity.status(INTERNAL_SERVER_ERROR).body(response);
         }
+        log.warn("Data integrity violation: uri={}, cause={}", request.getDescription(false), e.getMostSpecificCause().getMessage());
         ErrorResponse errorResponse = baseErrorResponse(HttpStatus.BAD_REQUEST, request);
         errorResponse.setMessage("Dữ liệu không hợp lệ hoặc đã tồn tại. Vui lòng kiểm tra lại.");
         return ResponseEntity.badRequest().body(errorResponse);

@@ -51,4 +51,12 @@ public interface AssetPlacementRepository extends Repository<AssetPlacement, UUI
             select max(p.toAt) from AssetPlacement p where p.asset.id = :assetId and p.asset.host.id = :hostId
             """)
     Instant latestEnd(@Param("assetId") UUID assetId, @Param("hostId") UUID hostId);
+
+    @Query("""
+            select p from AssetPlacement p join fetch p.asset where p.room.id = :roomId
+            and p.asset.host.id = :hostId and p.fromAt <= :at and (p.toAt is null or p.toAt > :at)
+            order by p.asset.name asc
+            """)
+    List<AssetPlacement> effectiveForRoom(@Param("roomId") UUID roomId, @Param("hostId") UUID hostId,
+                                         @Param("at") Instant at);
 }

@@ -66,18 +66,26 @@ public class SessionService {
 
     @Transactional(readOnly = true)
     public SessionIdentity authenticate(Jwt token) {
-        AuthSession session = authenticatedSession(token);
+        AuthSession session = authenticatedSession(token, false);
         return new SessionIdentity(session.getId(), authorization.principal(session.getAccount()), session.getAccount().getLoginName());
     }
 
     @Transactional(readOnly = true)
     public SessionIdentity authenticateProfile(Jwt token) {
-        AuthSession session = authenticatedSession(token);
+        return profileIdentity(authenticatedSession(token, false));
+    }
+
+    @Transactional(readOnly = true)
+    public SessionIdentity authenticateRentalProfile(Jwt token) {
+        return profileIdentity(authenticatedSession(token, true));
+    }
+
+    private SessionIdentity profileIdentity(AuthSession session) {
         Account account = session.getAccount();
         return new SessionIdentity(session.getId(), new Principal(account.getId(), account.getRole(), null, null), account.getLoginName());
     }
 
-    private AuthSession authenticatedSession(Jwt token) {
+    private AuthSession authenticatedSession(Jwt token, boolean reportAccountLock) {
         UUID accountId;
         UUID sessionId;
         try {
@@ -86,9 +94,16 @@ public class SessionService {
         } catch (RuntimeException _) { throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID); }
         AuthSession session = sessions.findById(sessionId)
                 .orElseThrow(() -> new AuthFailure(UNAUTHORIZED, SESSION_INVALID));
-        if (!session.isValid(clock.instant()) || !Objects.equals(session.getAccount().getId(), accountId))
-            throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);
+        var now = clock.instant();
         Account account = session.getAccount();
+        // Locking an account also revokes its sessions. UC23 reports the lock for an otherwise unexpired credential.
+        if (reportAccountLock && Objects.equals(account.getId(), accountId)
+                && account.getRole().name().equals(token.getClaimAsString("role"))
+                && now.isBefore(session.getExpiresAt()) && now.isBefore(session.getAbsoluteExpiresAt())) {
+            requireActive(account);
+        }
+        if (!session.isValid(now) || !Objects.equals(account.getId(), accountId))
+            throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);
         requireActive(account);
         if (!account.getRole().name().equals(token.getClaimAsString("role")))
             throw new AuthFailure(UNAUTHORIZED, SESSION_INVALID);

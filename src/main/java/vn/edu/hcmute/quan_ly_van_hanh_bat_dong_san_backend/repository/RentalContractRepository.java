@@ -10,7 +10,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RentalContract;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.RentalStatus;
 
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,6 +21,8 @@ public interface RentalContractRepository
         extends JpaRepository<RentalContract, UUID>, JpaSpecificationExecutor<RentalContract> {
 
     Optional<RentalContract> findByIdAndHost_Id(UUID id, UUID hostId);
+
+    Optional<RentalContract> findByIdAndCustomer_Id(UUID id, UUID customerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT rc FROM RentalContract rc WHERE rc.id = :id AND rc.host.id = :hostId")
@@ -31,4 +35,28 @@ public interface RentalContractRepository
     Optional<RentalContract> findByConvertedFrom_IdAndHost_Id(UUID depositContractId, UUID hostId);
 
     Page<RentalContract> findAllByHost_Id(UUID hostId, Pageable pageable);
+
+    Page<RentalContract> findAllByCustomer_Id(UUID customerId, Pageable pageable);
+
+    @Query(value = "SELECT rc FROM RentalContract rc " +
+                   "JOIN FETCH rc.customer c " +
+                   "WHERE rc.host.id = :hostId AND rc.status = :status " +
+                   "AND rc.endDate >= :today AND rc.endDate <= :targetDate ORDER BY rc.endDate ASC",
+           countQuery = "SELECT COUNT(rc) FROM RentalContract rc " +
+                        "WHERE rc.host.id = :hostId AND rc.status = :status " +
+                        "AND rc.endDate >= :today AND rc.endDate <= :targetDate")
+    Page<RentalContract> findExpiringContracts(
+            @Param("hostId") UUID hostId,
+            @Param("status") RentalStatus status,
+            @Param("today") LocalDate today,
+            @Param("targetDate") LocalDate targetDate,
+            Pageable pageable);
+
+    @Query("SELECT COUNT(rc) FROM RentalContract rc WHERE rc.host.id = :hostId AND rc.status = :status " +
+           "AND rc.endDate >= :today AND rc.endDate <= :targetDate")
+    long countExpiringContracts(
+            @Param("hostId") UUID hostId,
+            @Param("status") RentalStatus status,
+            @Param("today") LocalDate today,
+            @Param("targetDate") LocalDate targetDate);
 }

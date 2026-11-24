@@ -1,0 +1,15 @@
+# Isolated UC40 development database; never inherits DB_URL from the shared .env.
+# Activate together with dev via: mvn -Plocal spring-boot:run
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:55440/rentops_uc40_local
+    username: uc40_test
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true

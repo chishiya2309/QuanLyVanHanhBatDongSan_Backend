@@ -14,26 +14,35 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.DepositContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ConvertDepositToRentalRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExtendRentalContractRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.RentalContractFilterRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TerminateRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.TransferRoomRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AmendmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableCustomerForDepositResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.AvailableRoomForDepositResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpiringRentalContractResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.RentalContractResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.TerminationRecordResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.AuthFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ResourceNotFoundException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractParties;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.Principal;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RentalContractService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomOccupancyChecker;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomStateSyncService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SettlementFinanceSyncService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -57,6 +66,10 @@ public class RentalContractServiceImpl implements RentalContractService {
     private final HostRepository hostRepository;
     private final CustomerRepository customerRepository;
     private final RoomOccupancyChecker roomOccupancyChecker;
+    private final AmendmentRepository amendmentRepository;
+    private final RoomTenancyRepository roomTenancyRepository;
+    private final TerminationRecordRepository terminationRecordRepository;
+    private final SettlementFinanceSyncService settlementFinanceSyncService;
 
     @Autowired
     public RentalContractServiceImpl(
@@ -68,7 +81,11 @@ public class RentalContractServiceImpl implements RentalContractService {
             RoomStateSyncService roomStateSyncService,
             HostRepository hostRepository,
             CustomerRepository customerRepository,
-            RoomOccupancyChecker roomOccupancyChecker) {
+            RoomOccupancyChecker roomOccupancyChecker,
+            AmendmentRepository amendmentRepository,
+            RoomTenancyRepository roomTenancyRepository,
+            TerminationRecordRepository terminationRecordRepository,
+            SettlementFinanceSyncService settlementFinanceSyncService) {
         this.rentalContractRepository = rentalContractRepository;
         this.depositContractRepository = depositContractRepository;
         this.roomRepository = roomRepository;
@@ -78,6 +95,40 @@ public class RentalContractServiceImpl implements RentalContractService {
         this.hostRepository = hostRepository;
         this.customerRepository = customerRepository;
         this.roomOccupancyChecker = roomOccupancyChecker;
+        this.amendmentRepository = amendmentRepository;
+        this.roomTenancyRepository = roomTenancyRepository;
+        this.terminationRecordRepository = terminationRecordRepository;
+        this.settlementFinanceSyncService = settlementFinanceSyncService;
+    }
+
+    public RentalContractServiceImpl(
+            RentalContractRepository rentalContractRepository,
+            DepositContractRepository depositContractRepository,
+            RoomRepository roomRepository,
+            ContractRepository contractRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            HostRepository hostRepository,
+            CustomerRepository customerRepository,
+            RoomOccupancyChecker roomOccupancyChecker,
+            AmendmentRepository amendmentRepository,
+            RoomTenancyRepository roomTenancyRepository) {
+        this(rentalContractRepository, depositContractRepository, roomRepository, contractRepository, accountRepository,
+                roomStateSyncService, hostRepository, customerRepository, roomOccupancyChecker, amendmentRepository, roomTenancyRepository, null, null);
+    }
+
+    public RentalContractServiceImpl(
+            RentalContractRepository rentalContractRepository,
+            DepositContractRepository depositContractRepository,
+            RoomRepository roomRepository,
+            ContractRepository contractRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            HostRepository hostRepository,
+            CustomerRepository customerRepository,
+            RoomOccupancyChecker roomOccupancyChecker) {
+        this(rentalContractRepository, depositContractRepository, roomRepository, contractRepository, accountRepository,
+                roomStateSyncService, hostRepository, customerRepository, roomOccupancyChecker, null, null, null, null);
     }
 
     public RentalContractServiceImpl(
@@ -88,7 +139,7 @@ public class RentalContractServiceImpl implements RentalContractService {
             AccountRepository accountRepository,
             RoomStateSyncService roomStateSyncService) {
         this(rentalContractRepository, depositContractRepository, roomRepository, contractRepository, accountRepository,
-                roomStateSyncService, null, null, null);
+                roomStateSyncService, null, null, null, null, null, null, null);
     }
 
     // =========================================================================
@@ -392,9 +443,30 @@ public class RentalContractServiceImpl implements RentalContractService {
     @Override
     @Transactional(readOnly = true)
     public RentalContractResponse getRentalContractDetail(UUID id) {
-        UUID hostId = getCurrentHostId();
-        RentalContract contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
-                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        SessionIdentity identity = getCurrentSessionIdentity();
+        Principal principal = identity.principal();
+        if (principal == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+
+        RentalContract contract;
+        if (principal.role() == AccountRole.HOST) {
+            UUID hostId = principal.hostId();
+            if (hostId == null) {
+                throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+            }
+            contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
+                    .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        } else if (principal.role() == AccountRole.CUSTOMER) {
+            UUID customerId = principal.customerId();
+            if (customerId == null) {
+                throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+            }
+            contract = rentalContractRepository.findByIdAndCustomer_Id(id, customerId)
+                    .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        } else {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
         return RentalContractResponse.from(contract);
     }
 
@@ -423,6 +495,18 @@ public class RentalContractServiceImpl implements RentalContractService {
     @Transactional(readOnly = true)
     public Page<RentalContractResponse> searchRentalContracts(RentalContractFilterRequest filter, Pageable pageable) {
         UUID hostId = getCurrentHostId();
+
+        if (filter != null) {
+            if (filter.getStartDateFrom() != null && filter.getStartDateTo() != null
+                    && filter.getStartDateFrom().isAfter(filter.getStartDateTo())) {
+                throw new BadRequestException(RentalContractMessages.DATE_RANGE_INVALID);
+            }
+            if (filter.getEndDateFrom() != null && filter.getEndDateTo() != null
+                    && filter.getEndDateFrom().isAfter(filter.getEndDateTo())) {
+                throw new BadRequestException(RentalContractMessages.DATE_RANGE_INVALID);
+            }
+        }
+
         String keyword = filter != null && filter.getKeyword() != null ? filter.getKeyword().trim() : null;
         RentalStatus status = filter != null ? filter.getStatus() : null;
         UUID roomId = filter != null ? filter.getRoomId() : null;
@@ -444,18 +528,38 @@ public class RentalContractServiceImpl implements RentalContractService {
                 predicates.add(cb.equal(root.get("status"), status));
             }
 
+            if (filter != null) {
+                if (filter.getStartDateFrom() != null) {
+                    predicates.add(cb.greaterThanOrEqualTo(root.get("startDate"), filter.getStartDateFrom()));
+                }
+                if (filter.getStartDateTo() != null) {
+                    predicates.add(cb.lessThanOrEqualTo(root.get("startDate"), filter.getStartDateTo()));
+                }
+                if (filter.getEndDateFrom() != null) {
+                    predicates.add(cb.greaterThanOrEqualTo(root.get("endDate"), filter.getEndDateFrom()));
+                }
+                if (filter.getEndDateTo() != null) {
+                    predicates.add(cb.lessThanOrEqualTo(root.get("endDate"), filter.getEndDateTo()));
+                }
+            }
+
             Join<RentalContract, RoomTenancy> tenancy = root.join("tenancies", JoinType.LEFT);
             Join<RoomTenancy, Room> room = tenancy.join("room", JoinType.LEFT);
             Join<RentalContract, Customer> customer = root.join("customer", JoinType.LEFT);
 
+            LocalDate today = LocalDate.now();
+            Predicate activeTenancy = cb.or(
+                    cb.isNull(tenancy.get("toDate")),
+                    cb.greaterThanOrEqualTo(tenancy.get("toDate"), today));
+
             if (roomId != null) {
-                predicates.add(cb.equal(room.get("id"), roomId));
+                predicates.add(cb.and(cb.equal(room.get("id"), roomId), activeTenancy));
             }
             if (buildingId != null) {
-                predicates.add(cb.equal(room.get("floor").get("building").get("id"), buildingId));
+                predicates.add(cb.and(cb.equal(room.get("floor").get("building").get("id"), buildingId), activeTenancy));
             }
             if (areaId != null) {
-                predicates.add(cb.equal(room.get("floor").get("building").get("area").get("id"), areaId));
+                predicates.add(cb.and(cb.equal(room.get("floor").get("building").get("area").get("id"), areaId), activeTenancy));
             }
 
             if (keyword != null && !keyword.isBlank()) {
@@ -465,8 +569,8 @@ public class RentalContractServiceImpl implements RentalContractService {
                 Predicate p3 = cb.and(
                         cb.isNotNull(customer.get("phone")),
                         cb.like(cb.lower(customer.get("phone")), pattern));
-                Predicate p4 = cb.like(cb.lower(room.get("code")), pattern);
-                Predicate p5 = cb.like(cb.lower(room.get("name")), pattern);
+                Predicate p4 = cb.and(cb.like(cb.lower(room.get("code")), pattern), activeTenancy);
+                Predicate p5 = cb.and(cb.like(cb.lower(room.get("name")), pattern), activeTenancy);
 
                 predicates.add(cb.or(p1, p2, p3, p4, p5));
             }
@@ -476,6 +580,415 @@ public class RentalContractServiceImpl implements RentalContractService {
 
         Page<RentalContract> page = rentalContractRepository.findAll(spec, safePageable);
         return page.map(RentalContractResponse::from);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<ExpiringRentalContractResponse> getExpiringRentalContracts(int days, Pageable pageable) {
+        UUID hostId = getCurrentHostId();
+        int safeDays = days > 0 ? days : 30;
+        LocalDate today = LocalDate.now();
+        LocalDate targetDate = today.plusDays(safeDays);
+        Pageable safePageable = pageable != null ? pageable : PageRequest.of(0, 20);
+
+        Page<RentalContract> page = rentalContractRepository.findExpiringContracts(
+                hostId, RentalStatus.ACTIVE, today, targetDate, safePageable);
+        return page.map(rc -> ExpiringRentalContractResponse.from(rc, today));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countExpiringRentalContracts(int days) {
+        UUID hostId = getCurrentHostId();
+        int safeDays = days > 0 ? days : 30;
+        LocalDate today = LocalDate.now();
+        LocalDate targetDate = today.plusDays(safeDays);
+        return rentalContractRepository.countExpiringContracts(hostId, RentalStatus.ACTIVE, today, targetDate);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<RentalContractResponse> getMyRentalContracts(Pageable pageable) {
+        UUID customerId = getCurrentCustomerId();
+        Pageable safePageable = pageable != null ? pageable
+                : PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<RentalContract> page = rentalContractRepository.findAllByCustomer_Id(customerId, safePageable);
+        return page.map(RentalContractResponse::from);
+    }
+
+    // =========================================================================
+    // UC29: GIA HẠN HỢP ĐỒNG THUÊ
+    // =========================================================================
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RentalContractResponse extendRentalContract(UUID id, ExtendRentalContractRequest request) {
+        SessionIdentity identity = getCurrentSessionIdentity();
+        Principal principal = identity.principal();
+        if (principal == null || principal.hostId() == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        UUID hostId = principal.hostId();
+        Account currentAccount = getCurrentAccount();
+
+        if (request == null || request.getNewEndDate() == null) {
+            throw new BadRequestException("Vui lòng chọn ngày kết thúc mới");
+        }
+        if (request.getReason() == null || request.getReason().trim().isEmpty()) {
+            throw new BadRequestException(RentalContractMessages.EXTEND_REASON_REQUIRED);
+        }
+
+        // Khóa bi quan hợp đồng thuê
+        RentalContract contract = rentalContractRepository.findByIdAndHost_IdForUpdate(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        if (contract.isTerminated()) {
+            throw new ConflictException(RentalContractMessages.EXTEND_TERMINATED_CONTRACT);
+        }
+        if (!contract.isActive()) {
+            throw new ConflictException(RentalContractMessages.CONTRACT_CANNOT_EDIT);
+        }
+
+        LocalDate oldEndDate = contract.getEndDate();
+        if (!request.getNewEndDate().isAfter(oldEndDate)) {
+            throw new BadRequestException(RentalContractMessages.EXTEND_END_DATE_INVALID);
+        }
+
+        // Lấy lượt ở hiện tại khớp với ngày kết thúc cũ của hợp đồng
+        RoomTenancy currentTenancy = contract.getTenancies().stream()
+                .filter(t -> (t.getToDate() != null && t.getToDate().isEqual(oldEndDate)) || t.getToDate() == null)
+                .findFirst()
+                .orElseThrow(() -> new ConflictException("Không tìm thấy lượt ở hiện tại phù hợp để gia hạn"));
+
+        Room room = roomRepository.findByIdAndHostIdForUpdate(currentTenancy.getRoom().getId(), hostId)
+                .orElseThrow(() -> new ResourceNotFoundException("Phòng không tồn tại hoặc không thuộc quyền quản lý"));
+
+        // Kiểm tra xung đột cọc giữ chỗ và hợp đồng thuê khác đã ký trước trong khoảng (oldEndDate, newEndDate]
+        boolean hasDepositConflict = depositContractRepository.existsConflictingDepositReservation(
+                room.getId(), oldEndDate, request.getNewEndDate());
+        boolean hasRentalConflict = roomTenancyRepository != null && roomTenancyRepository.existsConflictingTenancy(
+                room.getId(), contract.getId(), oldEndDate, request.getNewEndDate());
+
+        if (hasDepositConflict || hasRentalConflict) {
+            throw new ConflictException(RentalContractMessages.ROOM_CONFLICT_IN_EXTENSION);
+        }
+
+        // Tạo phụ lục Amendment và cập nhật ngày kết thúc
+        contract.extend(request.getNewEndDate(), request.getReason(), currentAccount);
+
+        // Cập nhật lượt ở hiện tại
+        currentTenancy.setToDate(request.getNewEndDate());
+
+        RentalContract saved = rentalContractRepository.save(contract);
+        log.info("Gia hạn hợp đồng thuê thành công: id={}, contractNumber={}, oldEndDate={}, newEndDate={}",
+                id, saved.getContractNumber(), oldEndDate, request.getNewEndDate());
+
+        return RentalContractResponse.from(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AmendmentResponse> getContractAmendments(UUID id) {
+        UUID hostId = getCurrentHostId();
+        // Kiểm tra quyền sở hữu của Host để chống lỗ hổng IDOR/Multi-tenancy
+        RentalContract contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        if (amendmentRepository == null) {
+            return contract.getAmendments() != null
+                    ? contract.getAmendments().stream().map(AmendmentResponse::from).toList()
+                    : List.of();
+        }
+
+        return amendmentRepository.findAllByRentalContract_IdOrderByRecordedAtDesc(contract.getId())
+                .stream()
+                .map(AmendmentResponse::from)
+                .toList();
+    }
+
+    // =========================================================================
+    // UC30: CHUYỂN PHÒNG THUÊ
+    // =========================================================================
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AvailableRoomForDepositResponse> getAvailableRoomsForTransfer(UUID id) {
+        UUID hostId = getCurrentHostId();
+        RentalContract contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        RoomTenancy currentTenancy = contract.getTenancies().stream()
+                .filter(t -> t.getToDate() == null || t.getToDate().isEqual(contract.getEndDate()))
+                .findFirst()
+                .orElse(null);
+
+        UUID currentRoomId = currentTenancy != null && currentTenancy.getRoom() != null ? currentTenancy.getRoom().getId() : null;
+
+        List<Room> allRooms = roomRepository.searchRooms(hostId, null, null, null, null);
+        return allRooms.stream()
+                .filter(this::isRoomVacant)
+                .filter(r -> currentRoomId == null || !r.getId().equals(currentRoomId))
+                .map(AvailableRoomForDepositResponse::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public RentalContractResponse transferRoom(UUID id, TransferRoomRequest request) {
+        SessionIdentity identity = getCurrentSessionIdentity();
+        Principal principal = identity.principal();
+        if (principal == null || principal.hostId() == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        UUID hostId = principal.hostId();
+        Account currentAccount = getCurrentAccount();
+
+        if (request == null || request.getNewRoomId() == null) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_ROOM_REQUIRED);
+        }
+        if (request.getTransferDate() == null) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_DATE_REQUIRED);
+        }
+        if (request.getNewRent() == null || request.getNewRent().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException(RentalContractMessages.RENT_INVALID);
+        }
+
+        // 1. Khóa bi quan hợp đồng thuê
+        RentalContract contract = rentalContractRepository.findByIdAndHost_IdForUpdate(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        if (contract.isTerminated()) {
+            throw new ConflictException(RentalContractMessages.TRANSFER_TERMINATED_CONTRACT);
+        }
+        if (!contract.isActive()) {
+            throw new ConflictException(RentalContractMessages.CONTRACT_CANNOT_EDIT);
+        }
+
+        // 2. Xác định lượt ở hiện tại của hợp đồng
+        RoomTenancy oldTenancy = contract.getTenancies().stream()
+                .filter(t -> t.getToDate() == null || t.getToDate().isEqual(contract.getEndDate()))
+                .findFirst()
+                .orElseThrow(() -> new ConflictException("Không tìm thấy lượt ở hiện tại phù hợp để chuyển phòng"));
+
+        UUID oldRoomId = oldTenancy.getRoom().getId();
+        UUID newRoomId = request.getNewRoomId();
+
+        // 3. Validate chuyển trùng phòng
+        if (newRoomId.equals(oldRoomId)) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_SAME_ROOM);
+        }
+
+        // 4. Validate thời hạn chuyển phòng: transferDate trong [oldTenancy.fromDate, contract.endDate]
+        if (request.getTransferDate().isBefore(oldTenancy.getFromDate()) || request.getTransferDate().isAfter(contract.getEndDate())) {
+            throw new BadRequestException(RentalContractMessages.TRANSFER_DATE_OUT_OF_RANGE);
+        }
+
+        // 5. Khóa bi quan 2 phòng theo thứ tự UUID tăng dần (Canonical Lock Ordering chống Deadlock)
+        UUID firstId = oldRoomId.compareTo(newRoomId) < 0 ? oldRoomId : newRoomId;
+        UUID secondId = oldRoomId.compareTo(newRoomId) < 0 ? newRoomId : oldRoomId;
+
+        Room r1 = roomRepository.findByIdAndHostIdForUpdate(firstId, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(firstId.equals(newRoomId) ? RentalContractMessages.ROOM_NOT_FOUND : "Không tìm thấy phòng hiện tại"));
+        Room r2 = roomRepository.findByIdAndHostIdForUpdate(secondId, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(secondId.equals(newRoomId) ? RentalContractMessages.ROOM_NOT_FOUND : "Không tìm thấy phòng hiện tại"));
+
+        Room oldRoom = oldRoomId.equals(r1.getId()) ? r1 : r2;
+        Room newRoom = newRoomId.equals(r1.getId()) ? r1 : r2;
+
+        if (!isRoomVacant(newRoom)) {
+            throw new ConflictException(RentalContractMessages.ROOM_NOT_VACANT);
+        }
+
+        // 6. Kiểm tra xung đột tương lai trên phòng mới trong [transferDate, contract.endDate]
+        boolean hasDepositConflict = depositContractRepository.existsConflictingDepositReservationInPeriod(
+                newRoomId, request.getTransferDate(), contract.getEndDate());
+        boolean hasRentalConflict = roomTenancyRepository != null && roomTenancyRepository.existsOverlappingTenancy(
+                newRoomId, contract.getId(), request.getTransferDate(), contract.getEndDate());
+
+        if (hasDepositConflict || hasRentalConflict) {
+            throw new ConflictException(RentalContractMessages.ROOM_CONFLICT_IN_TRANSFER);
+        }
+
+        // 7. Chốt lượt ở cũ (oldTenancy)
+        oldTenancy.setToDate(request.getTransferDate());
+        oldTenancy.setEndElectricityIndex(request.getOldRoomElectricityIndex());
+        oldTenancy.setEndWaterIndex(request.getOldRoomWaterIndex());
+        oldTenancy.setHandoverNote(request.getHandoverNote());
+
+        // 8. Tạo lượt ở mới (newTenancy)
+        RoomTenancy newTenancy = RoomTenancy.builder()
+                .rentalContract(contract)
+                .room(newRoom)
+                .fromDate(request.getTransferDate())
+                .toDate(contract.getEndDate())
+                .rent(request.getNewRent())
+                .startElectricityIndex(request.getNewRoomElectricityIndex())
+                .startWaterIndex(request.getNewRoomWaterIndex())
+                .build();
+        contract.addTenancy(newTenancy);
+
+        RentalContract savedContract = rentalContractRepository.save(contract);
+
+        // 9. Đồng bộ trạng thái phòng (UC16)
+        try {
+            roomStateSyncService.syncRoomState(
+                    oldRoom,
+                    RoomStatus.OCCUPIED,
+                    RoomStatus.VACANT,
+                    "Chuyển phòng: Khách chuyển sang phòng " + newRoom.getCode() + " (HĐ: " + contract.getContractNumber() + ")",
+                    currentAccount
+            );
+            roomStateSyncService.syncRoomState(
+                    newRoom,
+                    RoomStatus.VACANT,
+                    RoomStatus.OCCUPIED,
+                    "Chuyển phòng: Tiếp nhận khách từ phòng " + oldRoom.getCode() + " (HĐ: " + contract.getContractNumber() + ")",
+                    currentAccount
+            );
+        } catch (Exception ex) {
+            log.error("Lỗi khi đồng bộ trạng thái phòng khi chuyển phòng HĐ {}", contract.getContractNumber(), ex);
+            throw new RuntimeException(RentalContractMessages.SYNC_ROOM_STATE_ERROR, ex);
+        }
+
+        log.info("Chuyển phòng hợp đồng thuê thành công: contractId={}, contractNumber={}, oldRoom={}, newRoom={}, transferDate={}, newRent={}",
+                id, savedContract.getContractNumber(), oldRoom.getCode(), newRoom.getCode(), request.getTransferDate(), request.getNewRent());
+
+        return RentalContractResponse.from(savedContract);
+    }
+
+    // =========================================================================
+    // UC31: THANH LÝ HỢP ĐỒNG THUÊ (FC-06-12 & FC-09-21)
+    // =========================================================================
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public TerminationRecordResponse terminateRentalContract(UUID id, TerminateRentalContractRequest request) {
+        SessionIdentity identity = getCurrentSessionIdentity();
+        Principal principal = identity.principal();
+        if (principal == null || principal.hostId() == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        UUID hostId = principal.hostId();
+        Account currentAccount = getCurrentAccount();
+
+        // 1. Kiểm tra tham số đầu vào
+        if (request == null) {
+            throw new BadRequestException("Dữ liệu thanh lý không được để trống");
+        }
+        if (request.getEndedAt() == null) {
+            throw new BadRequestException(RentalContractMessages.TERMINATE_ENDED_AT_REQUIRED);
+        }
+        if (request.getReason() == null || request.getReason().trim().isBlank()) {
+            throw new BadRequestException(RentalContractMessages.TERMINATE_REASON_REQUIRED);
+        }
+        if (request.getDebtRemaining() != null && request.getDebtRemaining().compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException(RentalContractMessages.DEDUCTION_AMOUNT_INVALID);
+        }
+        if (request.getDeductionAmount() != null && request.getDeductionAmount().compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException(RentalContractMessages.DEDUCTION_AMOUNT_INVALID);
+        }
+        if (request.getDeductionAmount() != null && request.getDeductionAmount().compareTo(BigDecimal.ZERO) > 0) {
+            if (request.getDeductionReason() == null || request.getDeductionReason().trim().isBlank()) {
+                throw new BadRequestException(RentalContractMessages.DEDUCTION_REASON_REQUIRED);
+            }
+        }
+
+        // 2. Khóa bi quan hợp đồng thuê
+        RentalContract contract = rentalContractRepository.findByIdAndHost_IdForUpdate(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        if (contract.isTerminated()) {
+            throw new ConflictException(RentalContractMessages.TERMINATE_ALREADY_TERMINATED);
+        }
+        if (!contract.isActive()) {
+            throw new ConflictException(RentalContractMessages.CONTRACT_CANNOT_EDIT);
+        }
+
+        // 3. Xác định lượt ở hiện tại
+        RoomTenancy currentTenancy = contract.getCurrentTenancy();
+        if (currentTenancy == null) {
+            throw new ConflictException("Không tìm thấy lượt ở hiện tại phù hợp để thanh lý hợp đồng");
+        }
+
+        // 4. Validate ngày kết thúc thực tế: từ fromDate đến hiện tại
+        if (request.getEndedAt().isBefore(currentTenancy.getFromDate()) || request.getEndedAt().isAfter(LocalDate.now())) {
+            throw new BadRequestException(RentalContractMessages.TERMINATE_ENDED_AT_INVALID);
+        }
+
+        // 5. Khóa bi quan phòng hiện tại
+        Room room = roomRepository.findByIdAndHostIdForUpdate(currentTenancy.getRoom().getId(), hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.ROOM_NOT_FOUND));
+
+        // 6. Tính toán công nợ và hoàn cọc
+        BigDecimal depositHeld = contract.getDepositRequired() != null ? contract.getDepositRequired() : BigDecimal.ZERO;
+        BigDecimal debt = request.getDebtRemaining() != null ? request.getDebtRemaining() : BigDecimal.ZERO;
+        BigDecimal deduction = request.getDeductionAmount() != null ? request.getDeductionAmount() : BigDecimal.ZERO;
+        BigDecimal refundDue = depositHeld.subtract(debt).subtract(deduction);
+
+        // 7. Chuyển trạng thái hợp đồng và đóng lượt ở
+        contract.terminate(request.getEndedAt());
+
+        // 8. Lưu biên bản thanh lý
+        TerminationRecord record = TerminationRecord.builder()
+                .rentalContract(contract)
+                .endedAt(request.getEndedAt())
+                .depositHeld(depositHeld)
+                .debtRemaining(debt)
+                .deductionAmount(deduction)
+                .deductionReason(deduction.compareTo(BigDecimal.ZERO) > 0 ? request.getDeductionReason().trim() : null)
+                .refundDue(refundDue)
+                .reason(request.getReason().trim())
+                .status(SettlementStatus.CONFIRMED)
+                .recordedAt(java.time.Instant.now())
+                .createdBy(currentAccount)
+                .build();
+
+        TerminationRecord savedRecord = terminationRecordRepository != null ? terminationRecordRepository.save(record) : record;
+        rentalContractRepository.save(contract);
+
+        // 9. Đồng bộ giải phóng phòng (UC16)
+        try {
+            roomStateSyncService.syncRoomState(
+                    room,
+                    RoomStatus.OCCUPIED,
+                    RoomStatus.VACANT,
+                    "Thanh lý hợp đồng thuê " + contract.getContractNumber() + ": " + request.getReason().trim(),
+                    currentAccount
+            );
+        } catch (Exception ex) {
+            log.error("Lỗi khi đồng bộ trạng thái phòng khi thanh lý HĐ {}", contract.getContractNumber(), ex);
+            throw new RuntimeException(RentalContractMessages.SYNC_ROOM_STATE_ERROR, ex);
+        }
+
+        // 10. Đồng bộ sang phân hệ Tài chính (FC-09-21)
+        if (settlementFinanceSyncService != null) {
+            try {
+                settlementFinanceSyncService.syncSettlementFinance(savedRecord);
+            } catch (Exception ex) {
+                log.warn("Lỗi ghi nhận tài chính khi thanh lý HĐ {}: {}", contract.getContractNumber(), ex.getMessage());
+            }
+        }
+
+        log.info("Thanh lý hợp đồng thuê thành công: contractId={}, contractNumber={}, refundDue={}, roomCode={}",
+                id, contract.getContractNumber(), refundDue, room.getCode());
+
+        return TerminationRecordResponse.from(savedRecord);
+    }
+
+    @Override
+    public TerminationRecordResponse getTerminationRecord(UUID id) {
+        UUID hostId = getCurrentHostId();
+        RentalContract contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+
+        if (terminationRecordRepository == null) {
+            throw new ResourceNotFoundException(RentalContractMessages.TERMINATION_RECORD_NOT_FOUND);
+        }
+
+        TerminationRecord record = terminationRecordRepository.findByRentalContract_Id(id)
+                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.TERMINATION_RECORD_NOT_FOUND));
+
+        return TerminationRecordResponse.from(record);
     }
 
     // =========================================================================
@@ -527,14 +1040,26 @@ public class RentalContractServiceImpl implements RentalContractService {
         if (authentication == null || !(authentication.getPrincipal() instanceof SessionIdentity identity)) {
             throw new AuthFailure(HttpStatus.UNAUTHORIZED, RentalContractMessages.SESSION_INVALID);
         }
-        if (identity.principal() == null || identity.principal().hostId() == null) {
+        if (identity.principal() == null) {
             throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
         }
         return identity;
     }
 
     private UUID getCurrentHostId() {
-        return getCurrentSessionIdentity().principal().hostId();
+        UUID hostId = getCurrentSessionIdentity().principal().hostId();
+        if (hostId == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        return hostId;
+    }
+
+    private UUID getCurrentCustomerId() {
+        UUID customerId = getCurrentSessionIdentity().principal().customerId();
+        if (customerId == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+        return customerId;
     }
 
     private Account getCurrentAccount() {

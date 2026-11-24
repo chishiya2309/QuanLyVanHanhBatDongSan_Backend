@@ -8,6 +8,7 @@ import java.util.*;
 
 public interface CatalogServiceRepository extends JpaRepository<CatalogService, UUID> {
     List<CatalogService> findAllByHostIdOrderByNameAscIdAsc(UUID hostId);
+    List<CatalogService> findAllByHostIdAndMethodOrderByNameAsc(UUID hostId, vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ChargeMethod method);
     Optional<CatalogService> findByIdAndHostId(UUID id, UUID hostId);
     boolean existsByHostIdAndSystemCode(UUID hostId, CatalogSystemCode code);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

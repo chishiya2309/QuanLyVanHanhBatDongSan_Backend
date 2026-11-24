@@ -47,6 +47,8 @@ spring:
         ApplicationName: ${DB_APPLICATION_NAME:crm-backend-${spring.profiles.active:default}}
   jpa:
     open-in-view: false
+  flyway:
+    ignore-migration-patterns: "*:missing"
   servlet:
     multipart:
       max-file-size: ${PROFILE_IMAGE_MAX_BYTES:5242880}B
@@ -60,6 +62,13 @@ spring:
       - optional:file:.env[.properties]
       - optional:file:./.env[.properties]
       - optional:file:../.env[.properties]
+
+reports:
+  export:
+    xlsx-max-rows: ${REPORTS_EXPORT_XLSX_MAX_ROWS:10000}
+    pdf-max-rows: ${REPORTS_EXPORT_PDF_MAX_ROWS:2000}
+    pdf-max-pages: ${REPORTS_EXPORT_PDF_MAX_PAGES:100}
+    max-bytes: ${REPORTS_EXPORT_MAX_BYTES:20971520}
 
 management:
   endpoints:
