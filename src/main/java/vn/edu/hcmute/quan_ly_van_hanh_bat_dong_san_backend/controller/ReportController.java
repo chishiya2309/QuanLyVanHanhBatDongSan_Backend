@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProfitLossFilter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ProfitLossReport;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinanceFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.FinanceReport;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,6 +47,29 @@ import java.util.UUID;
 public class ReportController {
 
     private final ReportService reportService;
+
+    @GetMapping("/profit-loss")
+    @Operation(summary = "Phân tích doanh thu, chi phí và lời lỗ (UC74)")
+    public ResponseEntity<ApiResponse<ProfitLossReport>> profitLoss(
+            @AuthenticationPrincipal SessionIdentity identity, @ModelAttribute ProfitLossFilter filter) {
+        var report = reportService.profitLoss(identity, filter);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ApiResponse<>(200,
+                report.emptyMessage() == null ? "Đã tải báo cáo doanh thu và lời lỗ." : report.emptyMessage(), report));
+    }
+
+    @GetMapping("/profit-loss/details")
+    @Operation(summary = "Đối chiếu dữ liệu cấu thành báo cáo lời lỗ (UC74)")
+    public ResponseEntity<ApiResponse<ProfitLossReport.Details>> profitLossDetails(
+            @AuthenticationPrincipal SessionIdentity identity, @ModelAttribute ProfitLossFilter filter,
+            @RequestParam(defaultValue = "PROFIT") ProfitLossFilter.Metric metric,
+            @RequestParam(required = false) String categoryCode,
+            @RequestParam(defaultValue = "false") boolean unallocated,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        var report = reportService.profitLossDetails(identity, filter, metric, categoryCode, unallocated, page, size);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Đã tải dữ liệu đối chiếu.", report));
+    }
 
     @GetMapping("/finance")
     public ResponseEntity<ApiResponse<FinanceReport>> finance(
