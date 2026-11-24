@@ -84,16 +84,22 @@ pipeline {
                 sh 'java -version'
                 sh 'chmod +x ./mvnw'
 
-                // Tự động khởi tạo cặp khóa RSA cho JWT nếu chưa có (do .gitignore chặn *.pem)
+                // Lấy cặp khóa RSA JWT bảo mật từ AWS SSM Parameter Store
                 sh '''
                     mkdir -p src/main/resources/keys src/test/resources/keys
-                    if [ ! -f src/main/resources/keys/crm-private.pem ]; then
-                        echo "Đang tạo cặp khóa RSA 2048-bit cho JWT..."
-                        openssl genpkey -algorithm RSA -out src/main/resources/keys/crm-private.pem -pkeyopt rsa_keygen_bits:2048
-                        openssl rsa -pubout -in src/main/resources/keys/crm-private.pem -out src/main/resources/keys/crm-public.pem
-                    fi
-                    cp -n src/main/resources/keys/crm-private.pem src/test/resources/keys/test-private.pem || true
-                    cp -n src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem || true
+                    aws ssm get-parameter \
+                        --name "/rentops/jwt/private-key" \
+                        --with-decryption \
+                        --region ${AWS_REGION} \
+                        --query "Parameter.Value" \
+                        --output text --no-cli-pager > src/main/resources/keys/crm-private.pem
+                    aws ssm get-parameter \
+                        --name "/rentops/jwt/public-key" \
+                        --region ${AWS_REGION} \
+                        --query "Parameter.Value" \
+                        --output text --no-cli-pager > src/main/resources/keys/crm-public.pem
+                    cp -f src/main/resources/keys/crm-private.pem src/test/resources/keys/test-private.pem
+                    cp -f src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem
                 '''
 
                 // Đảm bảo Surefire nhận cấu hình heap, CodeCache và context cache tối ưu
