@@ -71,7 +71,8 @@ pipeline {
 
         stage('Build & Test Application (Maven)') {
             environment {
-                // Biến giả lập để Spring Boot test context phân giải placeholder trong application.yaml
+                // Tối ưu bộ nhớ JVM và hạn chế Context Cache của Spring Boot Test để chống tràn heap
+                JAVA_TOOL_OPTIONS  = '-Xmx1536m -Dspring.test.context.cache.maxSize=1'
                 PROFILE_S3_ENABLED = 'false'
                 PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
                 PROFILE_S3_REGION  = 'ap-southeast-1'
@@ -96,8 +97,11 @@ pipeline {
                     cp -n src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem || true
                 '''
 
-                // Tăng bộ nhớ JVM heap cho Surefire (-Xmx1536m) để tránh lỗi Java heap space khi chạy toàn bộ test suite
-                sh './mvnw clean package -DargLine="-Xmx1536m -Duser.timezone=Asia/Ho_Chi_Minh"'
+                // Đảm bảo Surefire nhận cấu hình heap và context cache tối ưu
+                sh '''
+                    sed -i 's|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -Dspring.test.context.cache.maxSize=1</argLine>|g' pom.xml
+                    ./mvnw clean package -Dspring.test.context.cache.maxSize=1
+                '''
             }
         }
 
