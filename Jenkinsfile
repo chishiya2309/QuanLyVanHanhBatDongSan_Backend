@@ -71,8 +71,8 @@ pipeline {
 
         stage('Build & Test Application (Maven)') {
             environment {
-                // Tối ưu bộ nhớ JVM và hạn chế Context Cache của Spring Boot Test để chống tràn heap
-                JAVA_TOOL_OPTIONS  = '-Xmx1536m -Dspring.test.context.cache.maxSize=1'
+                // Tối ưu bộ nhớ JVM, CodeCache và hạn chế Context Cache của Spring Boot Test để chống tràn heap
+                JAVA_TOOL_OPTIONS  = '-Xmx1536m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=1'
                 PROFILE_S3_ENABLED = 'false'
                 PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
                 PROFILE_S3_REGION  = 'ap-southeast-1'
@@ -97,9 +97,9 @@ pipeline {
                     cp -n src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem || true
                 '''
 
-                // Đảm bảo Surefire nhận cấu hình heap và context cache tối ưu
+                // Đảm bảo Surefire nhận cấu hình heap, CodeCache và context cache tối ưu
                 sh '''
-                    sed -i 's|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -Dspring.test.context.cache.maxSize=1</argLine>|g' pom.xml
+                    sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=1</argLine>|g' pom.xml
                     ./mvnw clean package -Dspring.test.context.cache.maxSize=1
                 '''
             }
