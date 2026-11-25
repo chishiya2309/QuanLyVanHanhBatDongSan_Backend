@@ -59,4 +59,16 @@ public interface RentalContractRepository
             @Param("status") RentalStatus status,
             @Param("today") LocalDate today,
             @Param("targetDate") LocalDate targetDate);
+
+    @Query("SELECT DISTINCT rc FROM RentalContract rc " +
+           "JOIN FETCH rc.customer c " +
+           "LEFT JOIN FETCH rc.tenancies t " +
+           "LEFT JOIN FETCH t.room r " +
+           "LEFT JOIN FETCH r.floor f " +
+           "LEFT JOIN FETCH f.building b " +
+           "WHERE rc.host.id = :hostId AND rc.status = :status " +
+           "ORDER BY rc.startDate ASC, rc.id ASC")
+    java.util.List<RentalContract> findActiveContractsForBillingSchedule(
+            @Param("hostId") UUID hostId,
+            @Param("status") RentalStatus status);
 }
