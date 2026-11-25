@@ -34,7 +34,8 @@ public class InvoiceStore {
     static final String INVOICE = " join invoices i on i.period_id=p.id ";
     private static final String DATA = """
         i.id, i.period_id, i.number, i.due_date, i.issued_at, i.lifecycle, i.payment_reference,
-        p.from_date, p.to_date, r.id as room_id,
+        i.draft_created_at, p.from_date, p.to_date, p.cycle_start, p.cycle_end,
+        p.to_date - 1 as scheduled_billing_date, r.id as room_id,
         r.code as room_code, b.id as building_id, b.name as building_name, customer.full_name as customer_name
         """;
     private static final String TOTAL = "cast(i.issued_snapshot->>'total' as numeric)";
@@ -76,9 +77,74 @@ public class InvoiceStore {
         invoices.createDraft(id, periodId, number);
     }
 
-    public String lockLifecycle(UUID invoiceId) {
-        return (String) entities.createNativeQuery("select lifecycle from invoices where id=:id for update", String.class)
-            .setParameter("id", invoiceId).getSingleResult();
+    public Map<String, Object> draftDefaults(UUID period, UUID host) {
+        return first(rows("select " + DRAFT_PERIOD_DATA + CONTEXT + DRAFT_JOIN
+            + " where c.host_id=:host and p.id=:period", Map.of("period", period, "host", host)));
+    }
+
+    private static final String DRAFT_JOIN = " join rental_contracts rc on rc.id=c.id left join invoices i on i.period_id=p.id ";
+    private static final String DRAFT_PERIOD_DATA = """
+        p.id as period_id, p.status, p.cycle_start, p.cycle_end, p.from_date, p.to_date,
+        t.to_date as tenancy_to, rc.payment_term_days, c.id as contract_id, b.id as building_id, b.name as building_name,
+        r.id as room_id, r.code as room_code, customer.full_name as customer_name,
+        i.id as invoice_id, i.lifecycle, i.due_date, i.draft_created_at, i.issued_at,
+        i.draft_calculation->>'status' as calculation_status,
+        (select jsonb_build_object('active',w.active,'reason',w.reason,'recordedBy',w.recorded_by,
+            'recordedAt',w.recorded_at)::text from period_rent_waiver_events w where w.period_id=p.id
+            order by w.id desc limit 1) as rent_waiver
+        """;
+
+    public List<Map<String, Object>> draftSchedule(UUID host, UUID building, UUID room, LocalDate from, LocalDate to) {
+        var args = new HashMap<String, Object>(Map.of("host", host));
+        var where = new StringBuilder(" where c.host_id=:host");
+        filter(where, args, "b.id=", "building", building);
+        filter(where, args, "r.id=", "room", room);
+        filter(where, args, "p.to_date - 1 >= ", "fromDate", from);
+        filter(where, args, "p.to_date - 1 <= ", "toDate", to);
+        return rows("select " + DRAFT_PERIOD_DATA + CONTEXT + DRAFT_JOIN + where
+            + " order by p.to_date, b.name, r.code, p.id", args);
+    }
+
+    public Map<String, Object> draftState(UUID invoiceId) {
+        return first(rows("""
+            select version, lifecycle, due_date, draft_past_due_confirmed, cast(draft_calculation as text) as calculation
+            from invoices where id=:id
+            """, Map.of("id", invoiceId)));
+    }
+
+    public void saveDraft(UUID id, UUID actor, LocalDate due, boolean pastDue, String calculation) {
+        invoices.saveDraft(id, actor, due, pastDue, calculation);
+    }
+
+    public void auditDraft(UUID id, UUID period, UUID actor, String action, String previous, String next) {
+        invoices.auditDraft(id, period, actor, action, previous, next);
+    }
+
+    public boolean updatePaymentTerm(UUID contract, UUID host, Integer days) {
+        return invoices.updatePaymentTerm(contract, host, days) == 1;
+    }
+
+    public void recordRentWaiver(UUID period, boolean active, String reason, UUID actor) {
+        invoices.recordRentWaiver(period, active, reason, actor);
+    }
+
+    public void deleteDraft(UUID id) {
+        invoices.deleteDraft(id);
+    }
+
+    public boolean hasPaymentInstructions(UUID room, UUID host) {
+        return Boolean.TRUE.equals(entities.createNativeQuery("""
+            select exists (
+                select 1 from room_payment_policies policy
+                left join funding_sources cash on cash.id=policy.cash_default_id and cash.host_id=policy.host_id
+                left join funding_sources bank on bank.id=policy.bank_default_id and bank.host_id=policy.host_id
+                left join supported_banks catalog on catalog.bank_code=bank.bank_code
+                where policy.room_id=:room and policy.host_id=:host
+                    and (policy.allow_cash or policy.allow_transfer)
+                    and (not policy.allow_cash or cash.active and cash.type='CASH')
+                    and (not policy.allow_transfer or bank.active and bank.type='BANK' and catalog.bin is not null)
+            )
+            """, Boolean.class).setParameter("room", room).setParameter("host", host).getSingleResult());
     }
 
     public String bankBin(String bankCode) {

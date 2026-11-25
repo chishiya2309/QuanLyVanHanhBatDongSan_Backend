@@ -14,6 +14,9 @@ public class MeterService {
     private final MeterAccess access;
     public Item create(MeterRequests.Create c) { return writes.create(c); }
     public Item correct(UUID id,MeterRequests.Correct c) { return writes.correct(id,c); }
+    public Item confirmSegments(UUID periodId, UUID roomServiceId, MeterRequests.ConfirmSegments command) {
+        return writes.confirmSegments(periodId, roomServiceId, command);
+    }
     public BatchResult batch(MeterRequests.Batch batch) {
         access.require();
         if(batch==null || batch.items()==null || batch.items().isEmpty()) throw MeterFailure.invalid("items");

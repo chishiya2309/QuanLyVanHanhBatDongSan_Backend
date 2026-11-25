@@ -32,6 +32,13 @@ public class MeterQueries {
         var actor=access.require(); var all=repo.states(actor.hostId());
         return item(all.stream().filter(s->id.equals(s.readingId())).findFirst().orElseThrow(MeterFailure::missing),all);
     }
+    public List<MeterRepository.ConfirmedSegment> segments(UUID periodId, UUID roomServiceId) {
+        var actor = access.require();
+        var all = repo.states(actor.hostId());
+        var state = MeterTransactions.find(all, periodId, roomServiceId);
+        return state.readingId() == null ? List.of() : repo.segments(state.readingId());
+    }
+
     public Progress progress(Scope scope) {
         var actor=access.require(); var all=repo.states(actor.hostId()); var selected=select(actor.hostId(),scope,all);
         Map<UUID,List<State>> grouped=new LinkedHashMap<>();
@@ -61,7 +68,8 @@ public class MeterQueries {
             if(prev==null || !prev.period().tenancyId().equals(s.period().tenancyId()) || !prev.roomServiceId().equals(s.roomServiceId())
                     || prev.period().toDate().isAfter(s.period().fromDate()) || !validSaved(prev,all,new HashSet<>()))
                 return new Baseline(null,null,null,false,"PREVIOUS_READING_MISSING",s.previousId());
-            return new Baseline(prev.end(),"PREVIOUS_READING",prev.readingId(),false,null,List.of(prev.id(),prev.readingId(),prev.readingVersion(),prev.end()));
+            return new Baseline(prev.effectiveEnd(),"PREVIOUS_READING",prev.readingId(),false,null,
+                List.of(prev.id(),prev.readingId(),prev.readingVersion(),prev.effectiveEnd()));
         }
         if(!s.initial()) return new Baseline(null,null,null,false,"MISSING_BASELINE",null);
         // A later handover confirmation must not replace a baseline already confirmed and saved by Host.
@@ -83,7 +91,7 @@ public class MeterQueries {
             var p=all.stream().filter(x->Objects.equals(x.id(),s.previousId())).findFirst().orElse(null);
             return p!=null && p.period().tenancyId().equals(s.period().tenancyId()) && p.roomServiceId().equals(s.roomServiceId())
                     && !p.period().toDate().isAfter(s.period().fromDate()) && Objects.equals(p.readingId(),s.sourceReadingId())
-                    && validSaved(p,all,visited) && s.start().compareTo(p.end())==0;
+                    && validSaved(p,all,visited) && s.start().compareTo(p.effectiveEnd())==0;
         }
         if(!s.initial()) return false;
         if("HOST_CONFIRMED".equals(s.source())) return true;
@@ -97,9 +105,10 @@ public class MeterQueries {
         String blocked=!"OPEN".equals(p.status())?"PERIOD_LOCKED":"ISSUED".equals(s.invoiceLifecycle())?"INVOICE_ISSUED":baseline.blocked();
         BigDecimal start=baseline.value();
         return new Item(s.id(),p.id(),s.roomServiceId(),p.roomId(),p.roomCode(),p.buildingId(),s.buildingName(),s.serviceName(),s.unit(),
-            p.fromDate(),p.toDate(),p.cycleStart(),p.cycleEnd(),p.status(),s.readingId(),start,s.end(),
-            s.readingId()!=null&&start!=null?s.end().subtract(start):null,baseline.source(),baseline.sourceId(),baseline.initialAllowed(),
-            s.readingId()==null&&blocked==null,s.readingId()!=null&&blocked==null,blocked,version(s,baseline,all));
+            p.fromDate(),p.toDate(),p.cycleStart(),p.cycleEnd(),p.status(),s.readingId(),start,s.effectiveEnd(),
+            s.segmentConsumption()!=null?s.segmentConsumption():s.readingId()!=null&&start!=null?s.end().subtract(start):null,
+            baseline.source(),baseline.sourceId(),baseline.initialAllowed(),
+            s.readingId()==null&&blocked==null,s.readingId()!=null&&s.segmentEnd()==null&&blocked==null,blocked,version(s,baseline,all));
     }
     private String version(State s,Baseline b,List<State> all) {
         try {

@@ -15,6 +15,13 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.FundingFail
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.exception.ProvisionalChargeException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.InvoiceFilters;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.DraftRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.BatchRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.EditRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.PaymentTermRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.RecalculateRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.RentWaiverRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceDraftService;
+import java.time.LocalDate;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.IssueRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.Request;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.CashPaymentFailure;
@@ -22,7 +29,6 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashPaymentSe
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceQueryService;
 
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -31,19 +37,89 @@ import java.util.UUID;
 @Slf4j
 public class InvoiceController {
     private final InvoiceIssuanceService issuance;
+    private final InvoiceDraftService drafts;
     private final InvoiceQueryService queries;
     private final CashPaymentService cashPayments;
 
     @PostMapping("/host/drafts")
     @PreAuthorize("hasRole('HOST')")
     public ResponseEntity<?> draft(@Valid @RequestBody DraftRequest request) {
-        return ok(Map.of("invoiceId", issuance.draft(request.periodId())));
+        var result = drafts.create(request.periodId(), request.dueDate(), Boolean.TRUE.equals(request.confirmPastDue()));
+        return ok(result);
+    }
+
+    @GetMapping("/host/drafts/periods/{periodId}")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> draftDefaults(@PathVariable UUID periodId) {
+        return ok(drafts.defaults(periodId));
+    }
+
+    @GetMapping("/host/drafts/schedule")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> draftSchedule(@RequestParam(required = false) UUID buildingId,
+                                          @RequestParam(required = false) UUID roomId,
+                                          @RequestParam(required = false) LocalDate from,
+                                          @RequestParam(required = false) LocalDate to,
+                                          @RequestParam(required = false) String status) {
+        return ok(drafts.schedule(buildingId, roomId, from, to, status));
+    }
+
+    @PostMapping("/host/drafts/batch/preview")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> previewBatch(@Valid @RequestBody BatchRequest request) {
+        return ok(drafts.preflight(request.periodIds()));
+    }
+
+    @PostMapping("/host/drafts/batch")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> draftBatch(@Valid @RequestBody BatchRequest request) {
+        return ok(drafts.batch(request.periodIds()));
+    }
+
+    @PutMapping("/host/drafts/periods/{periodId}/rent-waiver")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> rentWaiver(@PathVariable UUID periodId, @Valid @RequestBody RentWaiverRequest request) {
+        drafts.setRentWaiver(periodId, request.active(), request.reason());
+        return ok(null);
+    }
+
+    @PutMapping("/host/contracts/{contractId}/payment-term")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> paymentTerm(@PathVariable UUID contractId, @Valid @RequestBody PaymentTermRequest request) {
+        drafts.configurePaymentTerm(contractId, request.paymentTermDays());
+        return ok(null);
+    }
+
+    @PatchMapping("/host/{invoiceId}/draft")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> editDraft(@PathVariable UUID invoiceId, @Valid @RequestBody EditRequest request) {
+        return ok(drafts.edit(invoiceId, request.version(), request.dueDate(), Boolean.TRUE.equals(request.confirmPastDue()),
+            request.manualLines(), request.removeManualLineIds(), request.reason()));
+    }
+
+    @GetMapping("/host/{invoiceId}/draft/recalculation")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> previewDraft(@PathVariable UUID invoiceId) {
+        return ok(drafts.preview(invoiceId));
+    }
+
+    @PostMapping("/host/{invoiceId}/draft/recalculation")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> confirmDraft(@PathVariable UUID invoiceId, @Valid @RequestBody RecalculateRequest request) {
+        return ok(drafts.confirm(invoiceId, request.version(), request.sourceFingerprint()));
+    }
+
+    @DeleteMapping("/host/{invoiceId}/draft")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> deleteDraft(@PathVariable UUID invoiceId, @RequestParam long version) {
+        drafts.delete(invoiceId, version);
+        return ok(null);
     }
 
     @PostMapping("/host/{invoiceId}/issue")
     @PreAuthorize("hasRole('HOST')")
     public ResponseEntity<?> issue(@PathVariable UUID invoiceId, @Valid @RequestBody IssueRequest request) {
-        issuance.issue(invoiceId, request.dueDate());
+        issuance.issue(invoiceId, request.dueDate(), Boolean.TRUE.equals(request.confirmPastDue()));
         return ok(queries.detail(AccountRole.HOST, invoiceId));
     }
 
