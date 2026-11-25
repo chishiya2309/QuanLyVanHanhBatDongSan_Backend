@@ -97,6 +97,26 @@ public class CashLedgerRepository {
         return actual;
     }
 
+    public record ReportLabels(String businessName, String area, String building, String room, String source) {}
+
+    public ReportLabels reportLabels(UUID host, Scope scope, UUID source) {
+        var rows = entities.createNativeQuery("""
+                SELECT h.business_name,a.name,b.name,r.code,fs.name
+                FROM hosts h
+                LEFT JOIN areas a ON a.id=cast(:area AS uuid) AND a.host_id=h.id
+                LEFT JOIN buildings b ON b.id=cast(:building AS uuid) AND b.area_id=a.id
+                LEFT JOIN rooms r ON r.id=cast(:room AS uuid)
+                    AND EXISTS (SELECT 1 FROM floors f WHERE f.id=r.floor_id AND f.building_id=b.id)
+                LEFT JOIN funding_sources fs ON fs.id=cast(:source AS uuid) AND fs.host_id=h.id
+                WHERE h.id=:host
+                """).setParameter("host", host).setParameter("area", scope.areaId())
+                .setParameter("building", scope.buildingId()).setParameter("room", scope.roomId())
+                .setParameter("source", source).getResultList();
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy thông tin Host.");
+        var r = (Object[]) rows.getFirst();
+        return new ReportLabels((String) r[0], (String) r[1], (String) r[2], (String) r[3], (String) r[4]);
+    }
+
     private Object[] first(String sql, UUID host, UUID id) {
         var rows = entities.createNativeQuery(sql).setParameter("host", host).setParameter("id", id)
                 .getResultList();
@@ -164,6 +184,7 @@ public class CashLedgerRepository {
         var totals = count.getSingleResult();
         var total = financial == null ? (Number) totals : (Number) ((Object[]) totals)[0];
         var contribution = financial == null ? null : decimal(((Object[]) totals)[1]);
+        if (size == 0) return new CashLedgerPage(List.of(), page, 0, total.longValue(), contribution);
         var items = filteredQuery("""
                 SELECT e.id,e.source_id,e.amount,e.direction,e.origin,e.category_code,e.occurred_at,e.recorded_at,
                     e.confirmed_at,e.confirmed_by,coalesce(e.method,e.payment_method),e.area_id,e.building_id,e.room_id,e.transfer_id,
