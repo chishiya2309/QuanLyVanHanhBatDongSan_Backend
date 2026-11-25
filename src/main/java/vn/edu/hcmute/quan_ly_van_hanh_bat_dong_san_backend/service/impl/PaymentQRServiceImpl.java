@@ -1,13 +1,13 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentQRService;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.qrcode.QRCodeWriter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentQRService;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
@@ -20,24 +20,30 @@ import java.util.UUID;
 @Service
 @Slf4j
 public class PaymentQRServiceImpl implements PaymentQRService {
+    private static final String MSG_DRAFT = "Hóa đơn đang ở trạng thái bản nháp, chưa phát hành chính thức để thanh toán.";
+    private static final String MSG_SETTLED = "Hóa đơn đã được thanh toán đầy đủ.";
+    private static final String MSG_CASH_ONLY = "Hóa đơn áp dụng phương thức thanh toán tiền mặt. Vui lòng thanh toán trực tiếp cho Chủ nhà.";
+    private static final String MSG_MISSING = "Chưa có thông tin chuyển khoản hợp lệ. Vui lòng liên hệ Chủ nhà.";
+    private static final String MSG_QR_UNAVAILABLE = "Không thể tạo ảnh mã QR lúc này, vui lòng chuyển khoản thủ công theo thông tin bên dưới.";
+    private static final String MSG_READY = "Quét mã QR hoặc chuyển khoản thủ công theo thông tin thụ hưởng và nội dung bên dưới.";
 
     @Override
     public Transfer transfer(UUID invoice, String lifecycle, InvoiceIssuanceService.Snapshot snapshot,
-                      String reference, BigDecimal remaining) {
-        if ("DRAFT".equals(lifecycle)) return unavailable("DRAFT");
+                             String reference, BigDecimal remaining) {
+        if ("DRAFT".equals(lifecycle)) return unavailable("DRAFT", MSG_DRAFT);
         if (snapshot == null) {
             log.warn("Missing issued snapshot for invoice {}", invoice);
-            return unavailable("MISSING_INSTRUCTIONS");
+            return unavailable("MISSING_INSTRUCTIONS", MSG_MISSING);
         }
-        if (remaining.signum() <= 0) return unavailable("SETTLED");
+        if (remaining == null || remaining.signum() <= 0) return unavailable("SETTLED", MSG_SETTLED);
         var instructions = snapshot.instructions();
-        if (instructions == null) return unavailable("MISSING_INSTRUCTIONS");
-        if (!instructions.allowTransfer()) return unavailable("CASH_ONLY");
+        if (instructions == null) return unavailable("MISSING_INSTRUCTIONS", MSG_MISSING);
+        if (!instructions.allowTransfer()) return unavailable("CASH_ONLY", MSG_CASH_ONLY);
         var recipient = instructions.bankRecipient();
         if (recipient == null || blank(recipient.accountNumber()) || blank(recipient.accountHolder())
             || blank(recipient.bankName()) || blank(reference)) {
             log.warn("Missing transfer instructions for invoice {}", invoice);
-            return unavailable("MISSING_INSTRUCTIONS");
+            return unavailable("MISSING_INSTRUCTIONS", MSG_MISSING);
         }
         String png = null;
         try {
@@ -49,8 +55,10 @@ public class PaymentQRServiceImpl implements PaymentQRService {
         } catch (Exception e) {
             log.warn("Offline QR rendering failed for invoice {}", invoice);
         }
-        return new Transfer(png == null ? "QR_UNAVAILABLE" : "READY", recipient.bankName(),
-            recipient.accountNumber(), recipient.accountHolder(), reference, remaining, png);
+        String status = png == null ? "QR_UNAVAILABLE" : "READY";
+        String message = png == null ? MSG_QR_UNAVAILABLE : MSG_READY;
+        return new Transfer(status, recipient.bankName(), recipient.accountNumber(),
+            recipient.accountHolder(), reference, remaining, png, message);
     }
 
     static String payload(String bin, String account, String amount, String reference) {
@@ -80,7 +88,7 @@ public class PaymentQRServiceImpl implements PaymentQRService {
         return value == null || value.isBlank();
     }
 
-    private Transfer unavailable(String status) {
-        return new Transfer(status, null, null, null, null, null, null);
+    private Transfer unavailable(String status, String message) {
+        return new Transfer(status, null, null, null, null, null, null, message);
     }
 }
