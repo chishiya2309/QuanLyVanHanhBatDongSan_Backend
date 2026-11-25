@@ -192,8 +192,13 @@ public class InvoiceController {
 
     @GetMapping("/customer")
     @PreAuthorize("hasRole('CUSTOMER')")
-    public ResponseEntity<?> customerList(@RequestParam(defaultValue = "0") int page) {
-        return ok(queries.list(AccountRole.CUSTOMER, new InvoiceFilters(page, null, null, null, null, null, null, null)));
+    public ResponseEntity<?> customerList(@RequestParam(defaultValue = "0") int page,
+                                          @RequestParam(required = false) UUID roomId,
+                                          @RequestParam(required = false) java.time.YearMonth month,
+                                          @RequestParam(required = false) vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.InvoicePaymentStatus paymentStatus,
+                                          @RequestParam(required = false) Boolean debtOnly) {
+        return ok(queries.list(AccountRole.CUSTOMER,
+            new InvoiceFilters(page, null, roomId, month, null, paymentStatus, null, null, debtOnly)));
     }
 
     @GetMapping("/host/{invoiceId}")
@@ -227,7 +232,13 @@ public class InvoiceController {
     @GetMapping("/host/locations")
     @PreAuthorize("hasRole('HOST')")
     public ResponseEntity<?> locations() {
-        return ok(queries.locations());
+        return ok(queries.locations(AccountRole.HOST));
+    }
+
+    @GetMapping("/customer/locations")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<?> customerLocations() {
+        return ok(queries.locations(AccountRole.CUSTOMER));
     }
 
     @GetMapping("/customer/{invoiceId}")

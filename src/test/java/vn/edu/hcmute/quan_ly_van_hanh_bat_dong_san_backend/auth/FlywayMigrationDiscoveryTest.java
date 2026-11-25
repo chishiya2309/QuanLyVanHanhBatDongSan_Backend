@@ -18,7 +18,7 @@ class FlywayMigrationDiscoveryTest {
                 .load().info().all();
 
         var expected = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1",
-                "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32");
+                "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33");
         assertEquals(expected,
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
@@ -49,5 +49,6 @@ class FlywayMigrationDiscoveryTest {
         assertEquals("V30__invoice_drafts.sql", migrations[30].getScript());
         assertEquals("V31__billing_source_extensions.sql", migrations[31].getScript());
         assertEquals("V32__uc50_invoice_issuance_enhancements.sql", migrations[32].getScript());
+        assertEquals("V33__uc52_invoice_query_audit_and_reasons.sql", migrations[33].getScript());
     }
 }
