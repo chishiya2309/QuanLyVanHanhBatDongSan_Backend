@@ -1,5 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinancialLedgerFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -65,11 +66,32 @@ public class FinanceReportReader {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CashLedgerPage entries(UUID host, FinanceFilter request, int page, int size, UUID entryId) {
+        return entries(host, request, page, size, entryId, null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CashLedgerPage entries(UUID host, FinanceFilter request, int page, int size, UUID entryId,
+                                  FinancialLedgerFilter financial) {
+        if (financial != null) {
+            financial.validate();
+            if (request.fromDate() == null || request.toDate() == null
+                    || request.toDate().isAfter(LocalDate.now(clock.withZone(ZONE)))) {
+                throw new BadRequestException("Truy vết tài chính yêu cầu khoảng ngày hợp lệ.");
+            }
+            if (financial.financialCategoryCode() != null) {
+                if (CashLedgerRepository.UNASSIGNED.equals(financial.financialCategoryCode())) {
+                    throw new BadRequestException("Dùng uncategorized để lọc nhóm chưa phân loại.");
+                }
+                ledger.validateCategories(List.of(financial.financialCategoryCode()));
+            }
+        }
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new BadRequestException("Phân trang không hợp lệ.");
         }
         var filter = validate(host, request);
-        return ledger.entries(host, filter, start(filter), end(filter), page, size, entryId);
+        return financial == null
+                ? ledger.entries(host, filter, start(filter), end(filter), page, size, entryId)
+                : ledger.entries(host, filter, start(filter), end(filter), page, size, entryId, financial);
     }
 
     private FinanceFilter validate(UUID host, FinanceFilter filter) {
