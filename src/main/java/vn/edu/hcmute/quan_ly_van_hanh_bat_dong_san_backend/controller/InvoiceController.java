@@ -4,31 +4,32 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
-import org.springframework.transaction.TransactionException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.FundingFailure;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.exception.ProvisionalChargeException;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.InvoiceFilters;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.DraftRequest;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.BatchRequest;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.EditRequest;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.PaymentTermRequest;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.RecalculateRequest;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.RentWaiverRequest;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceDraftService;
-import java.time.LocalDate;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.IssueRequest;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.Request;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.CashPaymentFailure;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.FundingFailure;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.InvoiceIssuanceFailure;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.InvoiceFilters;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.exception.ProvisionalChargeException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashPaymentService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceDraftService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService.BatchIssueCommand;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService.BatchIssueItemCommand;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService.IssuanceResult;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService.IssueCommand;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceQueryService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentQRService;
 
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -40,6 +41,15 @@ public class InvoiceController {
     private final InvoiceDraftService drafts;
     private final InvoiceQueryService queries;
     private final CashPaymentService cashPayments;
+
+    public record IssuedDetailResponse(
+        Map<String, Object> invoice,
+        List<InvoiceIssuanceService.Line> lines,
+        List<Map<String, Object>> payments,
+        PaymentQRService.Transfer transfer,
+        boolean missingSnapshot,
+        IssuanceResult issuance
+    ) {}
 
     @PostMapping("/host/drafts")
     @PreAuthorize("hasRole('HOST')")
@@ -57,10 +67,10 @@ public class InvoiceController {
     @GetMapping("/host/drafts/schedule")
     @PreAuthorize("hasRole('HOST')")
     public ResponseEntity<?> draftSchedule(@RequestParam(required = false) UUID buildingId,
-                                          @RequestParam(required = false) UUID roomId,
-                                          @RequestParam(required = false) LocalDate from,
-                                          @RequestParam(required = false) LocalDate to,
-                                          @RequestParam(required = false) String status) {
+                                           @RequestParam(required = false) UUID roomId,
+                                           @RequestParam(required = false) LocalDate from,
+                                           @RequestParam(required = false) LocalDate to,
+                                           @RequestParam(required = false) String status) {
         return ok(drafts.schedule(buildingId, roomId, from, to, status));
     }
 
@@ -116,11 +126,62 @@ public class InvoiceController {
         return ok(null);
     }
 
+    @GetMapping("/host/{invoiceId}/issue-review")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> issueReview(@PathVariable UUID invoiceId) {
+        return ok(issuance.getIssuanceReview(invoiceId));
+    }
+
     @PostMapping("/host/{invoiceId}/issue")
     @PreAuthorize("hasRole('HOST')")
-    public ResponseEntity<?> issue(@PathVariable UUID invoiceId, @Valid @RequestBody IssueRequest request) {
-        issuance.issue(invoiceId, request.dueDate(), Boolean.TRUE.equals(request.confirmPastDue()));
-        return ok(queries.detail(AccountRole.HOST, invoiceId));
+    public ResponseEntity<?> issue(@PathVariable UUID invoiceId,
+                                   @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+                                   @Valid @RequestBody IssueRequest request) {
+        var result = issuance.issue(invoiceId, new IssueCommand(
+            request.dueDate(),
+            Boolean.TRUE.equals(request.confirmPastDue()),
+            request.version(),
+            request.sourceFingerprint(),
+            request.pastDueReason(),
+            request.sendNotification(),
+            request.confirmedPaymentMode(),
+            idempotencyKey
+        ));
+        var detail = queries.detail(AccountRole.HOST, invoiceId);
+        return ok(new IssuedDetailResponse(detail.invoice(), detail.lines(), detail.payments(),
+            detail.transfer(), detail.missingSnapshot(), result));
+    }
+
+    @GetMapping("/host/{invoiceId}/issue-status")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> issueStatus(@PathVariable UUID invoiceId) {
+        return ok(issuance.getIssuanceStatus(invoiceId));
+    }
+
+    @PostMapping("/host/issue/batch-preview")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> previewBatchIssue(@Valid @RequestBody BatchIssuePreviewRequest request) {
+        return ok(issuance.previewBatchIssue(request.invoiceIds()));
+    }
+
+    @PostMapping("/host/issue/batch")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> issueBatch(@RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+                                        @Valid @RequestBody BatchIssueRequest request) {
+        var items = request.items() == null ? List.<BatchIssueItemCommand>of()
+            : request.items().stream().map(item -> new BatchIssueItemCommand(
+                item.invoiceId(), item.dueDate(), item.confirmPastDue(),
+                item.version(), item.sourceFingerprint(), item.pastDueReason(), item.confirmedPaymentMode()))
+            .toList();
+        return ok(issuance.issueBatch(new BatchIssueCommand(
+            request.invoiceIds(),
+            Boolean.TRUE.equals(request.confirmPastDue()),
+            request.pastDueReason(),
+            request.sendNotification(),
+            request.confirmedPaymentMode(),
+            items,
+            idempotencyKey
+        )));
     }
 
     @GetMapping("/host")
@@ -177,9 +238,13 @@ public class InvoiceController {
 
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<?> failure(ResponseStatusException error) {
+        String code = switch (error) {
+            case CashPaymentFailure f -> f.getCode();
+            case InvoiceIssuanceFailure f -> f.getCode();
+            default -> null;
+        };
         return ResponseEntity.status(error.getStatusCode()).cacheControl(org.springframework.http.CacheControl.noStore())
-            .body(new ApiResponse<>(error.getStatusCode().value(), error.getReason(), null,
-                error instanceof CashPaymentFailure failure ? failure.getCode() : null));
+            .body(new ApiResponse<>(error.getStatusCode().value(), error.getReason(), null, code));
     }
 
     @ExceptionHandler(FundingFailure.class)
