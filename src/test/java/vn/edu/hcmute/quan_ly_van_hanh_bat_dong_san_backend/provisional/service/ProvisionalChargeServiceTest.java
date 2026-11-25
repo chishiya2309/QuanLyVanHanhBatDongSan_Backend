@@ -26,7 +26,7 @@ class ProvisionalChargeServiceTest {
         when(access.require(AccountRole.CUSTOMER)).thenReturn(new ProvisionalAccess.Actor(UUID.randomUUID(),HOST,CUSTOMER,AccountRole.CUSTOMER));
     }
     ProvisionalSnapshot snapshot(Period p) { return new ProvisionalSnapshot(p,List.of(),List.of(),List.of(),List.of(),List.of(),List.of()); }
-    ProvisionalChargeRepository.Source source(Period p,String token) { return new ProvisionalChargeRepository.Source(snapshot(p),token); }
+    ProvisionalChargeRepository.Source source(Period p,String token) { return new ProvisionalChargeRepository.Source(snapshot(p),token,Map.of(),null); }
     void hostSource(ProvisionalChargeRepository.Source source) { when(repository.snapshot(PERIOD,HOST,null)).thenReturn(Optional.of(source)); }
     @Test void hostCanReadEndedTenancyAndEmptySummary() {
         var p=change(period(),"OPEN",null,"TERMINATED",LocalDate.parse("2026-12-01"));
@@ -78,7 +78,7 @@ class ProvisionalChargeServiceTest {
     @Test void usageMethodMismatchIsRejected() {
         var s=new ProvisionalSnapshot(period(),List.of(service(ChargeMethod.FIXED)),List.of(),List.of(),List.of(),
                 List.of(usage(java.math.BigDecimal.ONE,null)),List.of());
-        hostSource(new ProvisionalChargeRepository.Source(s,"a"));
+        hostSource(new ProvisionalChargeRepository.Source(s,"a",Map.of(),null));
         assertEquals(422,assertThrows(ProvisionalChargeException.class,()->service.getHostProvisionalDetail(PERIOD)).getStatus().value());
     }
     private Period change(Period p,String status,String invoice,String rentalStatus,LocalDate tenancyTo) {

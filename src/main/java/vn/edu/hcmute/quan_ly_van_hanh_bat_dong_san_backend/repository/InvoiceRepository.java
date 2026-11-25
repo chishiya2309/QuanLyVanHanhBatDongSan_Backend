@@ -28,6 +28,40 @@ public interface InvoiceRepository extends Repository<Invoice, UUID> {
 
     @Modifying
     @Query(value = """
+        update invoices set draft_calculation=cast(:calculation as jsonb), due_date=:due, draft_past_due_confirmed=:pastDue,
+            draft_created_by=coalesce(draft_created_by,:actor),
+            draft_created_at=coalesce(draft_created_at,current_timestamp), version=version+1
+        where id=:id and lifecycle='DRAFT'
+        """, nativeQuery = true)
+    void saveDraft(UUID id, UUID actor, LocalDate due, boolean pastDue, String calculation);
+
+    @Modifying
+    @Query(value = """
+        insert into invoice_draft_history(invoice_id,period_id,actor_id,operation,previous_state,new_state)
+        values (:id,:period,:actor,:action,cast(:previous as jsonb),cast(:next as jsonb))
+        """, nativeQuery = true)
+    void auditDraft(UUID id, UUID period, UUID actor, String action, String previous, String next);
+
+    @Modifying
+    @Query(value = """
+        update rental_contracts rc set payment_term_days=:days
+        where rc.id=:contract and exists (select 1 from contracts c where c.id=rc.id and c.host_id=:host)
+        """, nativeQuery = true)
+    int updatePaymentTerm(UUID contract, UUID host, Integer days);
+
+    @Modifying
+    @Query(value = """
+        insert into period_rent_waiver_events(period_id,active,reason,recorded_by)
+        values (:period,:active,:reason,:actor)
+        """, nativeQuery = true)
+    void recordRentWaiver(UUID period, boolean active, String reason, UUID actor);
+
+    @Modifying
+    @Query(value = "delete from invoices where id=:id and lifecycle='DRAFT'", nativeQuery = true)
+    void deleteDraft(UUID id);
+
+    @Modifying
+    @Query(value = """
         update invoices set number=coalesce(number,:number), due_date=:due, payment_reference=:reference,
             issued_snapshot=cast(:snapshot as jsonb), issued_at=:at, lifecycle='ISSUED', version=version+1
         where id=:id

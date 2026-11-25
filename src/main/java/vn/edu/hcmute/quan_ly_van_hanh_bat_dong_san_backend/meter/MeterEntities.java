@@ -51,6 +51,22 @@ public final class MeterEntities {
         @Column(name="version", nullable=false) private long version;
         protected MeterReading() {}
     }
+    public record MeterSegmentId(UUID readingId, Instant fromAt) implements java.io.Serializable {}
+
+    @Entity(name="UC49MeterReadingSegment") @Table(name="meter_reading_segments") @IdClass(MeterSegmentId.class)
+    public static class MeterReadingSegment {
+        @Id @Column(name="reading_id", nullable=false) private UUID readingId;
+        @Id @Column(name="from_at", nullable=false) private Instant fromAt;
+        @Column(name="to_at", nullable=false) private Instant toAt;
+        @Column(name="start_index", nullable=false, columnDefinition="numeric") private BigDecimal startIndex;
+        @Column(name="end_index", nullable=false, columnDefinition="numeric") private BigDecimal endIndex;
+        @Column(nullable=false, length=20) private String event;
+        @Column(length=500) private String reason;
+        @Column(name="confirmed_by", nullable=false) private UUID confirmedBy;
+        @Column(name="confirmed_at", nullable=false) private Instant confirmedAt;
+        protected MeterReadingSegment() {}
+    }
+
     @Entity(name="UC37Invoice") @Table(name="invoices") @Getter
     public static class Invoice {
         @Id @Column(nullable=false) private UUID id;

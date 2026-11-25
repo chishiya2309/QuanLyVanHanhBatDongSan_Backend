@@ -2,6 +2,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceQueryService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceDraftService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentQRService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +29,7 @@ public class InvoiceQueryServiceImpl implements InvoiceQueryService {
     private static final int PAGE_SIZE = 20;
     private final InvoiceStore store;
     private final ProvisionalAccess access;
-    private final InvoiceIssuanceService issuance;
+    private final InvoiceDraftService drafts;
     private final PaymentQRService qr;
     private final ObjectMapper json;
 
@@ -65,16 +66,32 @@ public class InvoiceQueryServiceImpl implements InvoiceQueryService {
         var paid = payments.stream().filter(payment -> "CONFIRMED".equals(payment.get("status")))
             .map(payment -> BigDecimal.valueOf(((Number) payment.get("amount")).longValue()))
             .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (!issued) {
-            UUID periodId = (UUID) invoice.get("period_id");
-            snapshot = issuance.snapshot(store.period(periodId, actor.hostId(), false), periodId, false);
-        }
+        List<InvoiceIssuanceService.Line> lines = snapshot == null ? List.of() : snapshot.lines();
         BigDecimal total = snapshot == null ? null : BigDecimal.valueOf(snapshot.total());
+        if (!issued) {
+            var review = drafts.review(id);
+            var calculation = review.calculation();
+            invoice.put("version", review.version());
+            invoice.put("requiresRecalculation", review.requiresRecalculation());
+            invoice.put("isStale", review.stale());
+            invoice.put("changedSources", review.changedSources());
+            invoice.put("canIssue", review.canIssue());
+            invoice.put("calculationMessage", review.message());
+            invoice.put("calculation", calculation);
+            invoice.put("calculationStatus", calculation == null ? null : calculation.status());
+            if (calculation != null) {
+                total = calculation.total() == null ? null : BigDecimal.valueOf(calculation.total());
+                lines = calculation.lines().stream().map(line -> line.value()).toList();
+            }
+        }
         BigDecimal remaining = total == null ? null : total.subtract(paid).max(BigDecimal.ZERO);
         String status = !issued || remaining == null ? null : remaining.signum() == 0 ? "PAID"
             : paid.signum() == 0 ? "UNPAID" : "PARTIALLY_PAID";
         var dueDate = (java.sql.Date) invoice.get("due_date");
+        var scheduledDate = (java.sql.Date) invoice.get("scheduled_billing_date");
         LocalDate today = access.today();
+        invoice.put("dueDate", dueDate == null ? null : dueDate.toLocalDate());
+        invoice.put("scheduledBillingDate", scheduledDate == null ? null : scheduledDate.toLocalDate());
         invoice.put("total", total);
         invoice.put("paid_amount", paid);
         invoice.put("remaining", issued ? remaining : null);
@@ -86,7 +103,7 @@ public class InvoiceQueryServiceImpl implements InvoiceQueryService {
             invoice.put("building_name", snapshot.buildingName());
         }
         var transfer = qr.transfer(id, lifecycle, snapshot, (String) invoice.get("payment_reference"), remaining);
-        return new Detail(invoice, snapshot == null ? List.of() : snapshot.lines(), payments, transfer, issued && snapshot == null);
+        return new Detail(invoice, lines, payments, transfer, issued && snapshot == null);
     }
 
     static ResponseStatusException inaccessible(InvoiceStore store, UUID id, Actor actor) {

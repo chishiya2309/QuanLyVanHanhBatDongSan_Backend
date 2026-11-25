@@ -13,8 +13,14 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.util.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.FundingController;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.AutomaticPaymentController;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.MockBankingController;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.BankHubSandboxController;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 
-@RestControllerAdvice(assignableTypes=FundingController.class) @Order(Ordered.HIGHEST_PRECEDENCE)
+@RestControllerAdvice(assignableTypes={FundingController.class, AutomaticPaymentController.class, MockBankingController.class, BankHubSandboxController.class})
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor @Slf4j
 public class FundingExceptionHandling {
     private final Clock clock;
@@ -25,13 +31,15 @@ public class FundingExceptionHandling {
         return ResponseEntity.status(f.getStatus()).cacheControl(CacheControl.noStore()).body(e);
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class,
+            MethodArgumentNotValidException.class, MissingRequestHeaderException.class})
     public ResponseEntity<ErrorResponse> invalid(Exception f,HttpServletRequest req) {
         return business(FundingFailure.invalid("body","Dữ liệu hoặc định danh không hợp lệ"),req);
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> unexpected(Exception f,HttpServletRequest req) {
+        boolean automaticPayment = req.getRequestURI().contains("/automatic-payment") || req.getRequestURI().contains("/uc41/");
         if(f instanceof org.springframework.dao.OptimisticLockingFailureException
                 || f instanceof org.springframework.dao.PessimisticLockingFailureException
                 || f instanceof jakarta.persistence.OptimisticLockException
@@ -40,6 +48,7 @@ public class FundingExceptionHandling {
         for(Throwable c=f;c!=null;c=c.getCause()) if(c instanceof SQLException sql) {
             String message=Objects.toString(sql.getMessage(),"").toLowerCase(Locale.ROOT);
             if("23505".equals(sql.getSQLState())) {
+                if (automaticPayment) return business(FundingFailure.conflict("UC41_CONFLICT","Kết nối hoặc phiên liên kết đã tồn tại."),req);
                 boolean name=message.contains("uk_funding_host_name");
                 var error=FundingFailure.conflict(name?"FUNDING_NAME_DUPLICATE":"FUNDING_BANK_ACCOUNT_DUPLICATE",
                         name?"Tên nguồn tiền đã tồn tại trong tài khoản của bạn":"Tài khoản ngân hàng này đã được khai báo tại một nguồn tiền khác");
@@ -51,7 +60,9 @@ public class FundingExceptionHandling {
             if(Set.of("40001","40P01","55P03").contains(Objects.toString(sql.getSQLState(),""))) return business(FundingFailure.stale(),req);
         }
         assert f != null;
-        log.error("UC40 operation failed: exceptionType={}",f.getClass().getSimpleName());
+        log.error("Funding operation failed: automaticPayment={}, exceptionType={}",automaticPayment,f.getClass().getSimpleName());
+        if (automaticPayment) return business(new FundingFailure(HttpStatus.INTERNAL_SERVER_ERROR,
+                "UC41_STORAGE_FAILURE","Không thể lưu hoặc truy xuất kết nối. Vui lòng thử lại sau."),req);
         return business(new FundingFailure(HttpStatus.INTERNAL_SERVER_ERROR,"FUNDING_STORAGE_FAILURE","Không thể lưu hoặc truy xuất dữ liệu. Vui lòng thử lại sau."),req);
     }
 }
