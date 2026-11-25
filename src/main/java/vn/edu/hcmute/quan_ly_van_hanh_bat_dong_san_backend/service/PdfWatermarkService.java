@@ -8,40 +8,49 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.util.Matrix;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 
 /**
- * Service to stamp diagonal semi-transparent watermarks on PDF pages (UC79).
+ * Service to stamp diagonal semi-transparent watermarks on PDF pages (UC53, UC79).
  */
 @Slf4j
 @Service
 public class PdfWatermarkService {
 
     public byte[] addWatermark(byte[] pdfBytes, String watermarkText) {
-        if (pdfBytes == null || pdfBytes.length == 0) {
+        if (pdfBytes == null || pdfBytes.length == 0 || watermarkText == null || watermarkText.isBlank()) {
             return pdfBytes;
         }
         try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBuffer(pdfBytes));
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 
-            PDFont font = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
-            float fontSize = 32f;
+            PDFont font = loadWatermarkFont(doc);
+            float baseFontSize = watermarkText.length() > 36 ? 20f : 32f;
 
             PDExtendedGraphicsState gs = new PDExtendedGraphicsState();
-            gs.setNonStrokingAlphaConstant(0.20f); // 20% opacity
+            gs.setNonStrokingAlphaConstant(0.20f);
 
             for (PDPage page : doc.getPages()) {
                 PDRectangle mediaBox = page.getMediaBox();
                 float width = mediaBox.getWidth();
                 float height = mediaBox.getHeight();
-                float stringWidth = font.getStringWidth(watermarkText) / 1000 * fontSize;
+                float stringWidth = font.getStringWidth(watermarkText) / 1000 * baseFontSize;
+                float fontSize = baseFontSize;
+                float maxDiag = (float) Math.hypot(width, height) * 0.72f;
+                if (stringWidth > maxDiag && stringWidth > 0) {
+                    fontSize = baseFontSize * (maxDiag / stringWidth);
+                    stringWidth = font.getStringWidth(watermarkText) / 1000 * fontSize;
+                }
 
                 try (PDPageContentStream cs = new PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true)) {
                     cs.setGraphicsStateParameters(gs);
@@ -49,7 +58,6 @@ public class PdfWatermarkService {
                     cs.beginText();
                     cs.setFont(font, fontSize);
 
-                    // Center rotation at 45 degrees
                     Matrix matrix = new Matrix();
                     matrix.translate(width / 2f, height / 2f);
                     matrix.rotate(Math.toRadians(45));
@@ -63,9 +71,23 @@ public class PdfWatermarkService {
 
             doc.save(out);
             return out.toByteArray();
-        } catch (Exception e) {
-            log.error("Lỗi khi chèn watermark vào PDF: {}", e.getMessage(), e);
-            return pdfBytes; // Return original if watermark stamping fails
+        } catch (IOException e) {
+            log.error("Failed to apply watermark to PDF: {}", e.getMessage(), e);
+            return pdfBytes;
         }
+    }
+
+    private PDFont loadWatermarkFont(PDDocument doc) {
+        try {
+            ClassPathResource resource = new ClassPathResource("fonts/LiberationSans-Bold.ttf");
+            if (resource.exists()) {
+                try (InputStream is = resource.getInputStream()) {
+                    return PDType0Font.load(doc, is, true);
+                }
+            }
+        } catch (IOException e) {
+            log.warn("Could not load LiberationSans-Bold.ttf for watermark, falling back to Helvetica", e);
+        }
+        return new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
     }
 }
