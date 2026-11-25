@@ -53,6 +53,10 @@ public class ProfitLossReportReader {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProfitLossReport report(UUID host, ProfitLossFilter request) {
+        return report(host, request, false);
+    }
+
+    ProfitLossReport report(UUID host, ProfitLossFilter request, boolean export) {
         LocalDate today = LocalDate.now(clock.withZone(ZONE));
         var filter = normalize(host, request, today);
         boolean daily = ChronoUnit.DAYS.between(filter.fromDate(), filter.toDate()) < 31;
@@ -90,7 +94,8 @@ public class ProfitLossReportReader {
                 amounts.revenue(), amounts.expense(), amounts.profit(), amounts.profitMargin(),
                 status(total, amounts.profit()), filter.roomId() == null ? null : amounts.profit(),
                 periods(filter, daily, today, groups.getOrDefault("period", List.of())),
-                slice(buildings, filter.buildingPage(), filter.groupSize()), slice(rooms, filter.roomPage(), filter.groupSize()),
+                export ? buildings : slice(buildings, filter.buildingPage(), filter.groupSize()),
+                export ? rooms : slice(rooms, filter.roomPage(), filter.groupSize()),
                 categories, new PageWindow(filter.buildingPage(), filter.groupSize(), buildings.size()),
                 new PageWindow(filter.roomPage(), filter.groupSize(), rooms.size()), totals(first(groups.getOrDefault("unallocated", List.of()))),
                 new Unknown(total.unknown(), total.unknownIn(), total.unknownOut()),
@@ -323,7 +328,7 @@ public class ProfitLossReportReader {
                 .thenComparing(Category::code, Comparator.nullsLast(Comparator.naturalOrder()));
     }
 
-    private ProfitLossFilter normalize(UUID host, ProfitLossFilter request, LocalDate today) {
+    ProfitLossFilter normalize(UUID host, ProfitLossFilter request, LocalDate today) {
         var from = request.fromDate();
         var to = request.toDate();
         if (from == null && to == null) {

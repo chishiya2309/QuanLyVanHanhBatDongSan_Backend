@@ -94,7 +94,7 @@ public class FinanceReportReader {
                 : ledger.entries(host, filter, start(filter), end(filter), page, size, entryId, financial);
     }
 
-    private FinanceFilter validate(UUID host, FinanceFilter filter) {
+    FinanceFilter validate(UUID host, FinanceFilter filter) {
         LocalDate from = filter.fromDate();
         LocalDate to = filter.toDate();
         if (from == null && to == null) {
