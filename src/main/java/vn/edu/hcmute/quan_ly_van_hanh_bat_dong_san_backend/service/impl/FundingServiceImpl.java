@@ -5,12 +5,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.FundingAccess;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.FundingFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.FundingRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.AutomaticPaymentRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.BankDetails;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FundingRequests;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.FundingType;
@@ -20,6 +23,8 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.res
 public class FundingServiceImpl implements FundingService {
     private final FundingAccess access;
     private final FundingRepository repo;
+    private final AutomaticPaymentRepository automaticPayments;
+    private final Clock clock;
     @Transactional(readOnly=true)
     @Override
     public List<Source> list(FundingType type,Boolean active) {return repo.list(access.requireHost(),type,active).stream().map(FundingServiceImpl::response).toList();}
@@ -51,6 +56,9 @@ public class FundingServiceImpl implements FundingService {
         var bank=update.bankPresent()?update.bankDetails():old.bankDetails();
         validateBank(old.type(),bank);
         repo.update(host, id, old.version(), update.namePresent()?update.name():old.name(), bankDetails(bank));
+        if (bankIdentityChanged(old.bankDetails(), bank)) {
+            automaticPayments.invalidateForSourceChange(id, true, clock.instant().truncatedTo(ChronoUnit.MICROS));
+        }
         return response(require(host,id,false));
     }
     @Transactional(rollbackFor=Exception.class,isolation=Isolation.READ_COMMITTED)
@@ -66,7 +74,12 @@ public class FundingServiceImpl implements FundingService {
             if(!Objects.equals(current.confirmationToken(),change.confirmationToken()))
                 throw FundingFailure.conflict("FUNDING_IMPACT_CHANGED","Các phòng bị ảnh hưởng đã thay đổi. Vui lòng kiểm tra và xác nhận lại.");
         }
-        if(old.active()!=change.active()) repo.status(host, id, old.version(), change.active());
+        if(old.active()!=change.active()) {
+            repo.status(host, id, old.version(), change.active());
+            if (!change.active()) {
+                automaticPayments.invalidateForSourceChange(id, false, clock.instant().truncatedTo(ChronoUnit.MICROS));
+            }
+        }
         return response(require(host,id,false));
     }
     private void validateBank(FundingType type,Details b) {
@@ -89,6 +102,11 @@ public class FundingServiceImpl implements FundingService {
 
     private static BankDetails bankDetails(Details details) {
         return details == null ? null : new BankDetails(details.bankCode(), details.accountNumber(), details.accountHolder());
+    }
+
+    private static boolean bankIdentityChanged(Details before, Details after) {
+        return before != null && after != null && (!Objects.equals(before.bankCode(), after.bankCode())
+                || !Objects.equals(before.accountNumber(), after.accountNumber()));
     }
 
     private static Source response(FundingRepository.State state) {

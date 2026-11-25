@@ -1,0 +1,15 @@
+# Copy outside the repository as bankhub-local.properties before editing.
+app.uc41.bankhub.enabled=false
+app.uc41.mock.enabled=false
+app.uc41.bankhub.client-id=REPLACE_WITH_SANDBOX_CLIENT_ID
+app.uc41.bankhub.client-secret=REPLACE_WITH_SANDBOX_CLIENT_SECRET
+app.uc41.bankhub.webhook-key=REPLACE_WITH_LIFECYCLE_SECRET
+app.uc41.bankhub.ipn-key=REPLACE_WITH_DISTINCT_IPN_KEY
+app.uc41.bankhub.hosted-host=REPLACE_WITH_VERIFIED_SANDBOX_HOSTED_LINK_HOST
+app.uc41.bankhub.completion-url=http://localhost:3000/funding-sources
+app.uc41.bankhub.link-time-zone=REPLACE_WITH_CONFIRMED_IANA_TIME_ZONE
+# Leave blank until SePay confirms the zone for timestamps without an offset.
+app.uc41.bankhub.transaction-time-zone=
+app.uc41.bankhub.supported-accounts=REPLACE_BANK_CODE:individual
+# Optional comma-separated mappings from SePay bank_code to the local supported_banks.bank_code.
+app.uc41.bankhub.bank-code-map=

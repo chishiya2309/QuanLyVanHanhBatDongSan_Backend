@@ -17,6 +17,10 @@ public class FundingAccess {
     private final AuthSessionRepository sessions;
     private final Clock clock;
     public UUID requireHost() {
+        return requireHostIdentity().principal().hostId();
+    }
+
+    public SessionIdentity requireHostIdentity() {
         var auth=SecurityContextHolder.getContext().getAuthentication();
         if(auth==null || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof SessionIdentity i)
                 || i.principal()==null || i.sessionId()==null) throw unauthorized();
@@ -27,7 +31,7 @@ public class FundingAccess {
         var owner=sessions.findValidHostId(i.sessionId(),p.accountId(),clock.instant()).orElseThrow(FundingAccess::unauthorized);
         if(!Objects.equals(owner,p.hostId()))
             throw new FundingFailure(HttpStatus.FORBIDDEN,"FORBIDDEN","Không có quyền quản lý nguồn tiền");
-        return p.hostId();
+        return i;
     }
     private static FundingFailure unauthorized() {
         return new FundingFailure(HttpStatus.UNAUTHORIZED,"SESSION_INVALID","Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.");
