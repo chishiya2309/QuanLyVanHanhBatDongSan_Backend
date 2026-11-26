@@ -17,14 +17,6 @@ pipeline {
         PATH          = "/usr/lib/jvm/java-22-openjdk-amd64/bin:${env.PATH}"
     }
 
-    parameters {
-        booleanParam(
-            name: 'SKIP_TESTS',
-            defaultValue: false,
-            description: 'Bỏ qua Maven tests khi chỉ sửa CI/CD hoặc cần deploy gấp'
-        )
-    }
-
     options {
         timeout(time: 45, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '10'))
@@ -111,13 +103,10 @@ pipeline {
                 '''
 
                 // Đảm bảo Surefire nhận cấu hình heap, CodeCache và context cache tối ưu
-                script {
-                    def skipFlag = params.SKIP_TESTS ? '-DskipTests' : ''
-                    sh """
-                        sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
-                        ./mvnw package -Dspring.test.context.cache.maxSize=16 ${skipFlag}
-                    """
-                }
+                sh '''
+                    sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
+                    ./mvnw package -Dspring.test.context.cache.maxSize=16
+                '''
             }
         }
 
