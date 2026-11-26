@@ -71,7 +71,7 @@ pipeline {
         stage('Build & Test Application (Maven)') {
             environment {
                 // Tối ưu bộ nhớ JVM, CodeCache và hạn chế Context Cache của Spring Boot Test để chống tràn heap
-                JAVA_TOOL_OPTIONS  = '-Xmx1536m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=1'
+                JAVA_TOOL_OPTIONS  = '-Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16'
                 PROFILE_S3_ENABLED = 'false'
                 PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
                 PROFILE_S3_REGION  = 'ap-southeast-1'
@@ -104,98 +104,93 @@ pipeline {
 
                 // Đảm bảo Surefire nhận cấu hình heap, CodeCache và context cache tối ưu
                 sh '''
-                    sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=1</argLine>|g' pom.xml
-                    ./mvnw clean package -Dspring.test.context.cache.maxSize=1
+                    sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
+                    ./mvnw package -Dspring.test.context.cache.maxSize=16
                 '''
             }
         }
 
-        stage('DevSecOps: Static Code Analysis (SonarQube)') {
-            steps {
-                echo '=== Bước 5: Phân tích chất lượng mã nguồn & Lỗ hổng SAST với SonarQube ==='
-                catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
-                    withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
-                        sh '''
-                            ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-                                -Dsonar.host.url=${SONAR_URL} \
-                                -Dsonar.token=${SONAR_TOKEN} \
-                                -Dsonar.projectKey=rentops-backend \
-                                -Dsonar.projectName=rentops-backend
-                        '''
+        stage('SAST & Continuous Deployment') {
+            parallel {
+                stage('DevSecOps: Static Code Analysis (SonarQube)') {
+                    steps {
+                        echo '=== Bước 5: Phân tích chất lượng mã nguồn & Lỗ hổng SAST với SonarQube ==='
+                        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+                            withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
+                                sh '''
+                                    ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                                        -Dsonar.host.url=${SONAR_URL} \
+                                        -Dsonar.token=${SONAR_TOKEN} \
+                                        -Dsonar.projectKey=rentops-backend \
+                                        -Dsonar.projectName=rentops-backend
+                                '''
+                            }
+                        }
                     }
                 }
-            }
-        }
 
-        stage('Docker Build & Tag') {
-            steps {
-                echo '=== Bước 6: Đóng gói Docker Container Image ==='
-                sh """
-                    rm -rf reports
-                    docker build \
-                        -t ${env.IMAGE_URI}:${env.BUILD_NUMBER} \
-                        -t ${env.IMAGE_URI}:latest .
-                """
-            }
-        }
+                stage('Container Build & ECS Deployment') {
+                    stages {
+                        stage('Docker Build, Trivy & ECR') {
+                            steps {
+                                echo '=== Bước 6-8: Đóng gói Docker, Quét Trivy & Đẩy lên AWS ECR ==='
+                                sh """
+                                    rm -rf reports
+                                    mkdir -p reports
+                                    docker build \
+                                        -t ${env.IMAGE_URI}:${env.BUILD_NUMBER} \
+                                        -t ${env.IMAGE_URI}:latest .
 
-        stage('DevSecOps: Container Vulnerability Scan (Trivy)') {
-            steps {
-                echo '=== Bước 7: Quét lỗ hổng bảo mật Docker Image với Trivy ==='
-                sh """
-                    mkdir -p reports
-                    trivy image \
-                        --severity HIGH,CRITICAL \
-                        --format table \
-                        --output reports/trivy-report.txt \
-                        --exit-code 0 \
-                        ${env.IMAGE_URI}:${env.BUILD_NUMBER}
-                    cat reports/trivy-report.txt
-                """
-                archiveArtifacts artifacts: 'reports/trivy-report.txt', allowEmptyArchive: true
-            }
-        }
+                                    trivy image \
+                                        --severity HIGH,CRITICAL \
+                                        --scanners vuln \
+                                        --format table \
+                                        --output reports/trivy-report.txt \
+                                        --exit-code 0 \
+                                        ${env.IMAGE_URI}:${env.BUILD_NUMBER}
+                                    cat reports/trivy-report.txt
 
-        stage('Push to AWS ECR') {
-            steps {
-                echo '=== Bước 8: Đăng nhập ECR và đẩy Docker Image ==='
-                sh """
-                    aws ecr get-login-password --region ${env.AWS_REGION} --no-cli-pager | \
-                        docker login --username AWS --password-stdin ${env.ECR_REGISTRY}
-                    docker push ${env.IMAGE_URI}:${env.BUILD_NUMBER}
-                    docker push ${env.IMAGE_URI}:latest
-                """
-            }
-        }
+                                    aws ecr get-login-password --region ${env.AWS_REGION} --no-cli-pager | \
+                                        docker login --username AWS --password-stdin ${env.ECR_REGISTRY}
+                                    docker push ${env.IMAGE_URI}:${env.BUILD_NUMBER}
+                                    docker push ${env.IMAGE_URI}:latest
+                                """
+                                archiveArtifacts artifacts: 'reports/trivy-report.txt', allowEmptyArchive: true
+                            }
+                        }
 
-        stage('Deploy to ECS Fargate') {
-            steps {
-                echo '=== Bước 9: Cập nhật ECS Fargate Service (Desired Count = 2) ==='
-                sh """
-                    aws ecs update-service \
-                        --cluster ${env.ECS_CLUSTER} \
-                        --service ${env.ECS_SERVICE} \
-                        --task-definition rentops-backend \
-                        --desired-count ${env.DESIRED_COUNT} \
-                        --force-new-deployment \
-                        --region ${env.AWS_REGION} \
-                        --no-cli-pager \
-                        --query 'service.{serviceName:serviceName,taskDefinition:taskDefinition,status:status,desiredCount:desiredCount}'
-                """
-            }
-        }
+                        stage('Deploy to ECS Fargate') {
+                            steps {
+                                echo '=== Bước 9: Cập nhật ECS Fargate Service (Desired Count = 2) ==='
+                                sh """
+                                    aws ecs update-service \
+                                        --cluster ${env.ECS_CLUSTER} \
+                                        --service ${env.ECS_SERVICE} \
+                                        --task-definition rentops-backend \
+                                        --desired-count ${env.DESIRED_COUNT} \
+                                        --force-new-deployment \
+                                        --region ${env.AWS_REGION} \
+                                        --no-cli-pager \
+                                        --query 'service.{serviceName:serviceName,taskDefinition:taskDefinition,status:status,desiredCount:desiredCount}'
+                                """
+                            }
+                        }
 
-        stage('Verify Deployment') {
-            steps {
-                echo '=== Bước 10: Chờ ECS Fargate Service đạt trạng thái ổn định (Steady State) ==='
-                sh """
-                    aws ecs wait services-stable \
-                        --cluster ${env.ECS_CLUSTER} \
-                        --services ${env.ECS_SERVICE} \
-                        --region ${env.AWS_REGION} \
-                        --no-cli-pager
-                """
-                echo 'Triển khai thành công! Backend API hiện đã hoạt động an toàn tại https://api.rentops.cloud'
+                        stage('Verify Deployment') {
+                            steps {
+                                echo '=== Bước 10: Chờ ECS Fargate Service đạt trạng thái ổn định (Steady State) ==='
+                                sh """
+                                    aws ecs wait services-stable \
+                                        --cluster ${env.ECS_CLUSTER} \
+                                        --services ${env.ECS_SERVICE} \
+                                        --region ${env.AWS_REGION} \
+                                        --no-cli-pager
+                                """
+                                echo 'Triển khai thành công! Backend API hiện đã hoạt động an toàn tại https://api.rentops.cloud'
+                            }
+                        }
+                    }
+                }
             }
         }
     }
