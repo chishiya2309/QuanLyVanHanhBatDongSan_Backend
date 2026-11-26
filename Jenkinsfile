@@ -79,7 +79,7 @@ pipeline {
         stage('Build & Test Application (Maven)') {
             environment {
                 // Tối ưu bộ nhớ JVM, CodeCache và hạn chế Context Cache của Spring Boot Test để chống tràn heap
-                JAVA_TOOL_OPTIONS  = '-Xmx3g -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16'
+                JAVA_TOOL_OPTIONS  = '-Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16'
                 PROFILE_S3_ENABLED = 'false'
                 PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
                 PROFILE_S3_REGION  = 'ap-southeast-1'
@@ -114,14 +114,14 @@ pipeline {
                 script {
                     def skipFlag = params.SKIP_TESTS ? '-DskipTests' : ''
                     sh """
-                        sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx3g -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
+                        sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
                         ./mvnw package -Dspring.test.context.cache.maxSize=16 ${skipFlag}
                     """
                 }
             }
         }
 
-        stage('SAST & Container Pipeline') {
+        stage('SAST & Continuous Deployment') {
             parallel {
                 stage('DevSecOps: Static Code Analysis (SonarQube)') {
                     steps {
@@ -140,64 +140,68 @@ pipeline {
                     }
                 }
 
-                stage('Docker Build, Trivy & ECR') {
-                    steps {
-                        echo '=== Bước 6-8: Đóng gói Docker, Quét Trivy & Đẩy lên AWS ECR ==='
-                        sh """
-                            rm -rf reports
-                            mkdir -p reports
-                            docker build \
-                                -t ${env.IMAGE_URI}:${env.BUILD_NUMBER} \
-                                -t ${env.IMAGE_URI}:latest .
+                stage('Container Build & ECS Deployment') {
+                    stages {
+                        stage('Docker Build, Trivy & ECR') {
+                            steps {
+                                echo '=== Bước 6-8: Đóng gói Docker, Quét Trivy & Đẩy lên AWS ECR ==='
+                                sh """
+                                    rm -rf reports
+                                    mkdir -p reports
+                                    docker build \
+                                        -t ${env.IMAGE_URI}:${env.BUILD_NUMBER} \
+                                        -t ${env.IMAGE_URI}:latest .
 
-                            trivy image \
-                                --severity HIGH,CRITICAL \
-                                --scanners vuln \
-                                --format table \
-                                --output reports/trivy-report.txt \
-                                --exit-code 0 \
-                                ${env.IMAGE_URI}:${env.BUILD_NUMBER}
-                            cat reports/trivy-report.txt
+                                    trivy image \
+                                        --severity HIGH,CRITICAL \
+                                        --scanners vuln \
+                                        --format table \
+                                        --output reports/trivy-report.txt \
+                                        --exit-code 0 \
+                                        ${env.IMAGE_URI}:${env.BUILD_NUMBER}
+                                    cat reports/trivy-report.txt
 
-                            aws ecr get-login-password --region ${env.AWS_REGION} --no-cli-pager | \
-                                docker login --username AWS --password-stdin ${env.ECR_REGISTRY}
-                            docker push ${env.IMAGE_URI}:${env.BUILD_NUMBER}
-                            docker push ${env.IMAGE_URI}:latest
-                        """
-                        archiveArtifacts artifacts: 'reports/trivy-report.txt', allowEmptyArchive: true
+                                    aws ecr get-login-password --region ${env.AWS_REGION} --no-cli-pager | \
+                                        docker login --username AWS --password-stdin ${env.ECR_REGISTRY}
+                                    docker push ${env.IMAGE_URI}:${env.BUILD_NUMBER}
+                                    docker push ${env.IMAGE_URI}:latest
+                                """
+                                archiveArtifacts artifacts: 'reports/trivy-report.txt', allowEmptyArchive: true
+                            }
+                        }
+
+                        stage('Deploy to ECS Fargate') {
+                            steps {
+                                echo '=== Bước 9: Cập nhật ECS Fargate Service (Desired Count = 2) ==='
+                                sh """
+                                    aws ecs update-service \
+                                        --cluster ${env.ECS_CLUSTER} \
+                                        --service ${env.ECS_SERVICE} \
+                                        --task-definition rentops-backend \
+                                        --desired-count ${env.DESIRED_COUNT} \
+                                        --force-new-deployment \
+                                        --region ${env.AWS_REGION} \
+                                        --no-cli-pager \
+                                        --query 'service.{serviceName:serviceName,taskDefinition:taskDefinition,status:status,desiredCount:desiredCount}'
+                                """
+                            }
+                        }
+
+                        stage('Verify Deployment') {
+                            steps {
+                                echo '=== Bước 10: Chờ ECS Fargate Service đạt trạng thái ổn định (Steady State) ==='
+                                sh """
+                                    aws ecs wait services-stable \
+                                        --cluster ${env.ECS_CLUSTER} \
+                                        --services ${env.ECS_SERVICE} \
+                                        --region ${env.AWS_REGION} \
+                                        --no-cli-pager
+                                """
+                                echo 'Triển khai thành công! Backend API hiện đã hoạt động an toàn tại https://api.rentops.cloud'
+                            }
+                        }
                     }
                 }
-            }
-        }
-
-        stage('Deploy to ECS Fargate') {
-            steps {
-                echo '=== Bước 9: Cập nhật ECS Fargate Service (Desired Count = 2) ==='
-                sh """
-                    aws ecs update-service \
-                        --cluster ${env.ECS_CLUSTER} \
-                        --service ${env.ECS_SERVICE} \
-                        --task-definition rentops-backend \
-                        --desired-count ${env.DESIRED_COUNT} \
-                        --force-new-deployment \
-                        --region ${env.AWS_REGION} \
-                        --no-cli-pager \
-                        --query 'service.{serviceName:serviceName,taskDefinition:taskDefinition,status:status,desiredCount:desiredCount}'
-                """
-            }
-        }
-
-        stage('Verify Deployment') {
-            steps {
-                echo '=== Bước 10: Chờ ECS Fargate Service đạt trạng thái ổn định (Steady State) ==='
-                sh """
-                    aws ecs wait services-stable \
-                        --cluster ${env.ECS_CLUSTER} \
-                        --services ${env.ECS_SERVICE} \
-                        --region ${env.AWS_REGION} \
-                        --no-cli-pager
-                """
-                echo 'Triển khai thành công! Backend API hiện đã hoạt động an toàn tại https://api.rentops.cloud'
             }
         }
     }
