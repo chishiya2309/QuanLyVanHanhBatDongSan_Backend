@@ -1,5 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinancialLedgerFilter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +48,23 @@ public class CashLedgerRepository {
             )
             """;
 
+    static final String CLASSIFICATION = """
+            , classified AS (
+                SELECT e.*,
+                    CASE
+                        WHEN e.origin IN ('INTERNAL_TRANSFER','DEPOSIT_RECEIPT','DEPOSIT_REFUND') THEN 'EXCLUDED'
+                        WHEN e.origin = 'INVOICE_PAYMENT' AND e.report_direction = 'IN' THEN 'REVENUE'
+                        WHEN e.confirmed_at IS NULL THEN 'UNKNOWN'
+                        WHEN e.origin = 'MANUAL' AND e.report_direction = 'IN'
+                            AND e.category_code IN ('BUSINESS_REVENUE','RENT','SERVICE') THEN 'REVENUE'
+                        WHEN e.origin = 'MANUAL' AND e.report_direction = 'OUT'
+                            AND e.category_code IN ('OPERATING_EXPENSE','MAINTENANCE','REPAIR') THEN 'EXPENSE'
+                        ELSE 'UNKNOWN'
+                    END AS kind
+                FROM filtered e
+            )
+            """;
+
     public record Scope(UUID areaId, UUID buildingId, UUID roomId) {}
     public record Aggregate(String dimension, String key, String label, BigDecimal in, BigDecimal out,
                             BigDecimal transferIn, BigDecimal transferOut) {}
@@ -77,6 +95,26 @@ public class CashLedgerRepository {
             throw new BadRequestException("Bộ lọc bất động sản không nhất quán.");
         }
         return actual;
+    }
+
+    public record ReportLabels(String businessName, String area, String building, String room, String source) {}
+
+    public ReportLabels reportLabels(UUID host, Scope scope, UUID source) {
+        var rows = entities.createNativeQuery("""
+                SELECT h.business_name,a.name,b.name,r.code,fs.name
+                FROM hosts h
+                LEFT JOIN areas a ON a.id=cast(:area AS uuid) AND a.host_id=h.id
+                LEFT JOIN buildings b ON b.id=cast(:building AS uuid) AND b.area_id=a.id
+                LEFT JOIN rooms r ON r.id=cast(:room AS uuid)
+                    AND EXISTS (SELECT 1 FROM floors f WHERE f.id=r.floor_id AND f.building_id=b.id)
+                LEFT JOIN funding_sources fs ON fs.id=cast(:source AS uuid) AND fs.host_id=h.id
+                WHERE h.id=:host
+                """).setParameter("host", host).setParameter("area", scope.areaId())
+                .setParameter("building", scope.buildingId()).setParameter("room", scope.roomId())
+                .setParameter("source", source).getResultList();
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy thông tin Host.");
+        var r = (Object[]) rows.getFirst();
+        return new ReportLabels((String) r[0], (String) r[1], (String) r[2], (String) r[3], (String) r[4]);
     }
 
     private Object[] first(String sql, UUID host, UUID id) {
@@ -132,10 +170,21 @@ public class CashLedgerRepository {
 
     public CashLedgerPage entries(UUID host, FinanceFilter filter, Instant start, Instant end,
                                   int page, int size, UUID entryId) {
+        return entries(host, filter, start, end, page, size, entryId, null);
+    }
+
+    public CashLedgerPage entries(UUID host, FinanceFilter filter, Instant start, Instant end,
+                                  int page, int size, UUID entryId, FinancialLedgerFilter financial) {
+        var source = financial == null ? "filtered" : "classified";
         var idPredicate = entryId == null ? "" : " AND e.id=:entryId";
-        var count = filteredQuery("SELECT count(*) FROM filtered e", idPredicate, host, filter, start, end);
+        var count = filteredQuery("SELECT count(*)"
+                + (financial == null ? "" : ", coalesce(sum(e.contribution),0)")
+                + " FROM " + source + " e", idPredicate, host, filter, start, end, financial);
         if (entryId != null) count.setParameter("entryId", entryId);
-        var total = (Number) count.getSingleResult();
+        var totals = count.getSingleResult();
+        var total = financial == null ? (Number) totals : (Number) ((Object[]) totals)[0];
+        var contribution = financial == null ? null : decimal(((Object[]) totals)[1]);
+        if (size == 0) return new CashLedgerPage(List.of(), page, 0, total.longValue(), contribution);
         var items = filteredQuery("""
                 SELECT e.id,e.source_id,e.amount,e.direction,e.origin,e.category_code,e.occurred_at,e.recorded_at,
                     e.confirmed_at,e.confirmed_by,coalesce(e.method,e.payment_method),e.area_id,e.building_id,e.room_id,e.transfer_id,
@@ -146,8 +195,9 @@ public class CashLedgerRepository {
                     CASE WHEN e.confirmed_by IS NOT NULL THEN 'HOST_CONFIRMED'
                          WHEN e.payment_id IS NOT NULL THEN 'PAYMENT_CONFIRMED'
                          ELSE 'LEGACY_LEDGER' END
-                FROM filtered e
-                """, idPredicate + " ORDER BY e.occurred_at DESC,e.id DESC", host, filter, start, end);
+                FROM %s e
+                """.formatted(source), idPredicate + " ORDER BY e.occurred_at DESC,e.id DESC",
+                host, filter, start, end, financial);
         if (entryId != null) items.setParameter("entryId", entryId);
         List<?> rows = items.setFirstResult(page * size).setMaxResults(size).getResultList();
         return new CashLedgerPage(rows.stream().map(result -> {
@@ -158,10 +208,15 @@ public class CashLedgerRepository {
                     (UUID) r[15], (String) r[16], (UUID) r[17], (UUID) r[18], (UUID) r[19], (String) r[20],
                     r[21] == null ? List.of() : Arrays.stream(((String) r[21]).split(",")).map(UUID::fromString).toList(),
                     (String) r[22], ((Number) r[23]).longValue(), (String) r[24]);
-        }).toList(), page, size, total.longValue());
+        }).toList(), page, size, total.longValue(), contribution);
     }
 
     private Query filteredQuery(String select, String tail, UUID host, FinanceFilter filter, Instant start, Instant end) {
+        return filteredQuery(select, tail, host, filter, start, end, null);
+    }
+
+    private Query filteredQuery(String select, String tail, UUID host, FinanceFilter filter, Instant start, Instant end,
+                                FinancialLedgerFilter financial) {
         var params = new LinkedHashMap<String, Object>();
         params.put("host", host);
         params.put("start", start);
@@ -179,7 +234,13 @@ public class CashLedgerRepository {
             equality(where, params, "coalesce(cast(" + DIMENSIONS.get(filter.dimension()) + " AS text),'~')",
                     "groupKey", filter.groupKey());
         }
-        Query query = entities.createNativeQuery(FILTERED + select + where + tail);
+        if (financial != null) {
+            equality(where, params, "e.kind", "financialKind", financial.financialImpact().factKind());
+            equality(where, params, "e.category_code", "financialCategory", financial.financialCategoryCode());
+            if (financial.uncategorized()) where.append(" AND e.category_name IS NULL");
+        }
+        String classification = financial == null ? "" : CLASSIFICATION;
+        Query query = entities.createNativeQuery(FILTERED + classification + select + where + tail);
         params.forEach(query::setParameter);
         return query;
     }

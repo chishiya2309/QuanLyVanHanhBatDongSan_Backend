@@ -18,29 +18,16 @@ import java.util.UUID;
 public class ProfitLossRepository {
     private final EntityManager entities;
 
-    private static final String FACTS = CashLedgerRepository.FILTERED + """
-            , classified AS (
-                SELECT e.*,
-                    CASE
-                        WHEN e.origin IN ('INTERNAL_TRANSFER','DEPOSIT_RECEIPT','DEPOSIT_REFUND') THEN 'EXCLUDED'
-                        WHEN e.origin = 'INVOICE_PAYMENT' AND e.report_direction = 'IN' THEN 'REVENUE'
-                        WHEN e.confirmed_at IS NULL THEN 'UNKNOWN'
-                        WHEN e.origin = 'MANUAL' AND e.report_direction = 'IN'
-                            AND e.category_code IN ('BUSINESS_REVENUE','RENT','SERVICE') THEN 'REVENUE'
-                        WHEN e.origin = 'MANUAL' AND e.report_direction = 'OUT'
-                            AND e.category_code IN ('OPERATING_EXPENSE','MAINTENANCE','REPAIR') THEN 'EXPENSE'
-                        ELSE 'UNKNOWN'
-                    END AS kind
-                FROM filtered e
-                WHERE (cast(:area AS uuid) IS NULL OR e.area_id=:area)
-                  AND (cast(:building AS uuid) IS NULL OR e.building_id=:building)
-                  AND (cast(:room AS uuid) IS NULL OR e.room_id=:room)
-            ), facts AS (
+    private static final String FACTS = CashLedgerRepository.FILTERED + CashLedgerRepository.CLASSIFICATION + """
+            , facts AS (
                 SELECT c.*,
                     CASE WHEN kind='REVENUE' THEN contribution ELSE 0 END AS revenue,
                     CASE WHEN kind='EXPENSE' THEN contribution ELSE 0 END AS expense
                 FROM classified c
                 WHERE kind<>'EXCLUDED'
+                  AND (cast(:area AS uuid) IS NULL OR c.area_id=:area)
+                  AND (cast(:building AS uuid) IS NULL OR c.building_id=:building)
+                  AND (cast(:room AS uuid) IS NULL OR c.room_id=:room)
             )
             """;
 
@@ -57,6 +44,32 @@ public class ProfitLossRepository {
                           long recognized, long unknown, BigDecimal unknownIn, BigDecimal unknownOut) {}
     public record Group(String dimension, String key, String label, UUID buildingId, Summary summary) {}
     public record Details(Summary summary, long totalElements, List<Entry> entries) {}
+
+    public record ExpenseGroup(String code, String label, BigDecimal expense, long count,
+                               long unknownCount, BigDecimal unknownIn, BigDecimal unknownOut,
+                               BigDecimal hostLevelExpense, long hostLevelCount) {}
+
+    public List<ExpenseGroup> expenseGroups(UUID host, ProfitLossFilter filter, Instant start, Instant end) {
+        List<?> rows = query("""
+                SELECT e.kind, CASE WHEN e.kind='EXPENSE' AND e.category_name IS NOT NULL THEN e.category_code END,
+                    max(e.category_name), coalesce(sum(e.expense),0), count(*),
+                    coalesce(sum(e.contribution) FILTER (WHERE e.kind='UNKNOWN' AND e.report_direction='IN'),0),
+                    coalesce(sum(e.contribution) FILTER (WHERE e.kind='UNKNOWN' AND e.report_direction='OUT'),0),
+                    coalesce(sum(e.expense) FILTER (WHERE e.area_id IS NULL AND e.building_id IS NULL AND e.room_id IS NULL),0),
+                    count(*) FILTER (WHERE e.kind='EXPENSE' AND e.area_id IS NULL AND e.building_id IS NULL AND e.room_id IS NULL)
+                FROM facts e
+                WHERE e.kind IN ('EXPENSE','UNKNOWN')
+                GROUP BY 1,2
+                """, host, filter, start, end).getResultList();
+        return rows.stream().map(value -> {
+            var row = (Object[]) value;
+            boolean expense = "EXPENSE".equals(row[0]);
+            long count = ((Number) row[4]).longValue();
+            return new ExpenseGroup((String) row[1], (String) row[2], decimal(row[3]), expense ? count : 0,
+                    expense ? 0 : count, decimal(row[5]), decimal(row[6]), decimal(row[7]),
+                    ((Number) row[8]).longValue());
+        }).toList();
+    }
 
     public List<Group> groups(UUID host, ProfitLossFilter filter, Instant start, Instant end, boolean daily) {
         String bucket = daily ? "day" : "month";

@@ -140,7 +140,13 @@ public class UsageService {
 
         UUID adjId = UUID.randomUUID();
         var now = clock.instant();
-        repo.insertPeriodAdjustment(adjId, request.periodId(), "DISCOUNT", request.description(), request.amount(), actor.accountId(), now);
+        if (Boolean.TRUE.equals(request.rentDiscount())) {
+            if (repo.hasActiveRentWaiver(request.periodId()))
+                throw UsageFailure.conflict("RENT_ALREADY_WAIVED", "Kỳ đã được miễn toàn bộ tiền thuê.");
+            repo.insertRentDiscount(adjId, request.periodId(), request.description(), request.amount(), actor.accountId(), now);
+        } else {
+            repo.insertPeriodAdjustment(adjId, request.periodId(), "DISCOUNT", request.description(), request.amount(), actor.accountId(), now);
+        }
 
         return new UsageDtos.SavedAdjustmentResponse(
             adjId,

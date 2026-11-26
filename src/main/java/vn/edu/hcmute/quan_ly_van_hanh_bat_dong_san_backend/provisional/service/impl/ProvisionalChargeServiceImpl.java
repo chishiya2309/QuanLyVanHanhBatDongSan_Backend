@@ -72,6 +72,7 @@ public class ProvisionalChargeServiceImpl implements ProvisionalChargeService {
             if(!p.id().equals(usage.periodId()) || !services.containsKey(usage.roomServiceId())
                     || usage.quantity()==null && usage.manualAmount()==null) throw ProvisionalChargeException.invalidSource();
         }
+        var segments = s.segments().stream().collect(Collectors.groupingBy(Segment::readingId));
         var customNames=new ArrayList<String>();
         for(var service:s.services().stream().sorted(Comparator.comparing(ProvisionalSnapshot.Service::name)
                 .thenComparing(ProvisionalSnapshot.Service::id)).toList()) {
@@ -85,7 +86,9 @@ public class ProvisionalChargeServiceImpl implements ProvisionalChargeService {
                 continue;
             }
             if(requirement!=null && !resolved.basisInstant().equals(requirement.basisAt())) throw ProvisionalChargeException.invalidSource();
-            var quote=engine.quote(service,p,resolved.rate(),reading,usage);
+            var meterSegments = reading == null ? List.<Segment>of() : segments.getOrDefault(reading.id(), List.of());
+            var consumption = engine.segmentConsumption(p, reading, meterSegments);
+            var quote=engine.quote(service,p,resolved.rate(),reading,usage,null,consumption);
             if(service.method()==ChargeMethod.CUSTOM && usage!=null && usage.manualAmount()!=null) customNames.add(service.name());
             String name=requirement==null?service.name():requirement.serviceName();
             String unit=requirement==null?service.unit():requirement.unit();
@@ -93,7 +96,7 @@ public class ProvisionalChargeServiceImpl implements ProvisionalChargeService {
             var c=quote.context(); var r=quote.resolvedRate();
             items.add(new ChargeItemDetailDto(ChargeItemType.SERVICE,quote.itemCode(),name,unit,
                     service.serviceId(),service.id(),null,quote.method(),reading==null?null:reading.startIndex(),
-                    reading==null?null:reading.endIndex(),c.consumption(),c.quantity(),c.manualAmount(),r.unitPrice(),
+                    reading==null?null:meterSegments.isEmpty()?reading.endIndex():meterSegments.getLast().endIndex(),c.consumption(),c.quantity(),c.manualAmount(),r.unitPrice(),
                     c.prorateFactor(),r.basisDate(),r.pricingSource(),quote.amount(),quote.status(),quote.missingReason()));
         }
         engine.validateDuplicateSources(customNames,s.adjustments());

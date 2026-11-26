@@ -102,9 +102,23 @@ public class TemplateVariableRegistry {
         vars.add(var("{ma_hoa_don}", "Mã số hóa đơn", TemplateType.INVOICE, true, "HD-202611-001"));
         vars.add(var("{ngay_lap}", "Ngày lập hóa đơn", TemplateType.INVOICE, true, "01/11/2026"));
         vars.add(var("{ky_thanh_toan}", "Kỳ hóa đơn thanh toán", TemplateType.INVOICE, true, "Tháng 11/2026"));
+        vars.add(var("{han_thanh_toan}", "Hạn thanh toán", TemplateType.INVOICE, false, "10/11/2026"));
         vars.add(var("{tong_tien}", "Tổng số tiền cần thanh toán (VNĐ)", TemplateType.INVOICE, true, "5,250,000"));
         vars.add(var("{tong_tien_bang_chu}", "Tổng số tiền viết bằng chữ", TemplateType.INVOICE, false, "Năm triệu hai trăm năm mươi nghìn đồng"));
-        vars.add(var("{noi_dung_thanh_toan}", "Diễn giải chi tiết nội dung thanh toán", TemplateType.INVOICE, false, "Tiền phòng và điện nước tháng 11/2026"));
+        vars.add(var("{da_thanh_toan}", "Số tiền đã thanh toán (VNĐ)", TemplateType.INVOICE, false, "1,000,000"));
+        vars.add(var("{con_no}", "Số tiền còn nợ (VNĐ)", TemplateType.INVOICE, false, "4,250,000"));
+        vars.add(var("{trang_thai_thanh_toan}", "Trạng thái thanh toán", TemplateType.INVOICE, false, "Thanh toán một phần"));
+        vars.add(var("{ma_thanh_toan}", "Mã nhận diện thanh toán", TemplateType.INVOICE, false, "INV202611001"));
+        vars.add(var("{ngan_hang_thu_huong}", "Ngân hàng thụ hưởng", TemplateType.INVOICE, false, "MB Bank"));
+        vars.add(var("{so_tai_khoan}", "Số tài khoản thụ hưởng", TemplateType.INVOICE, false, "0123456789"));
+        vars.add(var("{chu_tai_khoan}", "Chủ tài khoản thụ hưởng", TemplateType.INVOICE, false, "NGUYEN VAN CHU"));
+        vars.add(var("{noi_dung_thanh_toan}", "Diễn giải chi tiết / Nội dung chuyển khoản", TemplateType.INVOICE, false, "INV202611001"));
+        vars.add(var("{qr_thanh_toan}", "Hình ảnh mã QR VietQR động", TemplateType.INVOICE, false, "[QR VietQR]"));
+        vars.add(var("{ten_khoan_phi}", "Tên khoản phí (cột bảng lặp)", TemplateType.INVOICE, false, "Tiền điện"));
+        vars.add(var("{dien_giai_phi}", "Diễn giải / chỉ số (cột bảng lặp)", TemplateType.INVOICE, false, "100 -> 150 (50 kWh)"));
+        vars.add(var("{so_luong}", "Số lượng (cột bảng lặp)", TemplateType.INVOICE, false, "50"));
+        vars.add(var("{don_gia}", "Đơn giá (cột bảng lặp)", TemplateType.INVOICE, false, "3,500"));
+        vars.add(var("{thanh_tien}", "Thành tiền (cột bảng lặp)", TemplateType.INVOICE, false, "175,000"));
 
         registry.put(TemplateType.INVOICE, vars);
     }

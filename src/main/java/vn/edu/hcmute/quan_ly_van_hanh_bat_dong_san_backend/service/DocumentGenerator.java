@@ -8,6 +8,7 @@ import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm;
 import org.apache.pdfbox.pdmodel.interactive.form.PDField;
+import org.apache.poi.util.Units;
 import org.apache.poi.xwpf.usermodel.*;
 import org.apache.xmlbeans.XmlCursor;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRow;
@@ -68,37 +69,55 @@ public class DocumentGenerator {
 
             Map<String, String> values = data.getValues() != null ? data.getValues() : Collections.emptyMap();
             Map<String, List<Map<String, String>>> tables = data.getTables() != null ? data.getTables() : Collections.emptyMap();
+            Map<String, byte[]> images = data.getImages() != null ? data.getImages() : Collections.emptyMap();
 
             // 1. Process Main Body Elements (Paragraphs and Tables in strict document order)
             for (IBodyElement elem : document.getBodyElements()) {
                 if (elem instanceof XWPFParagraph p) {
-                    replaceInParagraph(p, values);
+                    replaceInParagraph(p, values, images);
                 } else if (elem instanceof XWPFTable table) {
-                    processTable(table, values, tables);
+                    processTable(table, values, tables, images);
                 }
             }
 
             // 2. Process Headers & Footers
             for (XWPFHeader header : document.getHeaderList()) {
                 for (XWPFParagraph p : header.getParagraphs()) {
-                    replaceInParagraph(p, values);
+                    replaceInParagraph(p, values, images);
                 }
             }
             for (XWPFFooter footer : document.getFooterList()) {
                 for (XWPFParagraph p : footer.getParagraphs()) {
-                    replaceInParagraph(p, values);
+                    replaceInParagraph(p, values, images);
                 }
             }
 
             // Target format decision
             boolean exportPdf = "PDF".equalsIgnoreCase(targetFormat);
             if (exportPdf) {
-                ByteArrayOutputStream pdfOut = new ByteArrayOutputStream();
-                PdfOptions options = PdfOptions.create();
-                options.fontEncoding("Identity-H");
-                options.fontProvider(fontProvider);
-                PdfConverter.getInstance().convert(document, pdfOut, options);
-                return pdfOut.toByteArray();
+                if (document.getStyle() == null) {
+                    document.createStyles();
+                }
+                var body = document.getDocument().getBody();
+                var sectPr = body.isSetSectPr() ? body.getSectPr() : body.addNewSectPr();
+                if (!sectPr.isSetPgSz()) {
+                    var pgSz = sectPr.addNewPgSz();
+                    pgSz.setW(java.math.BigInteger.valueOf(11906));
+                    pgSz.setH(java.math.BigInteger.valueOf(16838));
+                }
+                for (XWPFTable table : document.getTables()) {
+                    ensureTableGrid(table);
+                }
+                ByteArrayOutputStream syncedDocx = new ByteArrayOutputStream();
+                document.write(syncedDocx);
+                try (XWPFDocument pdfDoc = new XWPFDocument(new ByteArrayInputStream(syncedDocx.toByteArray()))) {
+                    ByteArrayOutputStream pdfOut = new ByteArrayOutputStream();
+                    PdfOptions options = PdfOptions.create();
+                    options.fontEncoding("Identity-H");
+                    options.fontProvider(fontProvider);
+                    PdfConverter.getInstance().convert(pdfDoc, pdfOut, options);
+                    return pdfOut.toByteArray();
+                }
             } else {
                 ByteArrayOutputStream docxOut = new ByteArrayOutputStream();
                 document.write(docxOut);
@@ -111,7 +130,22 @@ public class DocumentGenerator {
         }
     }
 
-    private void processTable(XWPFTable table, Map<String, String> values, Map<String, List<Map<String, String>>> tables) {
+    private static void ensureTableGrid(XWPFTable table) {
+        var ctTbl = table.getCTTbl();
+        var grid = ctTbl.getTblGrid();
+        if (grid == null) {
+            grid = ctTbl.addNewTblGrid();
+        }
+        if (grid.getGridColList().isEmpty() && !table.getRows().isEmpty()) {
+            int cols = table.getRow(0).getTableCells().size();
+            for (int i = 0; i < cols; i++) {
+                grid.addNewGridCol().setW(java.math.BigInteger.valueOf(2400));
+            }
+        }
+    }
+
+    private void processTable(XWPFTable table, Map<String, String> values,
+                              Map<String, List<Map<String, String>>> tables, Map<String, byte[]> images) {
         List<XWPFTableRow> rows = new ArrayList<>(table.getRows());
         int rowIndex = 0;
 
@@ -137,7 +171,7 @@ public class DocumentGenerator {
                     rowValues.putAll(itemData);
                     for (XWPFTableCell cell : newRow.getTableCells()) {
                         for (XWPFParagraph p : cell.getParagraphs()) {
-                            replaceInParagraph(p, rowValues);
+                            replaceInParagraph(p, rowValues, images);
                         }
                     }
                     rowIndex++;
@@ -149,7 +183,7 @@ public class DocumentGenerator {
                 // Normal row: interpolate variables in all cells
                 for (XWPFTableCell cell : row.getTableCells()) {
                     for (XWPFParagraph p : cell.getParagraphs()) {
-                        replaceInParagraph(p, values);
+                        replaceInParagraph(p, values, images);
                     }
                 }
                 rowIndex++;
@@ -181,7 +215,7 @@ public class DocumentGenerator {
         return sb.toString();
     }
 
-    private void replaceInParagraph(XWPFParagraph paragraph, Map<String, String> values) {
+    private void replaceInParagraph(XWPFParagraph paragraph, Map<String, String> values, Map<String, byte[]> images) {
         String fullText = paragraph.getText();
         if (fullText == null || !fullText.contains("{")) {
             return;
@@ -190,6 +224,29 @@ public class DocumentGenerator {
         List<XWPFRun> runs = paragraph.getRuns();
         if (runs == null || runs.isEmpty()) {
             return;
+        }
+
+        if (images != null && !images.isEmpty()) {
+            for (Map.Entry<String, byte[]> imgEntry : images.entrySet()) {
+                String token = "{" + imgEntry.getKey() + "}";
+                byte[] imgBytes = imgEntry.getValue();
+                if (imgBytes != null && imgBytes.length > 0 && fullText.contains(token)) {
+                    for (XWPFRun run : runs) {
+                        String text = run.getText(0);
+                        if (text != null && text.contains(token)) {
+                            run.setText(text.replace(token, ""), 0);
+                            try (InputStream imgIn = new ByteArrayInputStream(imgBytes)) {
+                                run.addPicture(imgIn, Document.PICTURE_TYPE_PNG, imgEntry.getKey() + ".png",
+                                        Units.toEMU(120), Units.toEMU(120));
+                            } catch (Exception ex) {
+                                log.warn("Failed to embed image placeholder {}", token, ex);
+                            }
+                            fullText = paragraph.getText();
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         // Phase 1: Try run-level replacement if placeholder is fully within a run

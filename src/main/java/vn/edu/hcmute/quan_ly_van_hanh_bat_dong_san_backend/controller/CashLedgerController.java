@@ -1,5 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinancialLedgerFilter;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -28,10 +29,20 @@ public class CashLedgerController {
     public record Confirmation(UUID entryId) {}
 
     @GetMapping
+    @io.swagger.v3.oas.annotations.Operation(summary = "Tra cứu giao dịch Sổ thu chi (UC56)", description = """
+            Bộ lọc financialImpact, financialCategoryCode và uncategorized dùng để truy vết báo cáo.
+            Khi dùng financialImpact, totalContribution là tổng đóng góp có dấu trên toàn bộ các trang.
+            """)
     public ResponseEntity<ApiResponse<CashLedgerPage>> entries(@ModelAttribute FinanceFilter filter,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) UUID entryId) {
-        var data = reportReader.entries(access.requireHost(), filter, page, size, entryId);
+            @RequestParam(required = false) UUID entryId,
+            @RequestParam(required = false) FinancialLedgerFilter.Impact financialImpact,
+            @RequestParam(required = false) String financialCategoryCode,
+            @RequestParam(defaultValue = "false") boolean uncategorized) {
+        var financial = new FinancialLedgerFilter(financialImpact, financialCategoryCode, uncategorized);
+        var data = financial.active()
+                ? reportReader.entries(access.requireHost(), filter, page, size, entryId, financial)
+                : reportReader.entries(access.requireHost(), filter, page, size, entryId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new ApiResponse<>(200, "Đã tải sổ thu chi.", data));
     }

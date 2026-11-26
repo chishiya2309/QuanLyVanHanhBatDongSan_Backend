@@ -85,8 +85,13 @@ public final class UsageRequests {
         Long amount,
 
         @Schema(description = "Token kiểm soát đồng thời lấy từ GET context", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        String concurrencyVersion
+        String concurrencyVersion,
+        Boolean rentDiscount
     ) {
+        public AddDiscountAdjustment(UUID periodId, String description, Long amount, String concurrencyVersion) {
+            this(periodId, description, amount, concurrencyVersion, false);
+        }
+
         public void validate() {
             if (periodId == null) throw UsageFailure.invalid("periodId", "Vui lòng chọn kỳ tính phí hợp lệ");
             if (description == null || description.trim().isEmpty()) {

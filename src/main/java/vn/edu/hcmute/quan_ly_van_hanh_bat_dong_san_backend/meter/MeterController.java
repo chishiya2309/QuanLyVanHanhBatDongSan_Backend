@@ -54,5 +54,18 @@ public class MeterController {
         };
         return new ApiResponse<>(200,message,result);
     }
+    @GetMapping("/billing-periods/{periodId}/meter-readings/{roomServiceId}/segments")
+    public ApiResponse<List<MeterRepository.ConfirmedSegment>> segments(@PathVariable UUID periodId,
+                                                                       @PathVariable UUID roomServiceId) {
+        return ok(queries.segments(periodId, roomServiceId));
+    }
+
+    @PutMapping("/billing-periods/{periodId}/meter-readings/{roomServiceId}/segments")
+    @SecurityRequirement(name="csrfHeader")
+    public ApiResponse<Item> confirmSegments(@PathVariable UUID periodId, @PathVariable UUID roomServiceId,
+                                            @jakarta.validation.Valid @RequestBody MeterRequests.ConfirmSegments body) {
+        return new ApiResponse<>(200, "Đã xác nhận các đoạn đo", service.confirmSegments(periodId, roomServiceId, body));
+    }
+
     private static <T> ApiResponse<T> ok(T data) { return new ApiResponse<>(200,"Lấy dữ liệu chỉ số thành công",data); }
 }

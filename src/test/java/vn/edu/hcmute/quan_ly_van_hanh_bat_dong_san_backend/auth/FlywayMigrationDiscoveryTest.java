@@ -4,7 +4,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,7 +17,8 @@ class FlywayMigrationDiscoveryTest {
                 .dataSource("jdbc:h2:mem:flyway-discovery-" + UUID.randomUUID(), "sa", "")
                 .load().info().all();
 
-        var expected = new ArrayList<>(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27"));
+        var expected = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1",
+                "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34");
         assertEquals(expected,
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
@@ -44,5 +44,12 @@ class FlywayMigrationDiscoveryTest {
         assertEquals("V25__cash_invoice_payments.sql", migrations[25].getScript());
         assertEquals("SQL", migrations[26].getType().name());
         assertEquals("V26__host_expiry_threshold.sql", migrations[26].getScript());
+        assertEquals("V28__automatic_payment_connections.sql", migrations[28].getScript());
+        assertEquals("V29__bankhub_sandbox.sql", migrations[29].getScript());
+        assertEquals("V30__invoice_drafts.sql", migrations[30].getScript());
+        assertEquals("V31__billing_source_extensions.sql", migrations[31].getScript());
+        assertEquals("V32__uc50_invoice_issuance_enhancements.sql", migrations[32].getScript());
+        assertEquals("V33__uc52_invoice_query_audit_and_reasons.sql", migrations[33].getScript());
+        assertEquals("V34__uc53_invoice_export_audit.sql", migrations[34].getScript());
     }
 }

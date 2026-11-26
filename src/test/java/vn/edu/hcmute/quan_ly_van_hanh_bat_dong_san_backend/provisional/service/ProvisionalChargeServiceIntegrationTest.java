@@ -155,6 +155,226 @@ class ProvisionalChargeServiceIntegrationTest {
         mvc.perform(get(path("customer")).cookie(customerCookie)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    @Test void oldDraftRequiresExplicitRecalculationAndPreservesManualLines() throws Exception {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into invoices(id,period_id,lifecycle,due_date) values(?,?,'DRAFT',?)",
+            id, period, LocalDate.parse("2026-11-20"));
+        String path = "/api/v1/invoices/host/" + id;
+        String recalc = path + "/draft/recalculation";
+        mvc.perform(get(path).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.invoice.requiresRecalculation").value(true))
+            .andExpect(jsonPath("$.data.invoice.canIssue").value(false));
+        invoicePost(path + "/issue", Map.of("dueDate","2026-11-20")).andExpect(status().isConflict());
+
+        var initial = invoicePreview(recalc);
+        assertNull(jdbc.queryForObject("select draft_calculation::text from invoices where id=?", String.class, id));
+        adjustment("FEE", "Phụ phí của kỳ", 20);
+        invoicePost(recalc, confirmation(initial)).andExpect(status().isConflict());
+        var refreshed = invoicePreview(recalc);
+        invoicePost(recalc, confirmation(refreshed)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.calculation.total").value(1_000_020));
+        assertEquals(LocalDate.parse("2026-11-20"), jdbc.queryForObject("select due_date from invoices where id=?", LocalDate.class, id));
+
+        var csrf = mvc.perform(get("/api/v1/auth/csrf").cookie(hostCookie)).andExpect(status().isOk()).andReturn();
+        String token = json.readTree(csrf.getResponse().getContentAsString()).at("/data/token").asText();
+        mvc.perform(patch(path + "/draft").cookie(hostCookie, csrf.getResponse().getCookie("crm_csrf"))
+            .header("X-CSRF-Token", token).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                "version", 1, "reason", "Phí phát sinh", "manualLines", List.of(Map.of(
+                    "name", "Phí xem xét", "kind", "FEE", "amount", 5, "reason", "Theo thỏa thuận"))))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.calculation.total").value(1_000_025));
+        for (int i = 0; i < 2; i++) {
+            var preview = invoicePreview(recalc);
+            assertEquals(0, preview.path("changes").size());
+            invoicePost(recalc, confirmation(preview)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.calculation.manualLines.length()").value(1))
+                .andExpect(jsonPath("$.data.calculation.total").value(1_000_025));
+        }
+        assertEquals(4, jdbc.queryForObject("select count(*) from invoice_draft_history where invoice_id=?", Integer.class, id));
+    }
+
+    @Test void batchUsesPaymentTermsKeepsSuccessAndAllowsDraftRecreation() throws Exception {
+        var cash = UUID.randomUUID();
+        jdbc.update("insert into funding_sources(id,host_id,name,name_key,type) values(?,?,'Cash','cash','CASH')", cash, host);
+        jdbc.update("insert into room_payment_policies(room_id,host_id,allow_cash,allow_transfer,cash_default_id) values(?,?,true,false,?)",
+            room, host, cash);
+        jdbc.update("update rental_contracts set payment_term_days=0 where id=?", contract);
+        String base = "/api/v1/invoices/host";
+        mvc.perform(get(base + "/drafts/periods/" + period).cookie(hostCookie))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.scheduledBillingDate").value("2026-11-30"))
+            .andExpect(jsonPath("$.data.suggestedDueDate").value("2026-11-30"));
+        var batch = invoicePost(base + "/drafts/batch", Map.of("periodIds", List.of(period, UUID.randomUUID(), period)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.counts.READY").value(1))
+            .andExpect(jsonPath("$.data.counts.FAILED").value(1)).andExpect(jsonPath("$.data.counts.EXISTS").value(1))
+            .andReturn();
+        UUID id = UUID.fromString(json.readTree(batch.getResponse().getContentAsString()).at("/data/items/0/invoiceId").asText());
+        jdbc.update("update rental_contracts set payment_term_days=7 where id=?", contract);
+        assertEquals(LocalDate.parse("2026-11-30"), jdbc.queryForObject("select due_date from invoices where id=?", LocalDate.class, id));
+        var csrf = mvc.perform(get("/api/v1/auth/csrf").cookie(hostCookie)).andExpect(status().isOk()).andReturn();
+        String token = json.readTree(csrf.getResponse().getContentAsString()).at("/data/token").asText();
+        mvc.perform(delete(base + "/" + id + "/draft").param("version", "1")
+            .cookie(hostCookie, csrf.getResponse().getCookie("crm_csrf")).header("X-CSRF-Token", token))
+            .andExpect(status().isOk());
+        invoicePost(base + "/drafts", Map.of("periodId", period)).andExpect(status().isOk());
+        assertEquals(LocalDate.parse("2026-12-07"),
+            jdbc.queryForObject("select due_date from invoices where period_id=?", LocalDate.class, period));
+    }
+
+    @Test void rentWaiverIsDynamicAuditedAndZeroInvoiceHasNoPaymentRequest() throws Exception {
+        String base = "/api/v1/invoices/host";
+        String waiver = base + "/drafts/periods/" + period + "/rent-waiver";
+        invoiceWrite(put(waiver), Map.of("active", true, "reason", "Hỗ trợ khách thuê")).andExpect(status().isOk());
+        invoiceWrite(put(waiver), Map.of("active", true, "reason", "Hỗ trợ khách thuê")).andExpect(status().isOk());
+        invoicePost("/api/v1/period-adjustments/discount",
+            Map.of("periodId", period, "amount", 1, "description", "Giảm tiền thuê", "rentDiscount", true))
+            .andExpect(status().isConflict());
+        String id = draftId(period);
+        String path = base + "/" + id;
+        mvc.perform(get(path).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.lines[1].amount").value(-1_000_000))
+            .andExpect(jsonPath("$.data.invoice.total").value(0));
+        invoiceWrite(put(waiver), Map.of("active", false, "reason", "Điều chỉnh thỏa thuận")).andExpect(status().isOk());
+        mvc.perform(get(path).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.invoice.isStale").value(true))
+            .andExpect(jsonPath("$.data.invoice.total").value(0));
+        var preview = invoicePreview(path + "/draft/recalculation");
+        assertEquals(1_000_000L, preview.at("/calculation/total").asLong());
+        invoiceWrite(put(waiver), Map.of("active", true, "reason", "Khôi phục miễn tiền thuê")).andExpect(status().isOk());
+        assertEquals(3, jdbc.queryForObject("select count(*) from period_rent_waiver_events where period_id=?", Integer.class, period));
+        invoicePost(path + "/draft/recalculation", confirmation(invoicePreview(path + "/draft/recalculation")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.calculation.total").value(0));
+        invoicePost(path + "/issue", Map.of("dueDate", "2026-11-20")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.transfer.status").value("SETTLED"))
+            .andExpect(jsonPath("$.data.invoice.payment_status").value("PAID"));
+        invoiceWrite(put(waiver), Map.of("active", false, "reason", "Quá muộn")).andExpect(status().isConflict());
+    }
+
+    @Test void confirmedMeterSegmentsHandleReplacementResetAndLegacyReading() throws Exception {
+        var meter = service("METERED", 100L);
+        UUID reading = reading(meter);
+        String path = "/api/v1/invoices/host/" + draftId(period);
+        mvc.perform(get(path).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.lines[1].amount").value(6_525));
+        String endpoint = "/api/v1/billing-periods/" + period + "/meter-readings/" + meter.config() + "/segments";
+        var segments = List.of(
+            segment("2026-11-01T00:00:00+07:00", "2026-11-10T08:00:00+07:00", "120.25", "140.25", "INITIAL", ""),
+            segment("2026-11-10T08:00:00+07:00", "2026-11-10T17:00:00+07:00", "700", "730", "REPLACEMENT", "Đổi công tơ lần 1"),
+            segment("2026-11-10T17:00:00+07:00", "2026-12-01T00:00:00+07:00", "40", "55", "RESET", "Reset đã xác nhận"));
+        String version = meterItemVersion();
+        invoiceWrite(put(endpoint), Map.of("version", version, "segments", List.of(segments.getFirst(), segments.getFirst())))
+            .andExpect(status().isBadRequest());
+        invoiceWrite(put(endpoint), Map.of("version", version, "segments", segments)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.consumption").value(65)).andExpect(jsonPath("$.data.endIndex").value(55));
+        mvc.perform(get(endpoint).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(3))
+            .andExpect(jsonPath("$.data[1].confirmedBy").value(hostAccount.toString()));
+        mvc.perform(get(path).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.invoice.isStale").value(true))
+            .andExpect(jsonPath("$.data.lines[1].amount").value(6_525));
+        var preview = invoicePreview(path + "/draft/recalculation");
+        assertEquals(1_006_500L, preview.at("/calculation/total").asLong());
+        invoicePost(path + "/draft/recalculation", confirmation(preview)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.calculation.total").value(1_006_500));
+        UUID nextPeriod = period(tenancy, DEC, DEC.plusMonths(1));
+        UUID previousRequirement = jdbc.queryForObject("select requirement_id from meter_readings where id=?", UUID.class, reading);
+        jdbc.update("""
+            insert into period_meter_requirements(id,period_id,room_service_id,previous_requirement_id,initial_period,
+              basis_at,room_revision_id,service_name,unit,method)
+            values(?,?,?,?,false,?,?,'Service','kWh','METERED')
+            """, UUID.randomUUID(), nextPeriod, meter.config(), previousRequirement,
+            Timestamp.from(DEC.atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()), meter.roomRevision());
+        mvc.perform(get("/api/v1/meter-readings/items").param("periodIds", nextPeriod.toString()).cookie(hostCookie))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].startIndex").value(55));
+    }
+
+    @Test void manualEditsPreserveOtherLinesAndPastDueNeedsConfirmationAtIssuance() throws Exception {
+        String base = "/api/v1/invoices/host/";
+        var created = invoicePost(base + "drafts", Map.of("periodId", period, "dueDate", "2026-11-10"))
+            .andExpect(status().isOk()).andReturn();
+        String id = json.readTree(created.getResponse().getContentAsString()).at("/data/invoiceId").asText();
+        String path = base + id;
+        invoiceWrite(put(base + "drafts/periods/" + period + "/rent-waiver"), Map.of("active", true, "reason", "Hỗ trợ"))
+            .andExpect(status().isOk());
+        String recalc = path + "/draft/recalculation";
+        invoicePost(recalc, confirmation(invoicePreview(recalc))).andExpect(status().isOk());
+        var fee = Map.of("name", "Phí", "kind", "FEE", "amount", 5);
+        var discount = Map.of("name", "Giảm trừ dịch vụ", "kind", "DISCOUNT", "amount", 5);
+        var result = invoiceWrite(patch(path + "/draft"), Map.of("version", 2, "manualLines", List.of(fee, discount),
+            "reason", "Bổ sung khoản điều chỉnh")).andExpect(status().isOk()).andReturn();
+        var stored = json.readTree(result.getResponse().getContentAsString()).at("/data/calculation/manualLines");
+        String feeId = stored.get(0).path("kind").asText().equals("FEE") ? stored.get(0).path("id").asText() : stored.get(1).path("id").asText();
+        invoiceWrite(patch(path + "/draft"), Map.of("version", 3, "reason", "Sửa tên",
+            "manualLines", List.of(Map.of("id", feeId, "name", "Phí đã kiểm tra", "kind", "FEE", "amount", 5))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.calculation.manualLines.length()").value(2))
+            .andExpect(jsonPath("$.data.calculation.total").value(0));
+        invoicePost(path + "/issue", Map.of()).andExpect(status().isBadRequest());
+        invoicePost(path + "/issue", Map.of("confirmPastDue", true)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.invoice.dueDate").value("2026-11-10"));
+    }
+
+    @Test void missingMeterReadingCreatesIncompleteDraft() throws Exception {
+        service("METERED", 100L);
+        String path = "/api/v1/invoices/host/" + draftId(period);
+        mvc.perform(get(path).cookie(hostCookie)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.invoice.calculationStatus").value("INCOMPLETE"))
+            .andExpect(jsonPath("$.data.invoice.calculation.subtotal").value(1_000_000))
+            .andExpect(jsonPath("$.data.lines[1].basis.meterReadingPath").isString());
+        invoicePost(path + "/issue", Map.of("dueDate", "2026-11-20")).andExpect(status().isConflict());
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "uc4849.benchmark", matches = "true")
+    void measuresDraftCreationWithLocalPostgres() throws Exception {
+        String endpoint = "/api/v1/invoices/host/drafts";
+        service("FIXED", 300L);
+        jdbc.update("update rental_contracts set payment_term_days=7 where id=?", contract);
+        var all = new ArrayList<UUID>();
+        LocalDate start = DEC;
+        for (int i = 0; i < 125; i++) all.add(period(tenancy, start.plusDays(i), start.plusDays(i + 1)));
+        for (int i = 0; i < 5; i++) draftId(all.get(i));
+
+        long[] single = new long[20];
+        for (int i = 0; i < single.length; i++) {
+            long begin = System.nanoTime();
+            draftId(all.get(i + 5));
+            single[i] = System.nanoTime() - begin;
+        }
+        Arrays.sort(single);
+        long begin = System.nanoTime();
+        invoicePost(endpoint + "/batch", Map.of("periodIds", all.subList(25, 125))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items.length()").value(100))
+            .andExpect(jsonPath("$.data.counts.FAILED").value(0));
+        double batchMs = (System.nanoTime() - begin) / 1_000_000d;
+        System.out.printf(Locale.ROOT, "UC48 benchmark: single p95 %.2f ms (n=20), batch-100 %.2f ms%n",
+            single[18] / 1_000_000d, batchMs);
+    }
+
+    private Map<String, Object> segment(String from, String to, String start, String end, String event, String reason) {
+        return Map.of("fromAt", from, "toAt", to, "startIndex", new java.math.BigDecimal(start),
+            "endIndex", new java.math.BigDecimal(end), "event", event, "reason", reason);
+    }
+
+    private String meterItemVersion() throws Exception {
+        var raw = mvc.perform(get("/api/v1/meter-readings/items").param("periodIds", period.toString()).cookie(hostCookie))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return json.readTree(raw).at("/data/items/0/version").asText();
+    }
+
+    private String draftId(UUID periodId) throws Exception {
+        var raw = invoicePost("/api/v1/invoices/host/drafts", Map.of("periodId", periodId)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        return json.readTree(raw).at("/data/invoiceId").asText();
+    }
+
+    private tools.jackson.databind.JsonNode invoicePreview(String path) throws Exception {
+        return json.readTree(mvc.perform(get(path).cookie(hostCookie)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).path("data");
+    }
+
+    private Map<String, Object> confirmation(tools.jackson.databind.JsonNode preview) {
+        return Map.of("version", preview.path("version").asLong(),
+            "sourceFingerprint", preview.at("/calculation/sourceFingerprint").asText());
+    }
+
     @Test void invoiceIssuanceFreezesChargesAndRecipientAndUsesConfirmedBalance() throws Exception {
         var fixed = service("FIXED", 100L, "Internet");
         var bank = UUID.randomUUID();
@@ -280,9 +500,14 @@ class ProvisionalChargeServiceIntegrationTest {
     }
 
     private ResultActions invoicePost(String url, Map<String, ?> body) throws Exception {
+        return invoiceWrite(post(url), body);
+    }
+
+    private ResultActions invoiceWrite(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+                                       Map<String, ?> body) throws Exception {
         var csrf = mvc.perform(get("/api/v1/auth/csrf").cookie(hostCookie)).andExpect(status().isOk()).andReturn();
         String token = json.readTree(csrf.getResponse().getContentAsString()).at("/data/token").asText();
-        return mvc.perform(post(url).cookie(hostCookie, csrf.getResponse().getCookie("crm_csrf"))
+        return mvc.perform(request.cookie(hostCookie, csrf.getResponse().getCookie("crm_csrf"))
             .header("X-CSRF-TOKEN", token).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
     }
     @Test void customerSeesAllOpenPeriodsOfMultipleCurrentRooms() throws Exception {

@@ -16,7 +16,11 @@ public class MeterRepository {
     public record State(UUID id, Period period, UUID roomServiceId, String buildingName, String serviceName, String unit,
             UUID previousId, boolean initial, Instant basis, UUID revisionId, long requirementVersion,
             UUID readingId, BigDecimal start, BigDecimal end, String source, UUID sourceReadingId,
-            UUID sourceSnapshotId, long readingVersion, String invoiceLifecycle, Long invoiceVersion, long periodVersion) {}
+            UUID sourceSnapshotId, long readingVersion, String invoiceLifecycle, Long invoiceVersion, long periodVersion,
+            BigDecimal segmentEnd, BigDecimal segmentConsumption) {
+        BigDecimal effectiveEnd() { return segmentEnd == null ? end : segmentEnd; }
+    }
+    public record ConfirmedSegment(MeterRequests.Segment segment, UUID confirmedBy, Instant confirmedAt) {}
     public record Snapshot(UUID id, BigDecimal value, long reportVersion, Instant occurredAt) {}
     private static final String PERIOD_FROM="""
         from billing_periods p join room_tenancies t on t.id=p.tenancy_id join contracts c on c.id=t.rental_contract_id
@@ -33,7 +37,10 @@ public class MeterRepository {
             m.id requirement_id,m.room_service_id,m.previous_requirement_id,m.initial_period,m.basis_at,m.room_revision_id,
             m.service_name,m.unit,m.version requirement_version,
             x.id reading_id,x.start_index,x.end_index,x.source,x.source_reading_id,x.source_snapshot_id,x.version reading_version,
-            i.lifecycle invoice_lifecycle,i.version invoice_version
+            i.lifecycle invoice_lifecycle,i.version invoice_version,
+            (select z.end_index from meter_reading_segments z where z.reading_id=x.id
+                order by z.from_at desc fetch first 1 row only) segment_end,
+            (select sum(z.end_index-z.start_index) from meter_reading_segments z where z.reading_id=x.id) consumption
             """+PERIOD_FROM+"""
             join period_meter_requirements m on m.period_id=p.id
             join room_service_configs sc on sc.id=m.room_service_id and sc.room_id=r.id
@@ -46,7 +53,8 @@ public class MeterRepository {
                 rs.getBoolean("initial_period"),rs.getTimestamp("basis_at").toInstant(),uuid(rs,"room_revision_id"),
                 rs.getLong("requirement_version"),uuid(rs,"reading_id"),rs.getBigDecimal("start_index"),rs.getBigDecimal("end_index"),
                 rs.getString("source"),uuid(rs,"source_reading_id"),uuid(rs,"source_snapshot_id"),rs.getLong("reading_version"),
-                rs.getString("invoice_lifecycle"),rs.getObject("invoice_version",Long.class),rs.getLong("version")),host,host);
+                rs.getString("invoice_lifecycle"),rs.getObject("invoice_version",Long.class),rs.getLong("version"), rs.getBigDecimal("segment_end"),
+                rs.getBigDecimal("consumption")),host,host);
     }
     public List<Snapshot> snapshots(State s) {
         return jdbc.query("""
@@ -76,6 +84,41 @@ public class MeterRepository {
                 start,end,account,Timestamp.from(at),s.readingId,s.readingVersion);
         if(changed!=1) throw MeterFailure.conflict("STALE_DATA","Dữ liệu đã thay đổi. Vui lòng tải lại");
     }
+    public List<ConfirmedSegment> segments(UUID reading) {
+        return jdbc.query("""
+            select from_at,to_at,start_index,end_index,event,reason,confirmed_by,confirmed_at
+            from meter_reading_segments where reading_id=?
+            union all
+            select p.from_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh',
+                   p.to_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh',
+                   r.start_index,r.end_index,'INITIAL',null,r.recorded_by,r.recorded_at
+            from meter_readings r join billing_periods p on p.id=r.period_id
+            where r.id=? and not exists (select 1 from meter_reading_segments where reading_id=r.id)
+            order by from_at
+            """, (rs, n) -> new ConfirmedSegment(new MeterRequests.Segment(rs.getTimestamp("from_at").toInstant(),
+            rs.getTimestamp("to_at").toInstant(), rs.getBigDecimal("start_index"), rs.getBigDecimal("end_index"),
+            MeterRequests.SegmentEvent.valueOf(rs.getString("event")), rs.getString("reason")),
+            uuid(rs, "confirmed_by"), rs.getTimestamp("confirmed_at").toInstant()), reading, reading);
+    }
+
+    public void replaceSegments(UUID reading, List<MeterRequests.Segment> segments, UUID actor, Instant at) {
+        jdbc.update("delete from meter_reading_segments where reading_id=?", reading);
+        jdbc.batchUpdate("""
+            insert into meter_reading_segments(reading_id,from_at,to_at,start_index,end_index,event,reason,confirmed_by,confirmed_at)
+            values(?,?,?,?,?,?,?,?,?)
+            """, segments, segments.size(), (statement, segment) -> {
+                statement.setObject(1, reading);
+                statement.setTimestamp(2, Timestamp.from(segment.fromAt()));
+                statement.setTimestamp(3, Timestamp.from(segment.toAt()));
+                statement.setBigDecimal(4, segment.startIndex());
+                statement.setBigDecimal(5, segment.endIndex());
+                statement.setString(6, segment.event().name());
+                statement.setString(7, segment.reason());
+                statement.setObject(8, actor);
+                statement.setTimestamp(9, Timestamp.from(at));
+            });
+    }
+
     private static UUID uuid(ResultSet rs,String key)throws SQLException { return rs.getObject(key,UUID.class); }
     private static Period period(ResultSet rs)throws SQLException {
         return new Period(uuid(rs,"id"),uuid(rs,"tenancy_id"),uuid(rs,"room_id"),rs.getString("room_code"),uuid(rs,"building_id"),

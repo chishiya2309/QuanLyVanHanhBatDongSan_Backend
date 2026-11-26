@@ -348,14 +348,79 @@ class CashPaymentPostgresIT {
     }
 
     @Test
+    void expenseBreakdownReconcilesWithProfitLossAndLedgerAcrossPeriodsAndPages() throws Exception {
+        var maintenance = profitLossCash("uc75-expense", "MAINTENANCE", 100, "Bảo trì", room);
+        confirmed("/" + maintenance + "/corrections", "uc75-fix",
+                Map.of("replacementAmount", 80, "reason", "Sửa số tiền"));
+        profitLossCash("uc75-common", "OPERATING_EXPENSE", 20, "Chi phí chung", null);
+        profitLossCash("uc75-unknown", "REFUND", 7, "Hoàn tiền", null);
+
+        profitLoss("", "2025-01-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.expense").value(100));
+        var report = get("/api/v1/reports/expense-breakdown").cookie(hostCookie)
+                .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
+                .param("periodType", "MONTH");
+        mvc.perform(report).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.totalNetExpense").value(100))
+                .andExpect(jsonPath("$.data.current.totalExpenseDeductions").value(0))
+                .andExpect(jsonPath("$.data.current.unknown.totalOut").value(7))
+                .andExpect(jsonPath("$.data.current.expenseWithoutProperty").value(20))
+                .andExpect(jsonPath("$.data.deductionRecognitionSupported").value(false))
+                .andExpect(jsonPath("$.data.categories[0].code").value("MAINTENANCE"))
+                .andExpect(jsonPath("$.data.categories[0].ratio").value(80.0))
+                .andExpect(jsonPath("$.data.categories[0].currentDrillDown.financialImpact").value("OPERATING_EXPENSE"));
+        mvc.perform(report.param("roomId", room.toString())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.totalNetExpense").value(80))
+                .andExpect(jsonPath("$.data.current.unknown.count").value(0));
+        mvc.perform(get("/api/v1/reports/expense-breakdown").cookie(hostCookie)
+                        .param("roomId", UUID.randomUUID().toString())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/reports/expense-breakdown").cookie(hostCookie)
+                        .param("fromDate", "2025-02-01").param("toDate", "2025-02-28").param("periodType", "MONTH"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.hasExpenseData").value(false))
+                .andExpect(jsonPath("$.data.previous.totalNetExpense").value(100))
+                .andExpect(jsonPath("$.data.categories[0].previousDrillDown.toDate").value("2025-01-31"))
+                .andExpect(jsonPath("$.data.expenseDelta").value(-100));
+        var otherHost = UUID.randomUUID();
+        var otherArea = UUID.randomUUID();
+        jdbc.update("insert into hosts(id,account_id,business_name,business_phone,business_email) values(?,?,'Other','+84901234568',?)",
+                otherHost, account("HOST"), otherHost + "@example.com");
+        jdbc.update("insert into areas(id,host_id,name,active,created_at) values(?,?,'Other area',true,now())",
+                otherArea, otherHost);
+        mvc.perform(get("/api/v1/reports/expense-breakdown").cookie(hostCookie).param("areaId", otherArea.toString()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
+                        .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
+                        .param("financialImpact", "OPERATING_EXPENSE").param("areaId", otherArea.toString()))
+                .andExpect(status().isNotFound());
+        long contribution = 0;
+        for (int page = 0; page < 3; page++) {
+            var result = mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
+                            .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
+                            .param("financialImpact", "OPERATING_EXPENSE").param("financialCategoryCode", "MAINTENANCE")
+                            .param("size", "1").param("page", Integer.toString(page)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.totalElements").value(3))
+                    .andExpect(jsonPath("$.data.totalContribution").value(80))
+                    .andReturn();
+            contribution += json.readTree(result.getResponse().getContentAsString())
+                    .path("data").path("items").get(0).path("reportAmount").asLong();
+        }
+        assertEquals(80L, contribution);
+        mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
+                        .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
+                        .param("financialImpact", "UNKNOWN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalContribution").value(7));
+        mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
+                        .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
+                        .param("transactionCategory", "REFUND"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.totalContribution").doesNotExist());
+    }
+
+    @Test
     void measuresProfitLossWithTenThousandLedgerRows() throws Exception {
-        jdbc.update("""
-            INSERT INTO cash_entries (id,host_id,source_id,amount,direction,origin,affects_profit,
-                occurred_at,recorded_at,confirmed_at,category_code)
-            SELECT gen_random_uuid(),?,?,10,'OUT','MANUAL',true,
-                timestamptz '2025-01-01 00:00:00+07' + n * interval '1 minute',now(),now(),'OPERATING_EXPENSE'
-            FROM generate_series(1,10000) n
-            """, host, cash);
+        insertTenThousandExpenses();
         for (int i = 0; i < 5; i++) profitLoss("", "2025-01-31").andExpect(status().isOk());
         long[] samples = new long[30];
         for (int i = 0; i < samples.length; i++) {
@@ -368,6 +433,34 @@ class CashPaymentPostgresIT {
         java.util.Arrays.sort(samples);
         System.out.printf("UC74 local p95 (10,000 rows, 30 sequential MockMvc requests): %.1f ms%n",
                 samples[(int) Math.ceil(samples.length * 0.95) - 1] / 1_000_000.0);
+    }
+
+    @Test
+    void measuresExpenseBreakdownWithTenThousandLedgerRows() throws Exception {
+        insertTenThousandExpenses();
+        var report = get("/api/v1/reports/expense-breakdown").cookie(hostCookie)
+                .param("fromDate", "2025-01-01").param("toDate", "2025-01-31").param("periodType", "MONTH");
+        for (int i = 0; i < 5; i++) mvc.perform(report).andExpect(status().isOk());
+        long[] samples = new long[30];
+        for (int i = 0; i < samples.length; i++) {
+            long start = System.nanoTime();
+            mvc.perform(report).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.current.totalNetExpense").value(100000));
+            samples[i] = System.nanoTime() - start;
+        }
+        java.util.Arrays.sort(samples);
+        System.out.printf("UC75 local p95 (10,000 rows, 30 sequential MockMvc requests): %.1f ms%n",
+                samples[(int) Math.ceil(samples.length * 0.95) - 1] / 1_000_000.0);
+    }
+
+    private void insertTenThousandExpenses() {
+        jdbc.update("""
+            INSERT INTO cash_entries (id,host_id,source_id,amount,direction,origin,affects_profit,
+                occurred_at,recorded_at,confirmed_at,category_code)
+            SELECT gen_random_uuid(),?,?,10,'OUT','MANUAL',true,
+                timestamptz '2025-01-01 00:00:00+07' + n * interval '1 minute',now(),now(),'OPERATING_EXPENSE'
+            FROM generate_series(1,10000) n
+            """, host, cash);
     }
 
     @Test

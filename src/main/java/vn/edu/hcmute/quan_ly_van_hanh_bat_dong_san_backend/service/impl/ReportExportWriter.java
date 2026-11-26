@@ -59,12 +59,15 @@ class ReportExportWriter {
     }
 
     byte[] write(Format format, ReportExportData data) throws IOException {
+        return write(format, TITLE, tables(data), false);
+    }
+
+    byte[] write(Format format, String title, List<Table> tables, boolean financial) throws IOException {
         var output = new LimitedOutput(format);
-        var tables = tables(data);
         if (format == Format.XLSX) {
-            writeXlsx(tables, output);
+            writeXlsx(tables, output, financial);
         } else {
-            writePdf(tables, output);
+            writePdf(tables, output, title, financial);
         }
         return output.bytes.toByteArray();
     }
@@ -178,13 +181,13 @@ class ReportExportWriter {
         return value == null ? null : new Percent(value);
     }
 
-    private static void writeXlsx(List<Table> tables, OutputStream output) throws IOException {
+    private static void writeXlsx(List<Table> tables, OutputStream output, boolean financial) throws IOException {
         var workbook = new SXSSFWorkbook(100);
         try (workbook) {
             workbook.setCompressTempFiles(true);
             var date = style(workbook, "dd/mm/yyyy");
-            var percent = style(workbook, "0.0%");
-            var money = style(workbook, "#,##0.##");
+            var percent = style(workbook, financial ? "0.0#%" : "0.0%");
+            var money = style(workbook, financial ? "#,##0.## \"VNĐ\"" : "#,##0.##");
             var header = workbook.createCellStyle();
             var bold = workbook.createFont();
             bold.setBold(true);
@@ -213,8 +216,14 @@ class ReportExportWriter {
                         var cell = row.createCell(column);
                         switch (values.get(column)) {
                             case LocalDate value -> { cell.setCellValue(value); cell.setCellStyle(date); }
-                            case Percent value -> { cell.setCellValue(value.value().movePointLeft(2).doubleValue()); cell.setCellStyle(percent); }
-                            case Money value -> { cell.setCellValue(value.value().doubleValue()); cell.setCellStyle(money); }
+                            case Percent value -> {
+                                cell.setCellValue(excelNumber(value.value().movePointLeft(2), financial));
+                                cell.setCellStyle(percent);
+                            }
+                            case Money value -> {
+                                cell.setCellValue(excelNumber(value.value(), financial));
+                                cell.setCellStyle(money);
+                            }
                             case Number value -> cell.setCellValue(value.doubleValue());
                             case null -> cell.setCellValue("N/A");
                             default -> {
@@ -235,19 +244,30 @@ class ReportExportWriter {
         }
     }
 
+    private static double excelNumber(BigDecimal value, boolean financial) {
+        if (financial && value.stripTrailingZeros().precision() > 15) {
+            throw new ReportExportLimitException("Số liệu vượt độ chính xác 15 chữ số của Excel. "
+                    + "Vui lòng chọn PDF hoặc thu hẹp phạm vi.");
+        }
+        return value.doubleValue();
+    }
+
     private static CellStyle style(Workbook workbook, String format) {
         var style = workbook.createCellStyle();
         style.setDataFormat(workbook.createDataFormat().getFormat(format));
         return style;
     }
 
-    private void writePdf(List<Table> tables, OutputStream output) throws IOException {
+    private void writePdf(List<Table> tables, OutputStream output, String title, boolean financial) throws IOException {
         try (var document = new PDDocument();
              var fontFile = new ClassPathResource("fonts/LiberationSans-Regular.ttf").getInputStream()) {
             var font = PDType0Font.load(document, fontFile);
-            try (var layout = new PdfLayout(document, font)) {
+            try (var layout = new PdfLayout(document, font, title, financial)) {
                 for (var table : tables) {
                     layout.table(table);
+                    if (financial && table.name().equals("Xu hướng dòng tiền")) layout.chart(table, 3, "Dòng tiền ròng");
+                    if (financial && table.name().equals("Xu hướng lời lỗ")) layout.chart(table, 5, "Lợi nhuận quản trị");
+                    if (financial && table.name().equals("Cơ cấu chi phí")) layout.chart(table, 4, "Chi phí ròng");
                 }
             }
             document.save(output);
@@ -262,13 +282,17 @@ class ReportExportWriter {
         private static final float FONT_SIZE = 9;
         private final PDDocument document;
         private final PDType0Font font;
+        private final String title;
+        private final boolean financial;
         private final Map<Integer, Glyph> glyphs = new HashMap<>();
         private PDPageContentStream stream;
         private float y;
 
-        PdfLayout(PDDocument document, PDType0Font font) {
+        PdfLayout(PDDocument document, PDType0Font font, String title, boolean financial) {
             this.document = document;
             this.font = font;
+            this.title = title;
+            this.financial = financial;
         }
 
         private void page() throws IOException {
@@ -279,7 +303,7 @@ class ReportExportWriter {
             var page = new PDPage(new PDRectangle(WIDTH, HEIGHT));
             document.addPage(page);
             stream = new PDPageContentStream(document, page);
-            text(TITLE, MARGIN, HEIGHT - MARGIN, 14);
+            text(title, MARGIN, HEIGHT - MARGIN, 14);
             text("Trang " + document.getNumberOfPages(), MARGIN, MARGIN, FONT_SIZE);
             y = HEIGHT - MARGIN - 26;
         }
@@ -296,7 +320,7 @@ class ReportExportWriter {
                 y -= 2 * LINE;
             }
             for (var values : table.rows()) {
-                var cells = values.stream().map(value -> wrap(display(value), columnWidth - 8)).toList();
+                var cells = values.stream().map(value -> wrap(display(value, financial), columnWidth - 8)).toList();
                 int total = cells.stream().mapToInt(List::size).max().orElse(1);
                 for (int offset = 0; offset < total;) {
                     int lines = (int) ((y - MARGIN - 15) / LINE);
@@ -309,6 +333,30 @@ class ReportExportWriter {
                     row(cells, columnWidth, offset, count);
                     offset += count;
                 }
+            }
+            y -= LINE;
+        }
+
+        void chart(Table table, int valueColumn, String label) throws IOException {
+            var values = table.rows().stream().limit(12).toList();
+            var scale = values.stream().map(row -> (Money) row.get(valueColumn))
+                    .map(value -> value.value().abs()).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
+            if (scale.signum() == 0) return;
+            if (y < MARGIN + (values.size() + 4) * LINE) page();
+            text(label + " (VNĐ)" + (table.rows().size() > 12 ? " – 12 mục đầu" : ""), MARGIN, y, 11);
+            y -= 2 * LINE;
+            float baseline = WIDTH / 2;
+            for (var row : values) {
+                var value = ((Money) row.get(valueColumn)).value();
+                float length = value.divide(scale, 6, RoundingMode.HALF_UP).floatValue() * 180;
+                var name = wrap(display(row.getFirst(), true), 130).getFirst();
+                text(name, MARGIN, y, FONT_SIZE);
+                if (length != 0) {
+                    stream.addRect(baseline + Math.min(0, length), y - 1, Math.abs(length), 6);
+                    stream.fill();
+                }
+                text(value.toPlainString(), baseline + 187, y, FONT_SIZE);
+                y -= LINE;
             }
             y -= LINE;
         }
@@ -382,10 +430,12 @@ class ReportExportWriter {
         }
     }
 
-    private static String display(Object value) {
+    private static String display(Object value, boolean financial) {
         return switch (value) {
             case null -> "N/A";
-            case Percent percent -> percent.value().setScale(1, RoundingMode.HALF_UP).toPlainString() + "%";
+            case LocalDate date when financial -> date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu"));
+            case Percent percent -> (financial ? percent.value() : percent.value().setScale(1, RoundingMode.HALF_UP)).toPlainString() + "%";
+            case Money money when financial -> money.value().toPlainString();
             case Money money -> java.text.NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")).format(money.value());
             default -> value.toString();
         };
@@ -425,10 +475,10 @@ class ReportExportWriter {
     }
 
     private record Glyph(String value, float width) {}
-    private record Percent(BigDecimal value) {}
-    private record Money(BigDecimal value) {}
+    record Percent(BigDecimal value) {}
+    record Money(BigDecimal value) {}
 
-    private record Table(String name, List<String> headers, List<List<Object>> rows) {
+    record Table(String name, List<String> headers, List<List<Object>> rows) {
         Table(String name, String... headers) {
             this(name, List.of(headers), new ArrayList<>());
         }

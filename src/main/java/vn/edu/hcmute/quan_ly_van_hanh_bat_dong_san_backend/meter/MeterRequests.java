@@ -6,6 +6,9 @@ import tools.jackson.databind.*;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.time.Instant;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import java.util.*;
 
 /** Keep exact numeric tokens; batch item validation happens inside the item boundary. */
@@ -15,6 +18,12 @@ public final class MeterRequests {
             @Schema(description="Opaque version returned by GET items") String version) {}
     @JsonDeserialize(using=CorrectParser.class)
     public record Correct(BigDecimal endIndex, String version) {}
+    public enum SegmentEvent { INITIAL, REPLACEMENT, RESET }
+    public record Segment(@NotNull Instant fromAt, @NotNull Instant toAt,
+                          @NotNull @DecimalMin("0") BigDecimal startIndex, @NotNull @DecimalMin("0") BigDecimal endIndex,
+                          @NotNull SegmentEvent event, @Size(max = 500) String reason) {}
+    public record ConfirmSegments(@NotBlank String version, @NotNull @Size(min = 1) List<@Valid @NotNull Segment> segments) {}
+
     @JsonDeserialize(using=BatchParser.class)
     public record Batch(List<ObjectNode> items) {}
     public static class CreateParser extends ValueDeserializer<Create> {

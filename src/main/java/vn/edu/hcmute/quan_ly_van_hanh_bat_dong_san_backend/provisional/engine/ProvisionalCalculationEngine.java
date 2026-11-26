@@ -7,6 +7,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.repositor
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.exception.ProvisionalChargeException;
 import java.math.*;
 import java.time.LocalDate;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.security.ProvisionalAccess;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
@@ -23,6 +24,11 @@ public class ProvisionalCalculationEngine {
         return actual>=cycle?BigDecimal.ONE:BigDecimal.valueOf(actual).divide(BigDecimal.valueOf(cycle),8,RoundingMode.HALF_UP);
     }
     public ChargeQuote quote(Service service, Period period, ResolvedRate rate, Reading reading, Usage usage) {
+        return quote(service, period, rate, reading, usage, null, null);
+    }
+
+    public ChargeQuote quote(Service service, Period period, ResolvedRate rate, Reading reading, Usage usage,
+                             Long billableServiceDays, BigDecimal confirmedConsumption) {
         var method=service.method();
         if(method==null || rate==null || rate.method()!=method) throw ProvisionalChargeException.invalidSource();
         if(reading!=null && method!=ChargeMethod.METERED) throw ProvisionalChargeException.invalidSource();
@@ -37,11 +43,16 @@ public class ProvisionalCalculationEngine {
         BigDecimal factor=BigDecimal.ONE;
         // Validate period dates even for methods that do not use proration.
         calculateProrateFactor(period.fromDate(),period.toDate(),period.cycleStart(),period.cycleEnd(),false);
+        long cycleDays = ChronoUnit.DAYS.between(period.cycleStart(), period.cycleEnd());
+        if (billableServiceDays != null && (billableServiceDays < 0 || billableServiceDays > cycleDays))
+            throw ProvisionalChargeException.invalidSource();
         var missing=new ArrayList<String>();
         if(method!=ChargeMethod.CUSTOM && rate.unitPrice()==null)
             missing.add(method==ChargeMethod.FIXED?"Thiếu lịch sử đơn giá dịch vụ cố định":"Thiếu lịch sử đơn giá áp dụng tại thời điểm căn cứ kỳ");
         if(method==ChargeMethod.FIXED || method==ChargeMethod.QUANTITY) {
             if(rate.prorate()==null) { factor=null; missing.add("Thiếu lịch sử chính sách tính ngày lẻ"); }
+            else if (Boolean.TRUE.equals(rate.prorate()) && billableServiceDays != null)
+                factor = BigDecimal.valueOf(billableServiceDays).divide(BigDecimal.valueOf(cycleDays), MathContext.DECIMAL128);
             else factor=calculateProrateFactor(period.fromDate(),period.toDate(),period.cycleStart(),period.cycleEnd(),rate.prorate());
         }
         switch(method) {
@@ -53,7 +64,7 @@ public class ProvisionalCalculationEngine {
                             || start!=null && end!=null && end.compareTo(start)<0) throw ProvisionalChargeException.invalidSource();
                     if(start==null) missing.add("Chưa có chỉ số công tơ đầu kỳ");
                     if(end==null) missing.add("Chưa có chỉ số công tơ cuối kỳ");
-                    if(start!=null && end!=null) consumption=end.subtract(start);
+                    if(start!=null && end!=null) consumption=confirmedConsumption == null ? end.subtract(start) : confirmedConsumption;
                 }
             }
             case QUANTITY -> { if(quantity==null) missing.add("Chưa nhập số lượng sử dụng thực tế"); }
@@ -65,15 +76,45 @@ public class ProvisionalCalculationEngine {
                 context,rate,null,ItemChargeStatus.MISSING_DATA,String.join("; ",missing));
         BigDecimal value=switch(method) {
             case METERED -> consumption.multiply(context.rate());
-            case FIXED -> context.rate().multiply(factor);
-            case QUANTITY -> quantity.multiply(context.rate()).multiply(factor);
+            case FIXED -> context.rate();
+            case QUANTITY -> quantity.multiply(context.rate());
             case CUSTOM -> BigDecimal.valueOf(manual);
         };
+        if (method == ChargeMethod.FIXED || method == ChargeMethod.QUANTITY) {
+            if (billableServiceDays == null) value = value.multiply(factor);
+            else if (Boolean.TRUE.equals(rate.prorate()))
+                value = value.multiply(BigDecimal.valueOf(billableServiceDays)).divide(BigDecimal.valueOf(cycleDays), 0, RoundingMode.HALF_UP);
+        }
         try {
             return new ChargeQuote(service.id().toString(),service.name(),method,service.unit(),context,rate,
                     value.setScale(0,RoundingMode.HALF_UP).longValueExact(),ItemChargeStatus.CALCULATED,null);
         } catch(ArithmeticException e) { throw ProvisionalChargeException.invalidSource(); }
     }
+    public BigDecimal segmentConsumption(Period period, Reading reading, List<Segment> segments) {
+        if (segments.isEmpty()) return null;
+        if (reading == null || !period.id().equals(reading.periodId())) throw ProvisionalChargeException.invalidSource();
+        var ordered = segments.stream().sorted(Comparator.comparing(Segment::fromAt)).toList();
+        var next = period.fromDate().atStartOfDay(ProvisionalAccess.ZONE).toInstant();
+        var periodEnd = period.toDate().atStartOfDay(ProvisionalAccess.ZONE).toInstant();
+        BigDecimal consumption = BigDecimal.ZERO;
+        for (int index = 0; index < ordered.size(); index++) {
+            var segment = ordered.get(index);
+            boolean initial = index == 0;
+            if (!reading.id().equals(segment.readingId()) || !next.equals(segment.fromAt())
+                || !segment.fromAt().isBefore(segment.toAt()) || segment.toAt().isAfter(periodEnd)
+                || segment.startIndex().signum() < 0 || segment.endIndex().compareTo(segment.startIndex()) < 0
+                || segment.confirmedBy() == null || segment.confirmedAt() == null
+                || (initial ? !"INITIAL".equals(segment.event()) || segment.startIndex().compareTo(reading.startIndex()) != 0
+                    || segment.endIndex().compareTo(reading.endIndex()) != 0
+                    : !Set.of("RESET","REPLACEMENT").contains(segment.event()) || segment.reason() == null || segment.reason().isBlank()))
+                throw ProvisionalChargeException.invalidSource();
+            consumption = consumption.add(segment.endIndex().subtract(segment.startIndex()));
+            next = segment.toAt();
+        }
+        if (!periodEnd.equals(next)) throw ProvisionalChargeException.invalidSource();
+        return consumption;
+    }
+
     public ChargeQuote quoteAdjustment(Adjustment adjustment) {
         if(adjustment.amount()==null || adjustment.amount()<0 || adjustment.description()==null
                 || adjustment.description().isBlank() || !Set.of("FEE","DISCOUNT").contains(adjustment.type()))

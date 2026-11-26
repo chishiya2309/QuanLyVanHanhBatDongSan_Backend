@@ -1,5 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.*;
 
 import java.io.Serializable;
@@ -26,4 +27,8 @@ public class DocumentData implements Serializable {
 
     @Builder.Default
     private Map<String, List<Map<String, String>>> tables = new LinkedHashMap<>();
+
+    @JsonIgnore
+    @Builder.Default
+    private transient Map<String, byte[]> images = new LinkedHashMap<>();
 }

@@ -22,6 +22,7 @@ import org.springframework.security.web.csrf.*;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.web.cors.*;
 import org.springframework.web.servlet.config.annotation.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl.BankHubSandbox;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerRoutes;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionService;
@@ -38,6 +39,7 @@ public class SecurityConfig {
             "/api/v1/auth/google/onboarding", "/api/v1/auth/google/register", "/api/v1/auth/google/set-password",
             "/api/v1/auth/google/cancel", "/api/v1/auth/google/callback", "/api/v1/auth/google/link", "/api/v1/auth/forgot-password",
             "/api/v1/auth/reset-password/validate", "/api/v1/auth/reset-password");
+    private static final Set<String> BANK_HUB_INGRESS = Set.of(BankHubSandbox.ROUTE + "/webhook", BankHubSandbox.ROUTE + "/ipn");
 
     @Bean public PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
 
@@ -85,6 +87,7 @@ public class SecurityConfig {
                             @Override public <O extends CsrfFilter> O postProcess(O filter) {
                                 // Cookie JWT requests need CSRF even though Resource Server adds a bearer-token exemption.
                                 filter.setRequireCsrfProtectionMatcher(request -> CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request)
+                                        && !bankHubIngress(request)
                                         && !("POST".equals(request.getMethod()) && "/api/v1/auth/register-host".equals(route(request))));
                                 return filter;
                             }
@@ -96,6 +99,7 @@ public class SecurityConfig {
                 .requestCache(config -> config.requestCache(new NullRequestCache()))
                 .exceptionHandling(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(SecurityConfig::bankHubIngress).permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers(AUTH_ROUTES.toArray(String[]::new)).permitAll()
                         .requestMatchers("/oauth2/authorization/google").permitAll()
@@ -103,6 +107,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/assets", "/api/v1/assets/**").hasRole("HOST")
                         .requestMatchers("/api/v1/services", "/api/v1/services/**").hasRole("HOST")
                         .requestMatchers("/api/v1/funding-sources", "/api/v1/funding-sources/**", "/api/v1/banks").hasRole("HOST")
+                        .requestMatchers("/api/v1/uc41/mock/**").hasRole("HOST")
                         .requestMatchers("/api/v1/rooms/*/services", "/api/v1/rooms/*/services/**").hasRole("HOST")
                         .requestMatchers("/api/v1/rooms/*/payment-policy", "/api/v1/rooms/*/payment-policy/**").hasRole("HOST")
                         .requestMatchers(CustomerRoutes.RENTAL_PROFILE).hasRole("CUSTOMER")
@@ -113,6 +118,7 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors)
                         .bearerTokenResolver(request -> AUTH_ROUTES.contains(route(request))
+                                || bankHubIngress(request)
                                 || !route(request).startsWith("/api/") ? null : cookies.read(request, AuthCookies.ACCESS))
                         .authenticationManagerResolver(request -> switch (route(request)) {
                             case CustomerRoutes.RENTAL_PROFILE -> rentalProfileAuthentication::authenticate;
@@ -136,6 +142,10 @@ public class SecurityConfig {
 
     private static String route(HttpServletRequest request) {
         return request.getRequestURI().substring(request.getContextPath().length());
+    }
+
+    private static boolean bankHubIngress(HttpServletRequest request) {
+        return "POST".equals(request.getMethod()) && BANK_HUB_INGRESS.contains(route(request));
     }
 
     private static UsernamePasswordAuthenticationToken authenticated(

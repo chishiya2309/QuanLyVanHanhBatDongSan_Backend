@@ -110,6 +110,19 @@ public class UsageRepository {
             """, id, periodId, roomServiceId, quantity, manualAmount, recordedBy, Timestamp.from(recordedAt));
     }
 
+    public boolean hasActiveRentWaiver(UUID period) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            select coalesce((select active from period_rent_waiver_events where period_id=? order by id desc limit 1),false)
+            """, Boolean.class, period));
+    }
+
+    public void insertRentDiscount(UUID id, UUID period, String description, Long amount, UUID actor, Instant at) {
+        jdbc.update("""
+            insert into period_adjustments(id,period_id,type,description,amount,recorded_by,recorded_at,rent_discount)
+            values (?,?,'DISCOUNT',?,?,?,?,true)
+            """, id, period, description.trim(), amount, actor, Timestamp.from(at));
+    }
+
     public void insertPeriodAdjustment(UUID id, UUID periodId, String type, String description, Long amount, UUID recordedBy, Instant recordedAt) {
         jdbc.update("""
             insert into period_adjustments(id, period_id, type, description, amount, recorded_by, recorded_at, version)

@@ -8,6 +8,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ServiceMethodUsageService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.security.ProvisionalAccess;
 import java.util.*;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.meter.MeterDtos.*;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.meter.MeterRepository.*;
@@ -61,6 +63,8 @@ public class MeterTransactions {
         writable(s);
         var shown=queries.item(s,all);
         if(!shown.version().equals(command.version())) throw stale();
+        if (s.segmentEnd() != null)
+            throw MeterFailure.conflict("SEGMENTED_READING", "Hãy cập nhật các đoạn đo đã xác nhận.");
         var baseline=queries.baseline(s,all);
         if(baseline.blocked()!=null || baseline.value()==null || baseline.value().compareTo(s.start())!=0
                 || !Objects.equals(baseline.source(),s.source()) || !Objects.equals(baseline.sourceId(),
@@ -76,7 +80,7 @@ public class MeterTransactions {
         for(var child:children) {
             writable(child);
             if(!"PREVIOUS_READING".equals(child.source()) || !id.equals(child.sourceReadingId())
-                    || child.start().compareTo(s.end())!=0 || child.end().compareTo(command.endIndex())<0)
+                    || child.segmentEnd()!=null || child.start().compareTo(s.end())!=0 || child.end().compareTo(command.endIndex())<0)
                 throw MeterFailure.conflict("CONTINUITY_CONFLICT","Không thể sửa vì làm mất tính liên tục ở kỳ phụ thuộc");
         }
         repo.correct(s,s.start(),command.endIndex(),actor.accountId(),clock.instant());
@@ -84,6 +88,63 @@ public class MeterTransactions {
         all=repo.states(actor.hostId());
         return queries.item(find(all,s.period().id(),s.roomServiceId()),all);
     }
+    @Transactional(propagation=Propagation.REQUIRES_NEW, isolation=Isolation.READ_COMMITTED, rollbackFor=Exception.class)
+    public Item confirmSegments(UUID periodId, UUID roomServiceId, MeterRequests.ConfirmSegments command) {
+        var actor = access.require();
+        var initial = find(repo.states(actor.hostId()), periodId, roomServiceId);
+        lock(actor, initial);
+        var all = repo.states(actor.hostId());
+        var state = find(all, periodId, roomServiceId);
+        writable(state);
+        if (!queries.item(state, all).version().equals(command.version())) throw stale();
+        var segments = validateSegments(state.period(), command.segments());
+        var first = segments.getFirst();
+        var baseline = queries.baseline(state, all);
+        if (baseline.blocked() != null || !baseline.initialAllowed() && (baseline.value() == null
+            || baseline.value().compareTo(first.startIndex()) != 0))
+            throw MeterFailure.conflict("SOURCE_CHANGED", "Đoạn đầu phải khớp chỉ số đầu đã xác nhận.");
+        var last = segments.getLast();
+        for (var child : all) {
+            if (state.id().equals(child.previousId()) && child.readingId() != null
+                && child.start().compareTo(last.endIndex()) != 0) {
+                throw MeterFailure.conflict("CONTINUITY_CONFLICT", "Chỉ số cuối không khớp chỉ số đầu đã lưu của kỳ tiếp theo.");
+            }
+        }
+        var now = clock.instant();
+        if (state.readingId() == null) {
+            UUID catalogId = jdbc.queryForObject("select service_id from room_service_configs where id=?", UUID.class, roomServiceId);
+            usage.markUsed(catalogId);
+            repo.insert(state, first.startIndex(), first.endIndex(), baseline.source(),
+                "PREVIOUS_READING".equals(baseline.source()) ? baseline.sourceId() : null,
+                "HANDOVER".equals(baseline.source()) ? baseline.sourceId() : null, actor.accountId(), now);
+            state = find(repo.states(actor.hostId()), periodId, roomServiceId);
+        } else {
+            repo.correct(state, first.startIndex(), first.endIndex(), actor.accountId(), now);
+        }
+        repo.replaceSegments(state.readingId(), segments, actor.accountId(), now);
+        all = repo.states(actor.hostId());
+        return queries.item(find(all, periodId, roomServiceId), all);
+    }
+
+    private List<MeterRequests.Segment> validateSegments(Period period, List<MeterRequests.Segment> input) {
+        var segments = input.stream().sorted(Comparator.comparing(MeterRequests.Segment::fromAt)).toList();
+        Instant next = period.fromDate().atStartOfDay(ProvisionalAccess.ZONE).toInstant();
+        Instant periodEnd = period.toDate().atStartOfDay(ProvisionalAccess.ZONE).toInstant();
+        for (int index = 0; index < segments.size(); index++) {
+            var segment = segments.get(index);
+            indices(segment.startIndex(), segment.endIndex());
+            boolean initial = segment.event() == MeterRequests.SegmentEvent.INITIAL;
+            if (!next.equals(segment.fromAt()) || !segment.toAt().isAfter(segment.fromAt())
+                || segment.toAt().isAfter(periodEnd) || segment.toAt().getNano() % 1_000 != 0
+                || (index == 0) != initial
+                || !initial && (segment.reason() == null || segment.reason().isBlank()))
+                throw MeterFailure.invalid("segments");
+            next = segment.toAt();
+        }
+        if (!periodEnd.equals(next)) throw MeterFailure.invalid("segments");
+        return segments;
+    }
+
     private void lock(MeterAccess.Actor actor,State s) {
         hosts.findByIdForUpdate(actor.hostId()).orElseThrow(MeterFailure::missing);
         UUID service=jdbc.queryForObject("select service_id from room_service_configs where id=?",UUID.class,s.roomServiceId());

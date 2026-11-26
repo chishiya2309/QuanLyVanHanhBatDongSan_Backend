@@ -10,9 +10,15 @@ import java.util.*;
 
 /** Immutable projections of one PostgreSQL statement snapshot. Unknown columns remain part of its hash. */
 public record ProvisionalSnapshot(Period period, List<Service> services, List<Revision> revisions,
-        List<Requirement> requirements, List<Reading> readings, List<Usage> usages, List<Adjustment> adjustments) {
+        List<Requirement> requirements, List<Reading> readings, List<Usage> usages, List<Adjustment> adjustments,
+        List<Segment> segments, RentWaiver rentWaiver) {
+    public ProvisionalSnapshot(Period period, List<Service> services, List<Revision> revisions,
+            List<Requirement> requirements, List<Reading> readings, List<Usage> usages, List<Adjustment> adjustments) {
+        this(period, services, revisions, requirements, readings, usages, adjustments, List.of(), null);
+    }
     public ProvisionalSnapshot {
         services=List.copyOf(services); revisions=List.copyOf(revisions); requirements=List.copyOf(requirements);
+        segments=List.copyOf(segments);
         readings=List.copyOf(readings); usages=List.copyOf(usages); adjustments=List.copyOf(adjustments);
     }
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -35,5 +41,14 @@ public record ProvisionalSnapshot(Period period, List<Service> services, List<Re
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record Usage(UUID id, UUID periodId, UUID roomServiceId, BigDecimal quantity, Long manualAmount) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Adjustment(UUID id, UUID periodId, String type, String description, Long amount) {}
+    public record Adjustment(UUID id, UUID periodId, String type, String description, Long amount, Boolean rentDiscount) {
+        public Adjustment(UUID id, UUID periodId, String type, String description, Long amount) {
+            this(id, periodId, type, description, amount, false);
+        }
+    }
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record Segment(UUID readingId, Instant fromAt, Instant toAt, BigDecimal startIndex, BigDecimal endIndex,
+                          String event, String reason, UUID confirmedBy, Instant confirmedAt) {}
+    @JsonIgnoreProperties(ignoreUnknown=true) @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record RentWaiver(long id, UUID periodId, boolean active, String reason, UUID recordedBy, Instant recordedAt) {}
 }

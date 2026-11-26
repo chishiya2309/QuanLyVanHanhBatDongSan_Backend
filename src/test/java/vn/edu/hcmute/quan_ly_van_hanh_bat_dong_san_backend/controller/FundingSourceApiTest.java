@@ -35,6 +35,7 @@ public class FundingSourceApiTest {
     @Autowired protected JdbcTemplate jdbc;
     @Autowired protected ObjectMapper json;
     @Autowired protected SessionService sessions;
+    @Autowired org.springframework.core.env.Environment environment;
     @MockitoBean ProfileImageStorageService images;
     @MockitoSpyBean protected FundingRepository repository;
     protected UUID host,account;
@@ -85,6 +86,18 @@ public class FundingSourceApiTest {
         if(table.equals("payments")) jdbc.update("insert into payments(id,host_id,source_id,amount,method,status,paid_at) values(?,?,?,100,'BANK_TRANSFER','VOIDED',?)",id,host,source,now);
         if(table.equals("cash_entries")) jdbc.update("insert into cash_entries(id,host_id,source_id,amount,direction,origin,affects_profit,occurred_at,recorded_at) values(?,?,?,100,'OUT','REVERSAL',false,?,?)",id,host,source,now,now);
         if(table.equals("bank_transfers")) jdbc.update("insert into bank_transfers(id,host_id,source_id,amount,external_id,provider,direction,status,occurred_at,received_at) values(?,?,?,100,?,'test','OUT','NEEDS_REVIEW',?,?)",id,host,source,id.toString(),now,now);
+    }
+    @Test void automaticPaymentReflectsWhetherProviderWasConfigured() throws Exception {
+        var id = create(true);
+        boolean mockEnabled = environment.getProperty("app.uc41.mock.enabled", Boolean.class, false);
+        String route = BASE + "/" + id + "/automatic-payment";
+        mvc.perform(get(route).cookie(cookie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.eligibility").value(mockEnabled ? "SUPPORTED" : "UNAVAILABLE"));
+        if (!mockEnabled) {
+            write(post(route + "/sessions"), "{\"confirmed\":true}")
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("UC41_PROVIDER_UNAVAILABLE"));
+        }
     }
     @Test void createsBothTypesWithTrustedDefaultsAndLocation() throws Exception {
         var response=write(post(BASE),"{\"name\":\"  Quỹ thu ngân  \",\"type\":\"CASH\"}").andExpect(status().isCreated())

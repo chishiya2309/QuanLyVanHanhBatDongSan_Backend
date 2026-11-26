@@ -14,6 +14,7 @@ public class Payment extends FinancialRecord {
     @Column(nullable=false,length=20) private String status;
     @Column(name="paid_at",nullable=false) private Instant paidAt;
     @Column(length=500) private String note;
+    @Column(name="cancel_reason",length=500) private String cancelReason;
     protected Payment() {}
 
     public Payment(UUID hostId, FundingSource source, UUID invoiceId, long amount, Instant paidAt, String note) {

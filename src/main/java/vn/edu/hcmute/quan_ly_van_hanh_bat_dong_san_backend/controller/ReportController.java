@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ExpenseBreakdownReport;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ExpenseBreakdownFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProfitLossFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ProfitLossReport;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinanceFilter;
@@ -47,6 +49,19 @@ import java.util.UUID;
 public class ReportController {
 
     private final ReportService reportService;
+
+    @GetMapping("/expense-breakdown")
+    @Operation(summary = "Phân tích cơ cấu chi phí (UC75)", description = """
+            Kỳ mặc định từ đầu tháng đến hôm nay theo giờ Việt Nam. Giữ bộ lọc báo cáo trong URL
+            để khôi phục trạng thái khi quay lại từ Sổ thu chi. Dùng tham số truy vết trả về
+            cùng ngày thực tế của kỳ đã chọn khi gọi API Sổ thu chi.
+            """)
+    public ResponseEntity<ApiResponse<ExpenseBreakdownReport>> expenseBreakdown(
+            @AuthenticationPrincipal SessionIdentity identity, @ModelAttribute ExpenseBreakdownFilter filter) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Đã tải báo cáo cơ cấu chi phí.",
+                        reportService.expenseBreakdown(identity, filter)));
+    }
 
     @GetMapping("/profit-loss")
     @Operation(summary = "Phân tích doanh thu, chi phí và lời lỗ (UC74)")
