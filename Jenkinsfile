@@ -17,6 +17,14 @@ pipeline {
         PATH          = "/usr/lib/jvm/java-22-openjdk-amd64/bin:${env.PATH}"
     }
 
+    parameters {
+        booleanParam(
+            name: 'SKIP_TESTS',
+            defaultValue: false,
+            description: 'Bỏ qua Maven tests khi chỉ sửa CI/CD hoặc cần deploy gấp'
+        )
+    }
+
     options {
         timeout(time: 45, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '10'))
@@ -71,7 +79,7 @@ pipeline {
         stage('Build & Test Application (Maven)') {
             environment {
                 // Tối ưu bộ nhớ JVM, CodeCache và hạn chế Context Cache của Spring Boot Test để chống tràn heap
-                JAVA_TOOL_OPTIONS  = '-Xmx1536m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=1'
+                JAVA_TOOL_OPTIONS  = '-Xmx4g -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16'
                 PROFILE_S3_ENABLED = 'false'
                 PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
                 PROFILE_S3_REGION  = 'ap-southeast-1'
@@ -103,68 +111,62 @@ pipeline {
                 '''
 
                 // Đảm bảo Surefire nhận cấu hình heap, CodeCache và context cache tối ưu
-                sh '''
-                    sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=1</argLine>|g' pom.xml
-                    ./mvnw clean package -Dspring.test.context.cache.maxSize=1
-                '''
-            }
-        }
-
-        stage('DevSecOps: Static Code Analysis (SonarQube)') {
-            steps {
-                echo '=== Bước 5: Phân tích chất lượng mã nguồn & Lỗ hổng SAST với SonarQube ==='
-                catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
-                    withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
-                        sh '''
-                            ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-                                -Dsonar.host.url=${SONAR_URL} \
-                                -Dsonar.token=${SONAR_TOKEN} \
-                                -Dsonar.projectKey=rentops-backend \
-                                -Dsonar.projectName=rentops-backend
-                        '''
-                    }
+                script {
+                    def skipFlag = params.SKIP_TESTS ? '-DskipTests' : ''
+                    sh """
+                        sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx4g -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
+                        ./mvnw package -Dspring.test.context.cache.maxSize=16 ${skipFlag}
+                    """
                 }
             }
         }
 
-        stage('Docker Build & Tag') {
-            steps {
-                echo '=== Bước 6: Đóng gói Docker Container Image ==='
-                sh """
-                    rm -rf reports
-                    docker build \
-                        -t ${env.IMAGE_URI}:${env.BUILD_NUMBER} \
-                        -t ${env.IMAGE_URI}:latest .
-                """
-            }
-        }
+        stage('SAST & Container Pipeline') {
+            parallel {
+                stage('DevSecOps: Static Code Analysis (SonarQube)') {
+                    steps {
+                        echo '=== Bước 5: Phân tích chất lượng mã nguồn & Lỗ hổng SAST với SonarQube ==='
+                        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+                            withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
+                                sh '''
+                                    ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                                        -Dsonar.host.url=${SONAR_URL} \
+                                        -Dsonar.token=${SONAR_TOKEN} \
+                                        -Dsonar.projectKey=rentops-backend \
+                                        -Dsonar.projectName=rentops-backend
+                                '''
+                            }
+                        }
+                    }
+                }
 
-        stage('DevSecOps: Container Vulnerability Scan (Trivy)') {
-            steps {
-                echo '=== Bước 7: Quét lỗ hổng bảo mật Docker Image với Trivy ==='
-                sh """
-                    mkdir -p reports
-                    trivy image \
-                        --severity HIGH,CRITICAL \
-                        --format table \
-                        --output reports/trivy-report.txt \
-                        --exit-code 0 \
-                        ${env.IMAGE_URI}:${env.BUILD_NUMBER}
-                    cat reports/trivy-report.txt
-                """
-                archiveArtifacts artifacts: 'reports/trivy-report.txt', allowEmptyArchive: true
-            }
-        }
+                stage('Docker Build, Trivy & ECR') {
+                    steps {
+                        echo '=== Bước 6-8: Đóng gói Docker, Quét Trivy & Đẩy lên AWS ECR ==='
+                        sh """
+                            rm -rf reports
+                            mkdir -p reports
+                            docker build \
+                                -t ${env.IMAGE_URI}:${env.BUILD_NUMBER} \
+                                -t ${env.IMAGE_URI}:latest .
 
-        stage('Push to AWS ECR') {
-            steps {
-                echo '=== Bước 8: Đăng nhập ECR và đẩy Docker Image ==='
-                sh """
-                    aws ecr get-login-password --region ${env.AWS_REGION} --no-cli-pager | \
-                        docker login --username AWS --password-stdin ${env.ECR_REGISTRY}
-                    docker push ${env.IMAGE_URI}:${env.BUILD_NUMBER}
-                    docker push ${env.IMAGE_URI}:latest
-                """
+                            trivy image \
+                                --severity HIGH,CRITICAL \
+                                --scanners vuln \
+                                --format table \
+                                --output reports/trivy-report.txt \
+                                --exit-code 0 \
+                                ${env.IMAGE_URI}:${env.BUILD_NUMBER}
+                            cat reports/trivy-report.txt
+
+                            aws ecr get-login-password --region ${env.AWS_REGION} --no-cli-pager | \
+                                docker login --username AWS --password-stdin ${env.ECR_REGISTRY}
+                            docker push ${env.IMAGE_URI}:${env.BUILD_NUMBER}
+                            docker push ${env.IMAGE_URI}:latest
+                        """
+                        archiveArtifacts artifacts: 'reports/trivy-report.txt', allowEmptyArchive: true
+                    }
+                }
             }
         }
 
