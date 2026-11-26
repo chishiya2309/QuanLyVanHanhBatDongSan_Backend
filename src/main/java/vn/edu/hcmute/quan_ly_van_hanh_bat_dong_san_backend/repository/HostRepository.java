@@ -15,6 +15,13 @@ public interface HostRepository extends JpaRepository<Host, UUID> {
     @Query(value = "update hosts set expiry_threshold_days = :days where id = :id", nativeQuery = true)
     int updateExpiryThreshold(@Param("id") UUID id, @Param("days") int days);
 
+    @Modifying
+    @Query(value = "update hosts set auto_draft_enabled = :enabled, auto_draft_updated_at = :updatedAt where id = :id", nativeQuery = true)
+    int updateAutoDraftEnabled(@Param("id") UUID id, @Param("enabled") boolean enabled, @Param("updatedAt") java.time.Instant updatedAt);
+
+    @Query("select h from Host h join fetch h.account where h.autoDraftEnabled = true")
+    java.util.List<Host> findAllAutoDraftEnabledWithAccount();
+
     Optional<Host> findByAccountId(UUID accountId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

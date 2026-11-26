@@ -178,9 +178,7 @@ public class BillingScheduleServiceImpl implements BillingScheduleService {
      * khi anchorDay vượt quá số ngày của tháng đích mà không làm thay đổi anchorDay gốc.
      */
     static LocalDate computeNextAnchorDate(LocalDate fromDate, int cycleMonths, int anchorDay) {
-        YearMonth targetMonth = YearMonth.from(fromDate).plusMonths(cycleMonths);
-        int clampedDay = Math.min(anchorDay, targetMonth.lengthOfMonth());
-        return targetMonth.atDay(clampedDay);
+        return BillingCycleCalculator.computeNextAnchorDate(fromDate, cycleMonths, anchorDay);
     }
 
     private List<CycleSegmentResponse> buildCycleSegments(

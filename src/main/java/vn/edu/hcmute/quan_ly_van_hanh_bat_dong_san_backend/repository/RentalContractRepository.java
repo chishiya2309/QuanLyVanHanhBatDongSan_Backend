@@ -71,4 +71,15 @@ public interface RentalContractRepository
     java.util.List<RentalContract> findActiveContractsForBillingSchedule(
             @Param("hostId") UUID hostId,
             @Param("status") RentalStatus status);
+
+    @Query("SELECT DISTINCT rc FROM RentalContract rc " +
+           "JOIN FETCH rc.host h " +
+           "JOIN FETCH rc.customer c " +
+           "LEFT JOIN FETCH rc.tenancies t " +
+           "LEFT JOIN FETCH t.room r " +
+           "WHERE rc.host.id IN :hostIds AND rc.status = :status " +
+           "ORDER BY rc.startDate ASC, rc.id ASC")
+    java.util.List<RentalContract> findActiveContractsByHostIds(
+            @Param("hostIds") java.util.Collection<UUID> hostIds,
+            @Param("status") RentalStatus status);
 }

@@ -26,6 +26,7 @@ public interface InvoiceDraftService {
     void setRentWaiver(UUID period, boolean active, String reason);
     void configurePaymentTerm(UUID contract, Integer days);
     BatchItem create(UUID period, LocalDate dueDate, boolean confirmPastDue);
+    BatchItem createForSystem(UUID hostId, UUID hostAccountId, UUID period);
     Review review(UUID invoice);
     Preview preview(UUID invoice);
     Review confirm(UUID invoice, long version, String fingerprint);
