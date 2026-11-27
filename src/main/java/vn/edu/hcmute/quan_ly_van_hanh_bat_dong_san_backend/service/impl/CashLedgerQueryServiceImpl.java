@@ -145,8 +145,6 @@ public class CashLedgerQueryServiceImpl implements CashLedgerQueryService {
                     coalesce(e.method, e.payment_method), e.area_id, e.building_id, e.room_id,
                     e.transfer_id, e.adjusts_id, e.correction_kind, e.deposit_id, e.settlement_id,
                     coalesce(e.payment_id, e.adjusted_payment_id), e.note,
-                    (SELECT string_agg(cast(c.id AS text), ',' ORDER BY c.recorded_at, c.id)
-                     FROM cash_entries c WHERE c.host_id=e.host_id AND c.adjusts_id=e.id),
                     e.report_direction, e.contribution,
                     CASE WHEN e.confirmed_by IS NOT NULL THEN 'HOST_CONFIRMED'
                          WHEN e.payment_id IS NOT NULL THEN 'PAYMENT_CONFIRMED'
@@ -162,12 +160,12 @@ public class CashLedgerQueryServiceImpl implements CashLedgerQueryService {
 
         List<UUID> entryIds = rows.stream().map(r -> toUuid(((Object[]) r)[0])).toList();
         Map<UUID, Long> attachmentCounts = fetchAttachmentCounts(hostId, entryIds);
+        Map<UUID, List<UUID>> adjustmentsMap = fetchAdjustmentsMap(hostId, entryIds);
 
         List<CashLedgerPage.Entry> items = rows.stream().map(result -> {
             Object[] r = (Object[]) result;
             UUID id = toUuid(r[0]);
-            List<UUID> adjustments = r[21] == null ? List.of()
-                    : Arrays.stream(((String) r[21]).split(",")).map(UUID::fromString).toList();
+            List<UUID> adjustments = adjustmentsMap.getOrDefault(id, List.of());
             String correctionKind = (String) r[16];
             boolean isReversal = "REVERSAL".equals(correctionKind) || "REVERSAL".equals(r[4]);
             boolean isReversed = !adjustments.isEmpty();
@@ -176,19 +174,19 @@ public class CashLedgerQueryServiceImpl implements CashLedgerQueryService {
             UUID areaId = toUuid(r[11]);
             UUID buildingId = toUuid(r[12]);
             UUID roomId = toUuid(r[13]);
-            String areaName = (String) r[28];
-            String buildingName = (String) r[29];
-            String roomCode = (String) r[30];
+            String areaName = (String) r[27];
+            String buildingName = (String) r[28];
+            String roomCode = (String) r[29];
 
             return new CashLedgerPage.Entry(
                     id, toUuid(r[1]), ((Number) r[2]).longValue(), (String) r[3], (String) r[4], (String) r[5],
                     instant(r[6]), instant(r[7]), instant(r[8]), toUuid(r[9]), (String) r[10],
                     areaId, buildingId, roomId, toUuid(r[14]), toUuid(r[15]), correctionKind,
                     toUuid(r[17]), toUuid(r[18]), toUuid(r[19]), (String) r[20], adjustments,
-                    (String) r[22], ((Number) r[23]).longValue(), (String) r[24],
-                    voucherCode(id, (String) r[4]), (String) r[25], (String) r[26], (String) r[27],
+                    (String) r[21], ((Number) r[22]).longValue(), (String) r[23],
+                    voucherCode(id, (String) r[4]), (String) r[24], (String) r[25], (String) r[26],
                     scopeLabel(areaId, areaName, buildingId, buildingName, roomId, roomCode),
-                    areaName, buildingName, roomCode, Boolean.TRUE.equals(r[31]),
+                    areaName, buildingName, roomCode, Boolean.TRUE.equals(r[30]),
                     isReversal, isReversed, attCount > 0, attCount
             );
         }).toList();
@@ -544,7 +542,30 @@ public class CashLedgerQueryServiceImpl implements CashLedgerQueryService {
         if (entryIds.isEmpty()) return Map.of();
         Map<UUID, Long> map = new HashMap<>();
         for (Object[] row : attachmentRepo.countByEntryIds(hostId, entryIds)) {
-            map.put((UUID) row[0], ((Number) row[1]).longValue());
+            map.put(toUuid(row[0]), ((Number) row[1]).longValue());
+        }
+        return map;
+    }
+
+    private Map<UUID, List<UUID>> fetchAdjustmentsMap(UUID hostId, List<UUID> entryIds) {
+        if (entryIds.isEmpty()) return Map.of();
+        List<?> rows = entities.createNativeQuery("""
+                SELECT c.adjusts_id, c.id
+                FROM cash_entries c
+                WHERE c.host_id = :host AND c.adjusts_id IN (:entryIds)
+                ORDER BY c.recorded_at, c.id
+                """)
+                .setParameter("host", hostId)
+                .setParameter("entryIds", entryIds)
+                .getResultList();
+        Map<UUID, List<UUID>> map = new HashMap<>();
+        for (Object rowObj : rows) {
+            Object[] row = (Object[]) rowObj;
+            UUID adjustsId = toUuid(row[0]);
+            UUID adjId = toUuid(row[1]);
+            if (adjustsId != null && adjId != null) {
+                map.computeIfAbsent(adjustsId, k -> new ArrayList<>()).add(adjId);
+            }
         }
         return map;
     }
