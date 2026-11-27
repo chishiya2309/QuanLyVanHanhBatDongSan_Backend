@@ -81,6 +81,12 @@ public class Host implements Persistable<UUID> {
     @Column(name = "expiry_threshold_days", updatable = false)
     private Integer expiryThresholdDays;
 
+    @Column(name = "auto_draft_enabled", nullable = false, updatable = false)
+    private boolean autoDraftEnabled;
+
+    @Column(name = "auto_draft_updated_at", updatable = false)
+    private java.time.Instant autoDraftUpdatedAt;
+
     @NotNull
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "account_id", nullable = false, unique = true, updatable = false)

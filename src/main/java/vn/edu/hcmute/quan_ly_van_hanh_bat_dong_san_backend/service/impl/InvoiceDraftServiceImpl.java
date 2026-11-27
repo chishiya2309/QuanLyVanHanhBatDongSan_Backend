@@ -77,6 +77,12 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         return createForHost(host(), period, dueDate, confirmPastDue);
     }
 
+    @Override
+    @Transactional
+    public BatchItem createForSystem(UUID hostId, UUID hostAccountId, UUID period) {
+        return createForHost(new Actor(hostAccountId, hostId, null, AccountRole.HOST), period, null, false);
+    }
+
     private BatchItem createForHost(Actor actor, UUID period, LocalDate dueDate, boolean confirmPastDue) {
         var locked = store.lockPeriod(period, actor.hostId());
         if (locked == null) throw ProvisionalChargeException.missing();
