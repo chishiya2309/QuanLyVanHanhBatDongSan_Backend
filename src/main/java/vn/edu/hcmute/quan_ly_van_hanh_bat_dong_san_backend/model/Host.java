@@ -81,6 +81,7 @@ public class Host implements Persistable<UUID> {
     @Column(name = "expiry_threshold_days", updatable = false)
     private Integer expiryThresholdDays;
 
+    @org.hibernate.annotations.ColumnDefault("false")
     @Column(name = "auto_draft_enabled", nullable = false, updatable = false)
     private boolean autoDraftEnabled;
 

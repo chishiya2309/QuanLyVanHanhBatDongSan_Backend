@@ -203,7 +203,8 @@ class CashLedgerControllerIntegrationTest {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, batch);
 
-        // Warm-up
+        // Warm-up (also ensure H2 has the UC56 index on cash_entries for fair benchmark)
+        jdbc.execute("CREATE INDEX IF NOT EXISTS ix_cash_entries_host_occurred_desc ON cash_entries(host_id, occurred_at DESC, id DESC)");
         mvc.perform(get("/api/v1/cash-ledger").cookie(hostACookie)).andExpect(status().isOk());
 
         long startNs = System.nanoTime();
