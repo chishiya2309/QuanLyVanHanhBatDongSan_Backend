@@ -45,4 +45,21 @@ public class SecurityAuditLog {
     private Instant occurredAt;
 
     protected SecurityAuditLog() {}
+
+    public static SecurityAuditLog create(UUID actorAccountId, String actorRole, UUID hostId,
+                                          UUID customerId, String resourceType, UUID resourceId,
+                                          String eventType, String detail, Instant occurredAt) {
+        var log = new SecurityAuditLog();
+        log.id = UUID.randomUUID();
+        log.actorAccountId = actorAccountId;
+        log.actorRole = actorRole;
+        log.hostId = hostId;
+        log.customerId = customerId;
+        log.resourceType = resourceType;
+        log.resourceId = resourceId;
+        log.eventType = eventType;
+        log.detail = detail != null && detail.length() > 500 ? detail.substring(0, 500) : detail;
+        log.occurredAt = occurredAt;
+        return log;
+    }
 }
