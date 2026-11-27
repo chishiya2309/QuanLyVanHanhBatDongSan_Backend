@@ -1,0 +1,27 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.CashEntry;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface CashEntryJpaRepository extends JpaRepository<CashEntry, UUID>, JpaSpecificationExecutor<CashEntry> {
+    boolean existsByHostId(UUID hostId);
+
+    Optional<CashEntry> findByIdAndHostId(UUID id, UUID hostId);
+
+    List<CashEntry> findByHostIdAndTransferIdOrderByDirectionAsc(UUID hostId, UUID transferId);
+
+    Optional<CashEntry> findFirstByHostIdAndAdjustsIdAndCorrectionKind(UUID hostId, UUID adjustsId, String correctionKind);
+
+    @Query("""
+            SELECT COUNT(c) > 0 FROM FundingCashEntry c
+            WHERE c.hostId = :hostId AND c.adjustsId = :entryId AND c.correctionKind = 'REVERSAL'
+            """)
+    boolean isEntryReversed(@Param("hostId") UUID hostId, @Param("entryId") UUID entryId);
+}
