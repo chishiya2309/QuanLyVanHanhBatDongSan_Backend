@@ -77,13 +77,13 @@ public class CashLedgerRepository {
                     JOIN buildings b ON b.id=f.building_id JOIN areas a ON a.id=b.area_id
                     WHERE a.host_id=:host AND r.id=:id
                     """, host, room);
-            actual = new Scope((UUID) row[0], (UUID) row[1], room);
+            actual = new Scope(toUuid(row[0]), toUuid(row[1]), room);
         } else if (building != null) {
             var row = first("""
                     SELECT a.id,b.id FROM buildings b JOIN areas a ON a.id=b.area_id
                     WHERE a.host_id=:host AND b.id=:id
                     """, host, building);
-            actual = new Scope((UUID) row[0], building, null);
+            actual = new Scope(toUuid(row[0]), building, null);
         } else if (area != null) {
             if (entities.createNativeQuery("SELECT id FROM areas WHERE host_id=:host AND id=:id")
                     .setParameter("host", host).setParameter("id", area).getResultList().isEmpty()) {
@@ -95,6 +95,16 @@ public class CashLedgerRepository {
             throw new BadRequestException("Bộ lọc bất động sản không nhất quán.");
         }
         return actual;
+    }
+
+    private static UUID toUuid(Object value) {
+        if (value == null) return null;
+        if (value instanceof UUID u) return u;
+        if (value instanceof byte[] bytes && bytes.length == 16) {
+            var bb = java.nio.ByteBuffer.wrap(bytes);
+            return new UUID(bb.getLong(), bb.getLong());
+        }
+        return UUID.fromString(value.toString());
     }
 
     public record ReportLabels(String businessName, String area, String building, String room, String source) {}

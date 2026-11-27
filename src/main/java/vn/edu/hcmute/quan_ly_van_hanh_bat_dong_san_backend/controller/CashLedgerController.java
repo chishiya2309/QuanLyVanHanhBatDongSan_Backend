@@ -16,9 +16,14 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.Fi
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CashLedgerDetailResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CashLedgerPage;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ManualCashDtos.ManualCashConfirmationResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ManualCashDtos.ManualCashInitResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ManualCashDtos.StagedAttachmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.FundingAccess;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashLedgerQueryService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashLedgerService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ManualCashService;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -31,6 +36,7 @@ import java.util.UUID;
 public class CashLedgerController {
     private final CashLedgerService entries;
     private final CashLedgerQueryService queryService;
+    private final ManualCashService manualCashService;
     private final FundingAccess access;
 
     public record Confirmation(UUID entryId) {}
@@ -98,10 +104,71 @@ public class CashLedgerController {
         return confirmed(entries.refundDeposit(key, id, request));
     }
 
+    @GetMapping("/manual/init")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Khởi tạo biểu mẫu ghi nhận thu chi thủ công (UC57)")
+    public ResponseEntity<ApiResponse<ManualCashInitResponse>> initManualForm() {
+        var data = manualCashService.initManualForm(access.requireHost());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Đã khởi tạo biểu mẫu thu chi thủ công.", data));
+    }
+
+    @PostMapping(value = "/manual/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @io.swagger.v3.oas.annotations.Operation(summary = "Tải lên tệp chứng từ tạm để xem trước (UC57)")
+    public ResponseEntity<ApiResponse<List<StagedAttachmentResponse>>> stageManualAttachments(
+            @RequestPart("files") List<MultipartFile> files) {
+        var data = manualCashService.stageAttachments(access.requireHost(), files);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Đã tải lên chứng từ tạm.", data));
+    }
+
+    @GetMapping("/manual/attachments/{tempId}/preview")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Xem trước tệp chứng từ tạm (UC57)")
+    public ResponseEntity<Resource> previewManualAttachment(@PathVariable UUID tempId) {
+        var file = manualCashService.previewStagedAttachment(access.requireHost(), tempId);
+        ContentDisposition disposition = ContentDisposition.inline()
+                .filename(file.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .contentLength(file.fileSize())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(file.resource());
+    }
+
+    @DeleteMapping("/manual/attachments/{tempId}")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Xóa một tệp chứng từ tạm khi gỡ khỏi biểu mẫu (UC57)")
+    public ResponseEntity<ApiResponse<Void>> discardManualAttachment(@PathVariable UUID tempId) {
+        manualCashService.discardStagedAttachments(access.requireHost(), List.of(tempId));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Đã xóa tệp chứng từ tạm.", null));
+    }
+
+    @DeleteMapping("/manual/attachments")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Dọn dẹp danh sách tệp chứng từ tạm khi hủy thao tác (UC57)")
+    public ResponseEntity<ApiResponse<Void>> discardManualAttachments(@RequestBody List<UUID> tempIds) {
+        manualCashService.discardStagedAttachments(access.requireHost(), tempIds);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Đã dọn dẹp chứng từ tạm.", null));
+    }
+
     @PostMapping("/manual")
-    public ApiResponse<Confirmation> manual(@RequestHeader(value = "Idempotency-Key", required = false) String key,
+    @io.swagger.v3.oas.annotations.Operation(summary = "Ghi nhận giao dịch thu chi thủ công (UC57)")
+    public ResponseEntity<ApiResponse<ManualCashConfirmationResponse>> manual(
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @Valid @RequestBody Manual request) {
-        return confirmed(entries.manual(key, request));
+        var identity = access.requireHostIdentity();
+        var data = manualCashService.createManualEntry(
+                identity.principal().hostId(),
+                identity.principal().accountId(),
+                key,
+                request
+        );
+        String msg = "IN".equals(data.direction())
+                ? "Ghi nhận giao dịch thu tiền thủ công thành công."
+                : "Ghi nhận giao dịch chi tiền thủ công thành công.";
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, msg, data));
     }
 
     @PostMapping("/transfers")
