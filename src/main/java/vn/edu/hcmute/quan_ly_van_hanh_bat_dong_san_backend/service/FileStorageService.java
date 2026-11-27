@@ -75,7 +75,11 @@ public class FileStorageService {
 
     public byte[] readBytes(String fileKey) {
         try {
-            Path targetPath = Paths.get(baseUploadDir, fileKey).toAbsolutePath().normalize();
+            Path basePath = Paths.get(baseUploadDir).toAbsolutePath().normalize();
+            Path targetPath = basePath.resolve(fileKey).normalize();
+            if (!targetPath.startsWith(basePath)) {
+                throw new SecurityException("Đường dẫn tệp không hợp lệ: " + fileKey);
+            }
             if (!Files.exists(targetPath)) {
                 throw new RuntimeException("Không tìm thấy tệp trong kho lưu trữ: " + fileKey);
             }
@@ -83,6 +87,23 @@ public class FileStorageService {
         } catch (IOException e) {
             log.error("Lỗi khi đọc file {}: {}", fileKey, e.getMessage(), e);
             throw new RuntimeException("Lỗi đọc tệp tin");
+        }
+    }
+
+    public void deleteIfExists(String fileKey) {
+        if (fileKey == null || fileKey.isBlank()) {
+            return;
+        }
+        try {
+            Path basePath = Paths.get(baseUploadDir).toAbsolutePath().normalize();
+            Path targetPath = basePath.resolve(fileKey).normalize();
+            if (!targetPath.startsWith(basePath)) {
+                log.warn("Bỏ qua xóa tệp ngoài thư mục lưu trữ: {}", fileKey);
+                return;
+            }
+            Files.deleteIfExists(targetPath);
+        } catch (IOException e) {
+            log.warn("Không thể xóa tệp tạm {}: {}", fileKey, e.getMessage());
         }
     }
 

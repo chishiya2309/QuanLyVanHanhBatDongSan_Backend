@@ -24,7 +24,7 @@ public class CashLedgerWriteRepository {
         int inserted = request("""
                 INSERT INTO cash_confirmation_requests(host_id,operation,request_key,request_body)
                 VALUES (:host,:operation,:key,cast(:body AS jsonb))
-                ON CONFLICT (host_id,operation,request_key) DO NOTHING
+                ON CONFLICT DO NOTHING
                 """, host, operation, key).setParameter("body", body).executeUpdate();
         if (inserted == 0) {
             List<?> results = request("""
@@ -33,7 +33,7 @@ public class CashLedgerWriteRepository {
                       AND request_body=cast(:body AS jsonb)
                     """, host, operation, key).setParameter("body", body).getResultList();
             if (results.isEmpty()) throw new ConflictException("Idempotency-Key đã được dùng cho yêu cầu khác.");
-            return (UUID) results.getFirst();
+            return toUuid(results.getFirst());
         }
         UUID result = write.get();
         entities.flush();
@@ -82,9 +82,41 @@ public class CashLedgerWriteRepository {
                 .setParameter("host", host).setParameter("id", id).getSingleResult();
     }
 
+    public record ManualCategoryRow(String code, String name, String direction, boolean affectsProfit) {}
+
+    public List<ManualCategoryRow> listActiveManualCategories() {
+        List<?> rows = entities.createNativeQuery("""
+                SELECT code, name, direction, default_affects_profit
+                FROM cash_categories
+                WHERE active = TRUE AND code NOT IN ('DEPOSIT_RECEIPT', 'DEPOSIT_REFUND', 'BUSINESS_REVENUE')
+                ORDER BY direction, name
+                """).getResultList();
+        return rows.stream().map(r -> {
+            var row = (Object[]) r;
+            return new ManualCategoryRow((String) row[0], (String) row[1], (String) row[2], (boolean) row[3]);
+        }).toList();
+    }
+
+    public BigDecimal availableBalance(UUID host, UUID sourceId) {
+        Object result = entities.createNativeQuery("""
+                SELECT COALESCE(SUM(CASE WHEN e.direction = 'IN' THEN e.amount ELSE -e.amount END), 0)
+                FROM cash_entries e
+                LEFT JOIN payments p ON p.id = COALESCE(e.payment_id, e.adjusted_payment_id) AND p.host_id = e.host_id
+                WHERE e.host_id = :host
+                  AND e.source_id = :sourceId
+                  AND e.amount > 0
+                  AND (p.status = 'CONFIRMED'
+                       OR (e.origin <> 'INVOICE_PAYMENT' AND e.payment_id IS NULL AND e.adjusted_payment_id IS NULL))
+                """)
+                .setParameter("host", host)
+                .setParameter("sourceId", sourceId)
+                .getSingleResult();
+        return result == null ? BigDecimal.ZERO : new BigDecimal(result.toString());
+    }
+
     public CashEntry.Classification category(String code) {
         var rows = entities.createNativeQuery("""
-                SELECT direction,default_affects_profit FROM cash_categories WHERE code=:code
+                SELECT direction,default_affects_profit FROM cash_categories WHERE code=:code AND active=TRUE
                 """).setParameter("code", code).getResultList();
         if (rows.isEmpty() || List.of("DEPOSIT_RECEIPT", "DEPOSIT_REFUND").contains(code)) {
             throw new vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException("Danh mục thu chi thủ công không hợp lệ.");
@@ -130,6 +162,16 @@ public class CashLedgerWriteRepository {
     public UUID insert(CashEntry entry) {
         entities.persist(entry);
         return entry.getId();
+    }
+
+    private static UUID toUuid(Object value) {
+        if (value == null) return null;
+        if (value instanceof UUID u) return u;
+        if (value instanceof byte[] bytes && bytes.length == 16) {
+            var bb = java.nio.ByteBuffer.wrap(bytes);
+            return new UUID(bb.getLong(), bb.getLong());
+        }
+        return UUID.fromString(value.toString());
     }
 }
 

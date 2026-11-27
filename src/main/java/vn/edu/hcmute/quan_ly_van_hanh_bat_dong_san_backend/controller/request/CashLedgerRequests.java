@@ -2,6 +2,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
 import jakarta.validation.constraints.*;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public final class CashLedgerRequests {
@@ -12,9 +13,22 @@ public final class CashLedgerRequests {
     public record Payment(@NotNull UUID sourceId, @Positive long amount, @NotNull Method method,
                           @NotNull Instant occurredAt, @Size(max = 500) String note) {}
 
-    public record Manual(@NotNull UUID sourceId, @Positive long amount, @NotNull Method method,
-                         @NotNull Instant occurredAt, @NotBlank @Size(max = 40) String category,
-                         UUID areaId, UUID buildingId, UUID roomId, @Size(max = 500) String note) {}
+    public record Manual(
+            @NotNull UUID sourceId,
+            @NotNull(message = "Số tiền giao dịch phải lớn hơn 0 VND")
+            @Positive(message = "Số tiền giao dịch phải lớn hơn 0 VND")
+            Long amount,
+            @NotNull Method method,
+            @NotNull Instant occurredAt,
+            @NotBlank @Size(max = 40) String category,
+            String direction,
+            UUID areaId,
+            UUID buildingId,
+            UUID roomId,
+            @Size(max = 500) String note,
+            List<UUID> attachmentIds,
+            boolean confirmOverdraft
+    ) {}
 
     public record Transfer(@NotNull UUID fromSourceId, @NotNull UUID toSourceId, @Positive long amount,
                            @NotNull Method method, @NotNull Instant occurredAt, @Size(max = 500) String note) {}
