@@ -15,6 +15,8 @@ public interface CashEntryJpaRepository extends JpaRepository<CashEntry, UUID>, 
 
     Optional<CashEntry> findByIdAndHostId(UUID id, UUID hostId);
 
+    Optional<CashEntry> findByPayment_Id(UUID paymentId);
+
     List<CashEntry> findByHostIdAndTransferIdOrderByDirectionAsc(UUID hostId, UUID transferId);
 
     Optional<CashEntry> findFirstByHostIdAndAdjustsIdAndCorrectionKind(UUID hostId, UUID adjustsId, String correctionKind);

@@ -1,5 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
@@ -43,4 +45,8 @@ public interface CashPaymentRepository extends Repository<Payment, UUID> {
 
     @Query(value = "select exists(select 1 from invoices where id=:id)", nativeQuery = true)
     boolean invoiceExists(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from FundingPayment p where p.id = :id")
+    Optional<Payment> lockById(@Param("id") UUID id);
 }
