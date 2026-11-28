@@ -5,6 +5,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.FundingType;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CashLedgerRequests.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictException;
@@ -40,27 +41,147 @@ public class CashLedgerServiceImpl implements CashLedgerService {
 
     private record Actor(UUID host, UUID account, Instant now) {}
 
+    private enum DepositOperation {
+        DEPOSIT_RECEIPT("DEPOSIT_RECEIPT", false),
+        RENTAL_RECEIPT("DEPOSIT_RECEIPT", false),
+        SETTLEMENT_REFUND("DEPOSIT_REFUND", true),
+        CANCELLED_DEPOSIT_REFUND("DEPOSIT_REFUND", true);
+
+        final String origin;
+        final boolean refund;
+
+        DepositOperation(String origin, boolean refund) {
+            this.origin = origin;
+            this.refund = refund;
+        }
+    }
+
     @Override
     public UUID receiveDeposit(String key, UUID depositId, Payment request) {
-        return confirmDeposit(key, depositId, request, false);
+        return confirmDeposit(key, depositId, request, DepositOperation.DEPOSIT_RECEIPT);
+    }
+
+    @Override
+    public UUID receiveRentalDeposit(String key, UUID rentalContractId, Payment request) {
+        return confirmDeposit(key, rentalContractId, request, DepositOperation.RENTAL_RECEIPT);
     }
 
     @Override
     public UUID refundDeposit(String key, UUID settlementId, Payment request) {
-        return confirmDeposit(key, settlementId, request, true);
+        return confirmDeposit(key, settlementId, request, DepositOperation.SETTLEMENT_REFUND);
     }
 
-    private UUID confirmDeposit(String key, UUID id, Payment request, boolean refund) {
-        String origin = refund ? "DEPOSIT_REFUND" : "DEPOSIT_RECEIPT";
-        return confirm(key, origin, List.of(id, request), actor -> {
-            var obligation = refund ? writer.settlement(actor.host(), id) : writer.deposit(actor.host(), id);
-            checkLimit(actor, id, refund, obligation.limit(), BigDecimal.valueOf(request.amount()));
-            var scope = property(actor, null, null, obligation.roomId());
+    @Override
+    public UUID refundCancelledDeposit(String key, UUID depositId, Payment request) {
+        return confirmDeposit(key, depositId, request, DepositOperation.CANCELLED_DEPOSIT_REFUND);
+    }
+
+    private UUID confirmDeposit(String key, UUID id, Payment request, DepositOperation op) {
+        return confirm(key, op.name(), List.of(id, request), actor -> {
+            if (request.occurredAt().isAfter(actor.now())) {
+                throw new BadRequestException("Thời điểm giao dịch không hợp lệ (không được nằm trong tương lai).");
+            }
+            var target = switch (op) {
+                case DEPOSIT_RECEIPT, CANCELLED_DEPOSIT_REFUND -> writer.depositTarget(actor.host(), id);
+                case RENTAL_RECEIPT -> writer.rentalDepositTarget(actor.host(), id);
+                case SETTLEMENT_REFUND -> writer.settlementTarget(actor.host(), id);
+            };
+            validateDepositTargetStatus(op, target);
+
+            BigDecimal amount = BigDecimal.valueOf(request.amount());
+            BigDecimal limit = computeDepositLimit(actor.host(), id, op, target);
+            BigDecimal alreadyConfirmed = switch (op) {
+                case DEPOSIT_RECEIPT -> writer.confirmedByOrigin(actor.host(), "deposit_id", id, "DEPOSIT_RECEIPT");
+                case RENTAL_RECEIPT -> writer.confirmedByOrigin(actor.host(), "rental_contract_id", id, "DEPOSIT_RECEIPT");
+                case SETTLEMENT_REFUND -> writer.confirmedByOrigin(actor.host(), "settlement_id", id, "DEPOSIT_REFUND");
+                case CANCELLED_DEPOSIT_REFUND -> writer.confirmedByOrigin(actor.host(), "deposit_id", id, "DEPOSIT_REFUND");
+            };
+            if (alreadyConfirmed.add(amount).compareTo(limit) > 0) {
+                throw new ConflictException(op.refund
+                        ? "Tổng thực hoàn vượt số tiền phải hoàn."
+                        : "Tổng thực nhận vượt số tiền cọc yêu cầu.");
+            }
+
             var source = lockSource(actor, request.sourceId(), false);
-            return insert(actor, source, request.amount(), new Classification(refund ? "OUT" : "IN", origin, origin, false),
-                    request.occurredAt(), request.method().name(), scope,
-                    new Links(refund ? null : id, refund ? id : null, null, null, null, null), request.note());
+            validateMethodMatchesSource(request.method(), source);
+            var scope = property(actor, null, null, target.roomId());
+            var classification = writer.depositCategory(op.origin);
+            var links = switch (op) {
+                case DEPOSIT_RECEIPT, CANCELLED_DEPOSIT_REFUND -> new Links(id, null, null, null, null, null, null);
+                case RENTAL_RECEIPT -> new Links(null, id, null, null, null, null, null);
+                case SETTLEMENT_REFUND -> new Links(null, null, id, null, null, null, null);
+            };
+            String note = formatDepositNote(op, target, request.note());
+            UUID entryId = insert(actor, source, request.amount(), classification,
+                    request.occurredAt(), request.method().name(), scope, links, note);
+
+            if (op == DepositOperation.SETTLEMENT_REFUND && alreadyConfirmed.add(amount).compareTo(limit) == 0) {
+                writer.markSettlementSettled(actor.host(), id);
+            }
+            return entryId;
         });
+    }
+
+    private static void validateDepositTargetStatus(DepositOperation op, CashLedgerWriteRepository.DepositTarget target) {
+        switch (op) {
+            case DEPOSIT_RECEIPT -> {
+                if ("CANCELLED".equals(target.status())) {
+                    throw new ConflictException("Hợp đồng đặt cọc đã bị hủy, không thể nhận cọc.");
+                }
+            }
+            case RENTAL_RECEIPT -> {
+                if ("CANCELLED".equals(target.status()) || "TERMINATED".equals(target.status())) {
+                    throw new ConflictException("Hợp đồng thuê không ở trạng thái hợp lệ để nhận cọc.");
+                }
+            }
+            case CANCELLED_DEPOSIT_REFUND -> {
+                if (!"CANCELLED".equals(target.status())) {
+                    throw new ConflictException("Chỉ được hoàn cọc khi hợp đồng đặt cọc đã hủy.");
+                }
+            }
+            case SETTLEMENT_REFUND -> {
+                if (target.limit() == null || target.limit().compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new ConflictException("Biên bản thanh lý không có khoản tiền cọc phải hoàn trả.");
+                }
+            }
+        }
+    }
+
+    private BigDecimal computeDepositLimit(UUID host, UUID id, DepositOperation op,
+                                           CashLedgerWriteRepository.DepositTarget target) {
+        if (op == DepositOperation.CANCELLED_DEPOSIT_REFUND) {
+            return writer.confirmedByOrigin(host, "deposit_id", id, "DEPOSIT_RECEIPT");
+        }
+        return target.limit() != null ? target.limit() : BigDecimal.ZERO;
+    }
+
+    private static void validateMethodMatchesSource(Method method, FundingSource source) {
+        boolean mismatch = (method == Method.CASH && source.getType() != FundingType.CASH)
+                || ((method == Method.BANK_TRANSFER || method == Method.PAYOS) && source.getType() != FundingType.BANK);
+        if (mismatch) {
+            throw new BadRequestException("Phương thức thanh toán không khớp với loại nguồn tiền đã chọn.");
+        }
+    }
+
+    private static String formatDepositNote(DepositOperation op, CashLedgerWriteRepository.DepositTarget target, String userNote) {
+        String action = switch (op) {
+            case DEPOSIT_RECEIPT -> "Thu tiền cọc HĐ đặt cọc";
+            case RENTAL_RECEIPT -> "Thu tiền cọc HĐ thuê";
+            case SETTLEMENT_REFUND -> "Hoàn trả tiền cọc thanh lý HĐ";
+            case CANCELLED_DEPOSIT_REFUND -> "Hoàn trả tiền cọc hủy HĐ đặt cọc";
+        };
+        StringBuilder sb = new StringBuilder(action);
+        if (target.contractNumber() != null && !target.contractNumber().isBlank()) {
+            sb.append(' ').append(target.contractNumber());
+        }
+        if (target.roomName() != null && !target.roomName().isBlank()) {
+            sb.append(" - Phòng ").append(target.roomName());
+        }
+        if (userNote != null && !userNote.isBlank()) {
+            sb.append(": ").append(userNote.trim());
+        }
+        String result = sb.toString();
+        return result.length() > 500 ? result.substring(0, 500) : result;
     }
 
     @Override
@@ -104,11 +225,23 @@ public class CashLedgerServiceImpl implements CashLedgerService {
             }
             var original = originals.getFirst();
             if (original.getDepositId() != null) {
-                var obligation = writer.deposit(actor.host(), original.getDepositId());
-                checkLimit(actor, original.getDepositId(), false, obligation.limit(), difference(request, original));
+                boolean isRefund = "DEPOSIT_REFUND".equals(original.getOrigin());
+                BigDecimal limit = isRefund
+                        ? writer.confirmedByOrigin(actor.host(), "deposit_id", original.getDepositId(), "DEPOSIT_RECEIPT")
+                        : writer.depositTarget(actor.host(), original.getDepositId()).limit();
+                BigDecimal confirmed = writer.confirmedByOrigin(actor.host(), "deposit_id", original.getDepositId(), original.getOrigin());
+                if (confirmed.add(difference(request, original)).compareTo(limit) > 0) {
+                    throw new ConflictException(isRefund ? "Tổng thực hoàn vượt số tiền cọc đã nhận." : "Tổng thực nhận vượt số tiền cọc yêu cầu.");
+                }
+            } else if (original.getRentalContractId() != null) {
+                var target = writer.rentalDepositTarget(actor.host(), original.getRentalContractId());
+                BigDecimal confirmed = writer.confirmedByOrigin(actor.host(), "rental_contract_id", original.getRentalContractId(), "DEPOSIT_RECEIPT");
+                if (confirmed.add(difference(request, original)).compareTo(target.limit()) > 0) {
+                    throw new ConflictException("Tổng thực nhận vượt số tiền cọc yêu cầu.");
+                }
             } else if (original.getSettlementId() != null) {
-                var obligation = writer.settlement(actor.host(), original.getSettlementId());
-                checkLimit(actor, original.getSettlementId(), true, obligation.limit(), difference(request, original));
+                var target = writer.settlementTarget(actor.host(), original.getSettlementId());
+                checkLimit(actor, original.getSettlementId(), true, target.limit(), difference(request, original));
             }
 
             var locked = lockSources(actor, originals.stream().map(e -> e.getSource().getId()).toList(), true);
@@ -138,7 +271,8 @@ public class CashLedgerServiceImpl implements CashLedgerService {
         var classification = new Classification(direction, original.getOrigin(), original.getCategoryCode(),
                 original.isAffectsProfit());
         var property = new Property(original.getAreaId(), original.getBuildingId(), original.getRoomId());
-        var links = new Links(original.getDepositId(), original.getSettlementId(), transfer, original.getId(),
+        var links = new Links(original.getDepositId(), original.getRentalContractId(), original.getSettlementId(),
+                transfer, original.getId(),
                 reversal ? "REVERSAL" : "REPLACEMENT",
                 original.getPayment() == null ? original.getAdjustedPaymentId() : original.getPayment().getId());
         return insert(actor, source, amount, classification, original.getOccurredAt(), original.getMethod(),

@@ -26,4 +26,25 @@ public interface CashEntryJpaRepository extends JpaRepository<CashEntry, UUID>, 
             WHERE c.hostId = :hostId AND c.adjustsId = :entryId AND c.correctionKind = 'REVERSAL'
             """)
     boolean isEntryReversed(@Param("hostId") UUID hostId, @Param("entryId") UUID entryId);
+
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN c.correctionKind = 'REVERSAL' THEN -c.amount ELSE c.amount END), 0)
+            FROM FundingCashEntry c
+            WHERE c.hostId = :hostId AND c.depositId = :depositId AND c.origin = :origin
+            """)
+    long sumDepositAmountByOrigin(@Param("hostId") UUID hostId, @Param("depositId") UUID depositId, @Param("origin") String origin);
+
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN c.correctionKind = 'REVERSAL' THEN -c.amount ELSE c.amount END), 0)
+            FROM FundingCashEntry c
+            WHERE c.hostId = :hostId AND c.rentalContractId = :rentalContractId AND c.origin = 'DEPOSIT_RECEIPT'
+            """)
+    long sumRentalDepositReceipts(@Param("hostId") UUID hostId, @Param("rentalContractId") UUID rentalContractId);
+
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN c.correctionKind = 'REVERSAL' THEN -c.amount ELSE c.amount END), 0)
+            FROM FundingCashEntry c
+            WHERE c.hostId = :hostId AND c.settlementId = :settlementId AND c.origin = 'DEPOSIT_REFUND'
+            """)
+    long sumSettlementRefunds(@Param("hostId") UUID hostId, @Param("settlementId") UUID settlementId);
 }

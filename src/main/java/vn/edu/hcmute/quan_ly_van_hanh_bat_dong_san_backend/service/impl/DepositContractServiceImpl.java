@@ -35,6 +35,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractPar
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.CustomerInfo;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashLedgerService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.DepositContractService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomOccupancyChecker;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomStateSyncService;
@@ -60,6 +61,9 @@ public class DepositContractServiceImpl implements DepositContractService {
 
     @Autowired(required = false)
     private RentalContractRepository rentalContractRepository;
+
+    @Autowired(required = false)
+    private CashLedgerService cashLedgerService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -124,6 +128,15 @@ public class DepositContractServiceImpl implements DepositContractService {
         } catch (Exception e) {
             log.error("Lỗi khi đồng bộ trạng thái phòng khi tạo hợp đồng: {}", e.getMessage(), e);
             throw new PropertyOperationException(DepositContractMessages.SYNC_ROOM_STATE_ERROR, e);
+        }
+
+        if (request.getDepositPayment() != null && cashLedgerService != null) {
+            var dp = request.getDepositPayment();
+            cashLedgerService.receiveDeposit(
+                    dp.resolveIdempotencyKey("DEP-REC", saved.getId()),
+                    saved.getId(),
+                    dp.toPayment()
+            );
         }
 
         log.info("Tạo hợp đồng đặt cọc thành công: contractId={}, contractNumber={}", saved.getId(), contractNumber);
@@ -283,6 +296,15 @@ public class DepositContractServiceImpl implements DepositContractService {
             }
         } else {
             log.info("Hợp đồng id={} ở trạng thái DRAFT, hủy hợp đồng mà không cần hoàn trả trạng thái phòng", id);
+        }
+
+        if (request != null && request.getRefundPayment() != null && cashLedgerService != null) {
+            var rp = request.getRefundPayment();
+            cashLedgerService.refundCancelledDeposit(
+                    rp.resolveIdempotencyKey("DEP-REF", saved.getId()),
+                    saved.getId(),
+                    rp.toPayment()
+            );
         }
 
         log.info("Hủy hợp đồng đặt cọc thành công: id={}, contractNumber={}", saved.getId(), saved.getContractNumber());

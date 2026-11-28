@@ -98,10 +98,28 @@ public class CashLedgerController {
         return confirmed(entries.receiveDeposit(key, id, request));
     }
 
+    @PostMapping("/rental-contracts/{id}/receipts")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Hạch toán nhận tiền cọc cho hợp đồng thuê phòng (UC59)")
+    public ApiResponse<Confirmation> receiveRentalDeposit(
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @PathVariable UUID id,
+            @Valid @RequestBody Payment request) {
+        return confirmed(entries.receiveRentalDeposit(key, id, request));
+    }
+
     @PostMapping("/settlements/{id}/refunds")
     public ApiResponse<Confirmation> refundDeposit(@RequestHeader(value = "Idempotency-Key", required = false) String key,
             @PathVariable UUID id, @Valid @RequestBody Payment request) {
         return confirmed(entries.refundDeposit(key, id, request));
+    }
+
+    @PostMapping("/deposits/{id}/refunds")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Hạch toán hoàn tiền cọc khi hủy hợp đồng đặt cọc (UC59)")
+    public ApiResponse<Confirmation> refundCancelledDeposit(
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @PathVariable UUID id,
+            @Valid @RequestBody Payment request) {
+        return confirmed(entries.refundCancelledDeposit(key, id, request));
     }
 
     @GetMapping("/manual/init")
