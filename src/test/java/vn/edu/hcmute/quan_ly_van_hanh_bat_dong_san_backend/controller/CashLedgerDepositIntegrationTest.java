@@ -74,8 +74,9 @@ class CashLedgerDepositIntegrationTest {
                 "funding_sources", "rooms", "floors", "buildings", "areas", "auth_sessions", "customers", "hosts", "accounts")) {
             jdbc.update("DELETE FROM " + table);
         }
-        jdbc.update("MERGE INTO cash_categories (code, name, direction, default_affects_profit, active) KEY(code) VALUES ('DEPOSIT_RECEIPT', 'Nhận cọc', 'IN', false, true)");
-        jdbc.update("MERGE INTO cash_categories (code, name, direction, default_affects_profit, active) KEY(code) VALUES ('DEPOSIT_REFUND', 'Hoàn cọc', 'OUT', false, true)");
+        jdbc.update("DELETE FROM cash_categories WHERE code IN ('DEPOSIT_RECEIPT', 'DEPOSIT_REFUND')");
+        jdbc.update("INSERT INTO cash_categories (code, name, direction, default_affects_profit, active) VALUES ('DEPOSIT_RECEIPT', 'Nhận cọc', 'IN', false, true)");
+        jdbc.update("INSERT INTO cash_categories (code, name, direction, default_affects_profit, active) VALUES ('DEPOSIT_REFUND', 'Hoàn cọc', 'OUT', false, true)");
 
         UUID accId = UUID.randomUUID();
         Timestamp ts = Timestamp.from(Instant.now());
