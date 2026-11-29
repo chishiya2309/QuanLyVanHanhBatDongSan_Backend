@@ -10,6 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 @Component
@@ -23,11 +24,78 @@ public class NotificationQueueStore {
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    public record CustomerContact(UUID accountId, String email, String fullName) {}
+
     public long countByInvoiceAndType(UUID invoiceId, String type) {
         Number count = (Number) entities.createNativeQuery(
             "select count(*) from notifications where invoice_id = ?1 and type = ?2"
         ).setParameter(1, invoiceId).setParameter(2, type).getSingleResult();
         return count == null ? 0L : count.longValue();
+    }
+
+    public boolean existsByEventKeyOrPaymentId(String eventKey, UUID paymentId) {
+        Number count = (Number) entities.createNativeQuery("""
+            select count(*) from notifications
+            where event_key = ?1 or (?2 is not null and payment_id = ?2)
+            """)
+            .setParameter(1, eventKey)
+            .setParameter(2, paymentId)
+            .getSingleResult();
+        return count != null && count.longValue() > 0L;
+    }
+
+    public CustomerContact findCustomerContact(UUID customerId) {
+        if (customerId == null) {
+            return null;
+        }
+        List<?> rows = entities.createNativeQuery("""
+            select account_id, email, full_name from customers where id = ?1
+            """).setParameter(1, customerId).getResultList();
+        if (rows.isEmpty()) {
+            return null;
+        }
+        Object[] row = (Object[]) rows.getFirst();
+        UUID accountId = row[0] instanceof UUID u ? u : (row[0] != null ? UUID.fromString(row[0].toString()) : null);
+        String email = row[1] != null ? row[1].toString() : null;
+        String fullName = row[2] != null ? row[2].toString() : null;
+        return new CustomerContact(accountId, email, fullName);
+    }
+
+    /**
+     * Runs inside the caller's active transaction (Unit of Work) for atomic commit/rollback with UC44/UC46.
+     */
+    public UUID enqueuePaymentConfirmedInCurrentTx(UUID paymentId,
+                                                   UUID hostId,
+                                                   UUID invoiceId,
+                                                   UUID customerId,
+                                                   UUID accountId,
+                                                   String email,
+                                                   String eventKey,
+                                                   String title,
+                                                   String plainBody,
+                                                   String actionUrl,
+                                                   boolean queueInApp,
+                                                   boolean queueEmail,
+                                                   Instant now) {
+        var event = NotificationEntities.Event.paymentConfirmed(
+            paymentId, hostId, invoiceId, eventKey, title, plainBody, actionUrl, now
+        );
+        entities.persist(event);
+        entities.flush();
+
+        var receipt = new NotificationEntities.Receipt(event, customerId, accountId, null);
+        entities.persist(receipt);
+        entities.flush();
+
+        OffsetDateTime scheduledAt = OffsetDateTime.ofInstant(now, ZoneOffset.UTC);
+        int attemptNo = 1;
+        if (queueInApp) {
+            insertPendingAttempt(receipt.id(), attemptNo++, "IN_APP", null, scheduledAt);
+        }
+        if (queueEmail) {
+            insertPendingAttempt(receipt.id(), attemptNo, "EMAIL", email, scheduledAt);
+        }
+        return receipt.id();
     }
 
     public boolean enqueueIsolated(String type,

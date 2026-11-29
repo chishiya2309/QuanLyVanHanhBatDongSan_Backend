@@ -47,6 +47,13 @@ public final class NotificationEntities {
             return event;
         }
 
+        public static Event paymentConfirmed(UUID paymentId, UUID hostId, UUID invoiceId, String eventKey,
+                                             String title, String body, String actionUrl, Instant now) {
+            var event = of("PAYMENT_CONFIRMED", hostId, invoiceId, eventKey, title, body, actionUrl, now);
+            event.paymentId = paymentId;
+            return event;
+        }
+
         static Event newInvoice(UUID hostId, UUID invoiceId, String eventKey, String title, String body,
                                 String actionUrl, Instant now) {
             return of("NEW_INVOICE", hostId, invoiceId, eventKey, title, body, actionUrl, now);

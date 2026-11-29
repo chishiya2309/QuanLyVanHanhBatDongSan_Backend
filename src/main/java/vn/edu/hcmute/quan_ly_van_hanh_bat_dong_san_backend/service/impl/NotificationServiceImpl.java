@@ -3,10 +3,15 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config.AuthProperties;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.HostNotificationSettings;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.NotificationQueueStore;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentConfirmedContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentReminderContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostNotificationSettingsRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceRepository;
@@ -210,6 +215,59 @@ public class NotificationServiceImpl implements NotificationService {
         log.info("UC62 schedulePaymentReminders({}) hoàn tất: quét={} hóa đơn, tạo={} thông báo (PAYMENT_DUE={}, OVERDUE={}), trùng={}, thiếu liên hệ={}",
             effectiveDate, scanned, totalCreated, paymentDueCreated, overdueCreated, skippedDuplicate, skippedNoContact);
         return new PaymentReminderSummary(effectiveDate, scanned, paymentDueCreated, overdueCreated, skippedDuplicate, skippedNoContact);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    public void onPaymentConfirmed(PaymentConfirmedEvent event) {
+        notifyPaymentConfirmed(event);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public UUID notifyPaymentConfirmed(PaymentConfirmedEvent event) {
+        if (event == null || event.paymentId() == null) {
+            return null;
+        }
+        String eventKey = "PAYMENT_CONFIRMED:" + event.paymentId();
+        // Pre-check before INSERT so PostgreSQL never enters aborted-transaction state on duplicate webhook/retry
+        if (queueStore.existsByEventKeyOrPaymentId(eventKey, event.paymentId())) {
+            log.info("UC63 idempotent skip: thông báo cho paymentId={} đã tồn tại.", event.paymentId());
+            return null;
+        }
+
+        var contact = queueStore.findCustomerContact(event.customerId());
+        var settings = event.hostId() != null
+            ? hostSettingsRepository.getOrDefault(event.hostId())
+            : HostNotificationSettings.defaults(null);
+
+        boolean hasInApp = contact != null && contact.accountId() != null;
+        boolean hasEmail = settings.isEmailEnabled() && contact != null && hasValidEmail(contact.email());
+
+        if (!hasInApp && !hasEmail) {
+            log.warn("UC63 bỏ qua gửi thông báo xác nhận thanh toán cho paymentId={}: khách thuê {} không có Account và Email hợp lệ.",
+                event.paymentId(), event.customerId());
+            return null;
+        }
+
+        String frontendOrigin = authProperties != null ? authProperties.frontendOrigin() : "";
+        var formatted = PaymentConfirmedContentFormatter.format(event, frontendOrigin);
+        Instant now = clock.instant();
+
+        return queueStore.enqueuePaymentConfirmedInCurrentTx(
+            event.paymentId(),
+            event.hostId(),
+            event.invoiceId(),
+            event.customerId(),
+            hasInApp ? contact.accountId() : null,
+            hasEmail ? contact.email().trim() : null,
+            eventKey,
+            formatted.title(),
+            formatted.plainBody(),
+            formatted.actionUrl(),
+            hasInApp,
+            hasEmail,
+            now
+        );
     }
 
     private boolean matchesOverdueFrequencyCap(long overdueDays) {
