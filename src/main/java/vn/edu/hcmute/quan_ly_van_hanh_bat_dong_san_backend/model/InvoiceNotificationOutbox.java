@@ -98,7 +98,9 @@ public class InvoiceNotificationOutbox {
         this.attemptCount = nextAttemptCount;
         this.nextRetryAt = nextRetryAt != null ? nextRetryAt : now;
         this.leaseUntil = null;
-        this.lastError = lastError;
+        this.lastError = (lastError != null && lastError.length() > 255)
+            ? lastError.substring(0, 255)
+            : lastError;
         this.updatedAt = now;
     }
 

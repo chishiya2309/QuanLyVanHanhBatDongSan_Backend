@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
 public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigger {
     private static final Duration LEASE_DURATION = Duration.ofMinutes(2);
     private static final int BATCH_LIMIT = 20;
-    private static final long[] RETRY_BACKOFF_SECONDS = {300L, 900L, 3600L};
+    private static final long[] RETRY_BACKOFF_SECONDS = { 300L, 900L, 3600L };
 
     private final InvoiceNotificationOutboxRepository outboxRepository;
     private final HostNotificationSettingsRepository hostSettingsRepository;
@@ -46,18 +46,18 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
     private final ExecutorService asyncExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     public InvoiceNotificationOutboxWorker(InvoiceNotificationOutboxRepository outboxRepository,
-                                           ObjectProvider<ChannelAdapter> adaptersProvider,
-                                           PlatformTransactionManager transactionManager,
-                                           Clock clock) {
+            ObjectProvider<ChannelAdapter> adaptersProvider,
+            PlatformTransactionManager transactionManager,
+            Clock clock) {
         this(outboxRepository, null, adaptersProvider, transactionManager, clock);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public InvoiceNotificationOutboxWorker(InvoiceNotificationOutboxRepository outboxRepository,
-                                           HostNotificationSettingsRepository hostSettingsRepository,
-                                           ObjectProvider<ChannelAdapter> adaptersProvider,
-                                           PlatformTransactionManager transactionManager,
-                                           Clock clock) {
+            HostNotificationSettingsRepository hostSettingsRepository,
+            ObjectProvider<ChannelAdapter> adaptersProvider,
+            PlatformTransactionManager transactionManager,
+            Clock clock) {
         this.outboxRepository = outboxRepository;
         this.hostSettingsRepository = hostSettingsRepository;
         this.adaptersProvider = adaptersProvider;
@@ -68,7 +68,8 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInvoiceIssued(InvoiceIssuedNotificationEvent event) {
-        if (event == null || event.outboxId() == null) return;
+        if (event == null || event.outboxId() == null)
+            return;
         CompletableFuture.runAsync(() -> {
             try {
                 dispatch(event.outboxId());
@@ -93,13 +94,11 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
         Instant leaseUntil = now.plus(LEASE_DURATION);
         List<UUID> claimed = requiresNewTx.execute(status -> {
             var batch = outboxRepository.findReadyForClaim(now, PageRequest.of(0, BATCH_LIMIT));
-            if (batch != null && !batch.isEmpty()) {
-                batch.forEach(item -> item.markClaimed(leaseUntil, now));
-                return batch.stream().map(InvoiceNotificationOutbox::getId).toList();
-            }
-            return outboxRepository.claimReadyBatch(now, leaseUntil, BATCH_LIMIT);
+            batch.forEach(item -> item.markClaimed(leaseUntil, now));
+            return batch.stream().map(InvoiceNotificationOutbox::getId).toList();
         });
-        if (claimed == null || claimed.isEmpty()) return;
+        if (claimed == null || claimed.isEmpty())
+            return;
         for (UUID id : claimed) {
             try {
                 processClaimed(id);
@@ -114,37 +113,40 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
         Instant now = clock.instant();
         Instant leaseUntil = now.plus(LEASE_DURATION);
         UUID claimed = requiresNewTx.execute(status -> outboxRepository.findSingleForClaim(outboxId, now)
-            .map(item -> {
-                item.markClaimed(leaseUntil, now);
-                return item.getId();
-            })
-            .orElseGet(() -> outboxRepository.claimSingle(outboxId, now, leaseUntil).orElse(null)));
-        if (claimed == null) return;
+                .map(item -> {
+                    item.markClaimed(leaseUntil, now);
+                    return item.getId();
+                }).orElse(null));
+        if (claimed == null)
+            return;
         processClaimed(claimed);
     }
 
     private void processClaimed(UUID outboxId) {
         SnapshotContext context = requiresNewTx.execute(status -> {
             var outbox = outboxRepository.findById(outboxId).orElse(null);
-            if (outbox == null) return null;
+            if (outbox == null)
+                return null;
             var customer = outboxRepository.findCustomerChannels(outbox.getCustomerId()).orElse(null);
             var settings = hostSettingsRepository != null
-                ? hostSettingsRepository.getOrDefault(outbox.getHostId())
-                : HostNotificationSettings.defaults(outbox.getHostId());
+                    ? hostSettingsRepository.getOrDefault(outbox.getHostId())
+                    : HostNotificationSettings.defaults(outbox.getHostId());
             return new SnapshotContext(outbox, customer, settings);
         });
-        if (context == null) return;
+        if (context == null)
+            return;
 
         var outbox = context.outbox();
         var customer = context.customer();
         var hostSettings = context.settings();
         var adapters = adaptersProvider.stream()
-            .collect(Collectors.toMap(ChannelAdapter::channel, Function.identity(), (a, b) -> a));
+                .collect(Collectors.toMap(ChannelAdapter::channel, Function.identity(), (a, b) -> a));
 
         boolean hasInApp = customer != null && customer.getAccountId() != null;
         boolean hasEmail = hostSettings.isEmailEnabled()
-            && customer != null && customer.getEmail() != null && !customer.getEmail().isBlank();
-        var channelStates = new LinkedHashMap<>(outbox.getChannelStates() == null ? Map.of() : outbox.getChannelStates());
+                && customer != null && customer.getEmail() != null && !customer.getEmail().isBlank();
+        var channelStates = new LinkedHashMap<>(
+                outbox.getChannelStates() == null ? Map.of() : outbox.getChannelStates());
 
         if (!hasInApp && !hasEmail) {
             channelStates.put(Channel.IN_APP.name(), ChannelStatus.UNAVAILABLE.name());
@@ -155,22 +157,21 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
                 var fresh = outboxRepository.findById(outboxId).orElse(null);
                 if (fresh != null) {
                     fresh.markAttemptOutcome(Status.NO_CHANNEL, channelStates, fresh.getAttemptCount() + 1,
-                        now, "Khách thuê chưa có tài khoản ứng dụng hoặc email hợp lệ.", now);
+                            now, "Khách thuê chưa có tài khoản ứng dụng hoặc email hợp lệ.", now);
                 }
             });
             return;
         }
 
         var payload = new DeliveryPayload(
-            outbox.getId(),
-            outbox.getInvoiceId(),
-            outbox.getHostId(),
-            outbox.getCustomerId(),
-            customer != null ? customer.getFullName() : null,
-            customer != null ? customer.getEmail() : null,
-            customer != null ? customer.getAccountId() : null,
-            outbox.getPayload()
-        );
+                outbox.getId(),
+                outbox.getInvoiceId(),
+                outbox.getHostId(),
+                outbox.getCustomerId(),
+                customer != null ? customer.getFullName() : null,
+                customer != null ? customer.getEmail() : null,
+                customer != null ? customer.getAccountId() : null,
+                outbox.getPayload());
 
         int succeededCount = 0;
         int failedCount = 0;
@@ -206,10 +207,13 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
                 channelStates.put(channel.name(), ChannelStatus.SUCCEEDED.name());
                 succeededCount++;
             } catch (RuntimeException ex) {
+                log.warn("UC61 channel {} delivery failed for invoice {}: {}", channel, outbox.getInvoiceId(), ex.getMessage());
                 channelStates.put(channel.name(), ChannelStatus.FAILED.name());
                 failedCount++;
-                if (!errors.isEmpty()) errors.append("; ");
-                errors.append(channel.name()).append(": ").append(ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+                if (!errors.isEmpty())
+                    errors.append("; ");
+                errors.append(channel.name()).append(": ")
+                        .append(ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
             }
         }
 
@@ -220,7 +224,8 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
 
         requiresNewTx.executeWithoutResult(tx -> {
             var fresh = outboxRepository.findById(outboxId).orElse(null);
-            if (fresh == null) return;
+            if (fresh == null)
+                return;
             int nextAttempt = fresh.getAttemptCount() + 1;
             int effectiveMaxAttempts = Math.min(fresh.getMaxAttempts(), 4); // 1 initial + up to 3 retries
             Status nextStatus;
@@ -233,7 +238,8 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
                 nextStatus = finalSucceeded > 0 ? Status.PARTIAL_FAILED : Status.FAILED;
             } else {
                 nextStatus = finalSucceeded > 0 ? Status.PARTIAL_FAILED : Status.PENDING;
-                long backoffSeconds = RETRY_BACKOFF_SECONDS[Math.min(nextAttempt - 1, RETRY_BACKOFF_SECONDS.length - 1)];
+                long backoffSeconds = RETRY_BACKOFF_SECONDS[Math.min(nextAttempt - 1,
+                        RETRY_BACKOFF_SECONDS.length - 1)];
                 nextRetry = now.plusSeconds(backoffSeconds);
             }
             fresh.markAttemptOutcome(nextStatus, channelStates, nextAttempt, nextRetry, finalError, now);
@@ -241,6 +247,7 @@ public class InvoiceNotificationOutboxWorker implements InvoiceNotificationTrigg
     }
 
     private record SnapshotContext(InvoiceNotificationOutbox outbox,
-                                   InvoiceNotificationOutboxRepository.CustomerChannels customer,
-                                   HostNotificationSettings settings) {}
+            InvoiceNotificationOutboxRepository.CustomerChannels customer,
+            HostNotificationSettings settings) {
+    }
 }
