@@ -10,12 +10,15 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config.AuthProperties;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.HostNotificationSettings;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.ContractExpiryContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.NotificationQueueStore;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentConfirmedContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentReminderContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostNotificationSettingsRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceRepository.PaymentReminderCandidate;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RentalContractRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RentalContractRepository.ContractExpiryCandidate;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.NotificationService;
 
 import java.time.Clock;
@@ -24,6 +27,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +41,7 @@ public class NotificationServiceImpl implements NotificationService {
     private static final int BATCH_SIZE = 200;
 
     private final InvoiceRepository invoiceRepository;
+    private final RentalContractRepository rentalContractRepository;
     private final HostNotificationSettingsRepository hostSettingsRepository;
     private final NotificationQueueStore queueStore;
     private final AuthProperties authProperties;
@@ -50,8 +55,21 @@ public class NotificationServiceImpl implements NotificationService {
                                    AuthProperties authProperties,
                                    ObjectMapper json,
                                    Clock clock,
+                                   int maxOverdueReminders) {
+        this(invoiceRepository, null, hostSettingsRepository, queueStore, authProperties, json, clock, maxOverdueReminders);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public NotificationServiceImpl(InvoiceRepository invoiceRepository,
+                                   RentalContractRepository rentalContractRepository,
+                                   HostNotificationSettingsRepository hostSettingsRepository,
+                                   NotificationQueueStore queueStore,
+                                   AuthProperties authProperties,
+                                   ObjectMapper json,
+                                   Clock clock,
                                    @Value("${app.notifications.max-overdue-reminders:10}") int maxOverdueReminders) {
         this.invoiceRepository = invoiceRepository;
+        this.rentalContractRepository = rentalContractRepository;
         this.hostSettingsRepository = hostSettingsRepository;
         this.queueStore = queueStore;
         this.authProperties = authProperties;
@@ -215,6 +233,155 @@ public class NotificationServiceImpl implements NotificationService {
         log.info("UC62 schedulePaymentReminders({}) hoàn tất: quét={} hóa đơn, tạo={} thông báo (PAYMENT_DUE={}, OVERDUE={}), trùng={}, thiếu liên hệ={}",
             effectiveDate, scanned, totalCreated, paymentDueCreated, overdueCreated, skippedDuplicate, skippedNoContact);
         return new PaymentReminderSummary(effectiveDate, scanned, paymentDueCreated, overdueCreated, skippedDuplicate, skippedNoContact);
+    }
+
+    @Override
+    public ContractExpirySummary scheduleContractExpiryReminders(LocalDate referenceDate) {
+        LocalDate effectiveDate = referenceDate != null ? referenceDate : LocalDate.now(clock.withZone(VN_ZONE));
+        if (rentalContractRepository == null) {
+            return new ContractExpirySummary(effectiveDate, 0, 0, 0, 0, 0);
+        }
+        Instant now = clock.instant();
+        String frontendOrigin = authProperties != null ? authProperties.frontendOrigin() : "";
+
+        int scanned = 0;
+        int created = 0;
+        int skippedDisabledHost = 0;
+        int skippedDuplicate = 0;
+        int skippedNoContact = 0;
+
+        int offset = 0;
+        while (true) {
+            List<ContractExpiryCandidate> batch = rentalContractRepository.findActiveContractExpiryCandidates(BATCH_SIZE, offset);
+            if (batch == null || batch.isEmpty()) {
+                break;
+            }
+            scanned += batch.size();
+
+            Set<UUID> hostIds = batch.stream()
+                .map(ContractExpiryCandidate::getHostId)
+                .filter(id -> id != null)
+                .collect(Collectors.toSet());
+            Map<UUID, HostNotificationSettings> settingsByHost = loadHostSettingsByIds(hostIds);
+
+            for (ContractExpiryCandidate candidate : batch) {
+                if (candidate.getEndDate() == null) {
+                    continue;
+                }
+                HostNotificationSettings settings = settingsByHost.getOrDefault(
+                    candidate.getHostId(), HostNotificationSettings.defaults(candidate.getHostId())
+                );
+                if (!settings.isContractReminderEnabled()) {
+                    skippedDisabledHost++;
+                    continue;
+                }
+
+                Set<Long> milestones = parseReminderDays(settings.getContractReminderDays());
+                if (milestones.isEmpty()) {
+                    continue;
+                }
+
+                LocalDate effectiveEndDate = resolveEffectiveEndDate(candidate.getEndDate(), candidate.getMaxAmendmentEndDate());
+                long daysUntilExpiry = ChronoUnit.DAYS.between(effectiveDate, effectiveEndDate);
+                if (!milestones.contains(daysUntilExpiry)) {
+                    continue;
+                }
+
+                boolean hasInApp = candidate.getHostAccountId() != null;
+                boolean hasEmail = settings.isEmailEnabled() && hasValidEmail(candidate.getHostEmail());
+                if (!hasInApp && !hasEmail) {
+                    log.warn("UC64 bỏ qua nhắc hợp đồng {}: Host {} không có tài khoản và email hợp lệ.",
+                        candidate.getContractId(), candidate.getHostId());
+                    skippedNoContact++;
+                    continue;
+                }
+
+                String eventKey = "CONTRACT_EXPIRY:" + candidate.getContractId() + ":" + effectiveEndDate + ":" + daysUntilExpiry;
+                var formatted = ContractExpiryContentFormatter.format(
+                    candidate.getContractId(),
+                    candidate.getContractNumber(),
+                    candidate.getRoomCode(),
+                    candidate.getBuildingName(),
+                    candidate.getCustomerFullName(),
+                    effectiveEndDate,
+                    daysUntilExpiry,
+                    candidate.getDepositRequired(),
+                    frontendOrigin
+                );
+
+                boolean inserted = queueStore.enqueueIsolated(
+                    "CONTRACT_EXPIRY",
+                    candidate.getHostId(),
+                    null,
+                    null,
+                    hasInApp ? candidate.getHostAccountId() : null,
+                    hasEmail ? candidate.getHostEmail().trim() : null,
+                    eventKey,
+                    formatted.title(),
+                    formatted.plainBody(),
+                    formatted.actionUrl(),
+                    hasInApp,
+                    hasEmail,
+                    now
+                );
+                if (inserted) {
+                    created++;
+                } else {
+                    skippedDuplicate++;
+                }
+            }
+
+            if (batch.size() < BATCH_SIZE) {
+                break;
+            }
+            offset += BATCH_SIZE;
+        }
+
+        log.info("UC64 scheduleContractExpiryReminders({}) hoàn tất: quét={} hợp đồng, tạo={} thông báo, hostTắt={}, trùng={}, thiếuLiênHệ={}",
+            effectiveDate, scanned, created, skippedDisabledHost, skippedDuplicate, skippedNoContact);
+        return new ContractExpirySummary(effectiveDate, scanned, created, skippedDisabledHost, skippedDuplicate, skippedNoContact);
+    }
+
+    private LocalDate resolveEffectiveEndDate(LocalDate contractEndDate, LocalDate maxAmendmentEndDate) {
+        if (maxAmendmentEndDate != null && maxAmendmentEndDate.isAfter(contractEndDate)) {
+            return maxAmendmentEndDate;
+        }
+        return contractEndDate;
+    }
+
+    private Set<Long> parseReminderDays(String raw) {
+        Set<Long> days = new HashSet<>();
+        if (raw == null || raw.isBlank()) {
+            return days;
+        }
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (!trimmed.isEmpty()) {
+                try {
+                    long val = Long.parseLong(trimmed);
+                    if (val >= 0L) {
+                        days.add(val);
+                    }
+                } catch (NumberFormatException ignored) {
+                    // Ignore malformed milestone entries
+                }
+            }
+        }
+        return days;
+    }
+
+    private Map<UUID, HostNotificationSettings> loadHostSettingsByIds(Set<UUID> hostIds) {
+        Map<UUID, HostNotificationSettings> result = new HashMap<>();
+        if (hostIds == null || hostIds.isEmpty()) {
+            return result;
+        }
+        List<HostNotificationSettings> loaded = hostSettingsRepository.findAllById(hostIds);
+        if (loaded != null) {
+            for (HostNotificationSettings item : loaded) {
+                result.put(item.getHostId(), item);
+            }
+        }
+        return result;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)

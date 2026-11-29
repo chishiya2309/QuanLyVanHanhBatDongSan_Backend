@@ -71,7 +71,7 @@ public final class NotificationEntities {
         @ManyToOne(fetch = FetchType.LAZY, optional = false)
         @JoinColumn(name = "notification_id")
         private Event notification;
-        @Column(nullable = false) private UUID customerId;
+        @Column(name = "customer_id") private UUID customerId;
         @Column(name = "account_id") private UUID accountId;
         private Instant deliveredAt;
         @Column(name = "read_at") private Instant readAt;

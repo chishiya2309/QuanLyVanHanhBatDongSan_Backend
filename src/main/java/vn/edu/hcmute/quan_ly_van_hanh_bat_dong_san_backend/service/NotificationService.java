@@ -39,7 +39,18 @@ public interface NotificationService {
         LocalDate dueDate
     ) {}
 
+    record ContractExpirySummary(
+        LocalDate referenceDate,
+        int scannedContracts,
+        int created,
+        int skippedDisabledHost,
+        int skippedDuplicate,
+        int skippedNoContact
+    ) {}
+
     PaymentReminderSummary schedulePaymentReminders(LocalDate referenceDate);
+
+    ContractExpirySummary scheduleContractExpiryReminders(LocalDate referenceDate);
 
     UUID notifyPaymentConfirmed(PaymentConfirmedEvent event);
 }
