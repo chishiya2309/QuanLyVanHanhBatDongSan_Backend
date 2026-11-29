@@ -296,4 +296,59 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
         select count(*) > 0 from invoices where payment_reference = :reference and id <> :excludeId
         """, nativeQuery = true)
     boolean existsOtherWithPaymentReference(@Param("reference") String reference, @Param("excludeId") UUID excludeId);
+
+    // --- UC62: Payment Reminder & Overdue Alert Batch Query ---
+
+    interface PaymentReminderCandidate {
+        UUID getInvoiceId();
+        UUID getHostId();
+        UUID getCustomerId();
+        UUID getCustomerAccountId();
+        String getCustomerFullName();
+        String getCustomerEmail();
+        String getInvoiceNumber();
+        LocalDate getDueDate();
+        String getPaymentReference();
+        String getIssuedSnapshot();
+        String getRoomCode();
+        String getBuildingName();
+        long getPaidAmount();
+    }
+
+    @Query(value = """
+        select i.id as "invoiceId",
+               c.host_id as "hostId",
+               cust.id as "customerId",
+               cust.account_id as "customerAccountId",
+               cust.full_name as "customerFullName",
+               cust.email as "customerEmail",
+               i.number as "invoiceNumber",
+               i.due_date as "dueDate",
+               i.payment_reference as "paymentReference",
+               cast(i.issued_snapshot as text) as "issuedSnapshot",
+               r.code as "roomCode",
+               b.name as "buildingName",
+               coalesce((
+                   select sum(pay.amount)
+                   from payments pay
+                   where pay.invoice_id = i.id
+                     and pay.host_id = c.host_id
+                     and pay.status = 'CONFIRMED'
+               ), 0) as "paidAmount"
+        from invoices i
+        join billing_periods p on p.id = i.period_id
+        join room_tenancies t on t.id = p.tenancy_id
+        join contracts c on c.id = t.rental_contract_id
+        join rental_contracts rc on rc.id = c.id
+        join customers cust on cust.id = c.customer_id
+        join rooms r on r.id = t.room_id
+        join floors f on f.id = r.floor_id
+        join buildings b on b.id = f.building_id
+        where i.lifecycle = 'ISSUED'
+          and i.due_date is not null
+          and rc.status = 'ACTIVE'
+        order by i.id asc
+        limit :limit offset :offset
+        """, nativeQuery = true)
+    List<PaymentReminderCandidate> findPaymentReminderCandidates(@Param("limit") int limit, @Param("offset") int offset);
 }

@@ -74,7 +74,7 @@ public class PaymentNotifications {
                 select a.receipt_id,a.attempt_no from notification_delivery_attempts a
                 join notification_receipts r on r.id=a.receipt_id
                 join customers c on c.id=r.customer_id
-                where c.account_id is not null and r.delivered_at is null
+                where a.channel='IN_APP' and c.account_id is not null and r.delivered_at is null
                     and ((a.status='PENDING' and a.scheduled_at<=now())
                         or (a.status='RUNNING' and a.lease_until<=now()))
                 order by a.scheduled_at,a.receipt_id limit 20 for update of a skip locked

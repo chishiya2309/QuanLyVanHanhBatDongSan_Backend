@@ -28,3 +28,10 @@ openapi:
     version: 1.0.0
     server: http://localhost:${server.port}
     api-docs: backend-service
+
+app:
+  notifications:
+    daily-reminder-cron: "-"
+    daily-reminder:
+      enabled: false
+    email-dispatch-cron: "-"

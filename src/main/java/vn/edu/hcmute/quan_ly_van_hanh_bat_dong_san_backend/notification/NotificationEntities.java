@@ -4,12 +4,12 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 
-final class NotificationEntities {
+public final class NotificationEntities {
     private NotificationEntities() {}
 
     @Entity(name = "PaymentNotification")
     @Table(name = "notifications")
-    static class Event {
+    public static class Event {
         @Id private UUID id;
         @Column(name = "payment_id") private UUID paymentId;
         @Column(name = "host_id") private UUID hostId;
@@ -32,14 +32,14 @@ final class NotificationEntities {
             this.createdAt = now;
         }
 
-        static Event newInvoice(UUID hostId, UUID invoiceId, String eventKey, String title, String body,
-                                String actionUrl, Instant now) {
+        public static Event of(String type, UUID hostId, UUID invoiceId, String eventKey,
+                               String title, String body, String actionUrl, Instant now) {
             var event = new Event();
             event.id = UUID.randomUUID();
             event.hostId = hostId;
             event.invoiceId = invoiceId;
             event.eventKey = eventKey;
-            event.type = "NEW_INVOICE";
+            event.type = type;
             event.title = title;
             event.body = body;
             event.actionUrl = actionUrl;
@@ -47,14 +47,19 @@ final class NotificationEntities {
             return event;
         }
 
-        UUID id() {
+        static Event newInvoice(UUID hostId, UUID invoiceId, String eventKey, String title, String body,
+                                String actionUrl, Instant now) {
+            return of("NEW_INVOICE", hostId, invoiceId, eventKey, title, body, actionUrl, now);
+        }
+
+        public UUID id() {
             return id;
         }
     }
 
     @Entity(name = "PaymentNotificationReceipt")
     @Table(name = "notification_receipts")
-    static class Receipt {
+    public static class Receipt {
         @Id private UUID id;
         @ManyToOne(fetch = FetchType.LAZY, optional = false)
         @JoinColumn(name = "notification_id")
@@ -72,7 +77,7 @@ final class NotificationEntities {
             this.customerId = customerId;
         }
 
-        Receipt(Event notification, UUID customerId, UUID accountId, Instant deliveredAt) {
+        public Receipt(Event notification, UUID customerId, UUID accountId, Instant deliveredAt) {
             this.id = UUID.randomUUID();
             this.notification = notification;
             this.customerId = customerId;
@@ -80,7 +85,7 @@ final class NotificationEntities {
             this.deliveredAt = deliveredAt;
         }
 
-        UUID id() {
+        public UUID id() {
             return id;
         }
     }
