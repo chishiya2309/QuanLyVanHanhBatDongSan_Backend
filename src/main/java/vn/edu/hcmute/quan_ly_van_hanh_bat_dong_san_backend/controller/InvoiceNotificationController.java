@@ -1,6 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -38,11 +38,11 @@ public class InvoiceNotificationController {
     private final Clock clock;
 
     public record InvoiceNotificationDispatchResponse(
-        UUID outboxId,
-        UUID invoiceId,
-        List<String> channelsQueued,
-        String status
-    ) {}
+            UUID outboxId,
+            UUID invoiceId,
+            List<String> channelsQueued,
+            String status) {
+    }
 
     @PostMapping("/api/v1/invoices/{invoiceId}/send-notification")
     @PreAuthorize("hasRole('HOST')")
@@ -53,22 +53,22 @@ public class InvoiceNotificationController {
         var ctx = invoiceRepository.findIssuanceContext(invoiceId, actor.hostId()).orElse(null);
         if (ctx == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(new ApiResponse<>(404, "INVOICE_NOT_FOUND", null));
+                    .body(new ApiResponse<>(404, "INVOICE_NOT_FOUND", null));
         }
         if (!"ISSUED".equals(ctx.getLifecycle())) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(new ApiResponse<>(409, "INVOICE_NOT_ISSUED_CANNOT_NOTIFY", null));
+                    .body(new ApiResponse<>(409, "INVOICE_NOT_ISSUED_CANNOT_NOTIFY", null));
         }
 
         var customer = outboxRepository.findCustomerChannels(ctx.getCustomerId()).orElse(null);
         var settings = hostSettingsRepository.getOrDefault(actor.hostId());
         boolean hasInApp = customer != null && customer.getAccountId() != null;
         boolean hasEmail = settings.isEmailEnabled()
-            && customer != null && customer.getEmail() != null && !customer.getEmail().isBlank();
+                && customer != null && customer.getEmail() != null && !customer.getEmail().isBlank();
 
         if (!hasInApp && !hasEmail) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new ApiResponse<>(400, "NOTIFICATION_NO_CONTACT_DESTINATION", null));
+                    .body(new ApiResponse<>(400, "NOTIFICATION_NO_CONTACT_DESTINATION", null));
         }
 
         long total = extractIssuedTotal(ctx.getIssuedSnapshot());
@@ -95,7 +95,8 @@ public class InvoiceNotificationController {
             existing.resetForManualResend(payload, now);
             outboxId = existing.getId();
         } else {
-            var created = InvoiceNotificationOutbox.newInvoice(invoiceId, actor.hostId(), ctx.getCustomerId(), payload, now);
+            var created = InvoiceNotificationOutbox.newInvoice(invoiceId, actor.hostId(), ctx.getCustomerId(), payload,
+                    now);
             outboxRepository.save(created);
             outboxId = created.getId();
         }
@@ -103,14 +104,15 @@ public class InvoiceNotificationController {
         events.publishEvent(new InvoiceIssuedNotificationEvent(outboxId));
 
         List<String> channels = new ArrayList<>();
-        if (hasInApp) channels.add("IN_APP");
-        if (hasEmail) channels.add("EMAIL");
+        if (hasInApp)
+            channels.add("IN_APP");
+        if (hasEmail)
+            channels.add("EMAIL");
 
         return ResponseEntity.ok(new ApiResponse<>(
-            200,
-            "Đã đưa thông báo hóa đơn vào hàng đợi chuyển phát.",
-            new InvoiceNotificationDispatchResponse(outboxId, invoiceId, channels, "PENDING")
-        ));
+                200,
+                "Đã đưa thông báo hóa đơn vào hàng đợi chuyển phát.",
+                new InvoiceNotificationDispatchResponse(outboxId, invoiceId, channels, "PENDING")));
     }
 
     private long extractIssuedTotal(String issuedSnapshot) {
