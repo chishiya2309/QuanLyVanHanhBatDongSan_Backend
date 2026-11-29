@@ -101,4 +101,23 @@ public class InvoiceNotificationOutbox {
         this.lastError = lastError;
         this.updatedAt = now;
     }
+
+    public void markClaimed(Instant leaseUntil, Instant now) {
+        this.status = Status.PROCESSING;
+        this.leaseUntil = leaseUntil;
+        this.updatedAt = now;
+    }
+
+    public void resetForManualResend(Map<String, Object> refreshedPayload, Instant now) {
+        if (refreshedPayload != null && !refreshedPayload.isEmpty()) {
+            this.payload = new LinkedHashMap<>(refreshedPayload);
+        }
+        this.status = Status.PENDING;
+        this.channelStates = new LinkedHashMap<>();
+        this.attemptCount = 0;
+        this.nextRetryAt = now;
+        this.leaseUntil = null;
+        this.lastError = null;
+        this.updatedAt = now;
+    }
 }

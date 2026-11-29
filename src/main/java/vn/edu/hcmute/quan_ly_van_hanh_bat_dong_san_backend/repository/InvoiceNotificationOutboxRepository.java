@@ -1,8 +1,13 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
 
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.InvoiceNotificationOutbox;
 
@@ -80,6 +85,31 @@ public interface InvoiceNotificationOutboxRepository extends JpaRepository<Invoi
     Optional<UUID> claimSingle(@Param("id") UUID id,
                                @Param("now") Instant now,
                                @Param("leaseUntil") Instant leaseUntil);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints({@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2")})
+    @Query("""
+        select o from InvoiceNotificationOutbox o
+        where (o.status in (vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.InvoiceNotificationOutbox$Status.PENDING,
+                            vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.InvoiceNotificationOutbox$Status.PARTIAL_FAILED)
+               and o.nextRetryAt <= :now)
+           or (o.status = vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.InvoiceNotificationOutbox$Status.PROCESSING
+               and (o.leaseUntil is null or o.leaseUntil <= :now))
+        order by o.nextRetryAt asc, o.createdAt asc
+        """)
+    List<InvoiceNotificationOutbox> findReadyForClaim(@Param("now") Instant now, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints({@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2")})
+    @Query("""
+        select o from InvoiceNotificationOutbox o
+        where o.id = :id
+          and (o.status in (vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.InvoiceNotificationOutbox$Status.PENDING,
+                            vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.InvoiceNotificationOutbox$Status.PARTIAL_FAILED)
+               or (o.status = vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.InvoiceNotificationOutbox$Status.PROCESSING
+                   and (o.leaseUntil is null or o.leaseUntil <= :now)))
+        """)
+    Optional<InvoiceNotificationOutbox> findSingleForClaim(@Param("id") UUID id, @Param("now") Instant now);
 
     @Query(value = """
         select c.account_id as "accountId", c.email as "email", c.full_name as "fullName"
