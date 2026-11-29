@@ -3,9 +3,9 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -46,7 +46,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class DepositContractServiceImpl implements DepositContractService {
 
@@ -58,12 +57,45 @@ public class DepositContractServiceImpl implements DepositContractService {
     private final AccountRepository accountRepository;
     private final RoomStateSyncService roomStateSyncService;
     private final RoomOccupancyChecker roomOccupancyChecker;
+    private final RentalContractRepository rentalContractRepository;
+    private final CashLedgerService cashLedgerService;
 
-    @Autowired(required = false)
-    private RentalContractRepository rentalContractRepository;
+    public DepositContractServiceImpl(
+            DepositContractRepository depositContractRepository,
+            ContractRepository contractRepository,
+            RoomRepository roomRepository,
+            CustomerRepository customerRepository,
+            HostRepository hostRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            RoomOccupancyChecker roomOccupancyChecker) {
+        this(depositContractRepository, contractRepository, roomRepository, customerRepository,
+                hostRepository, accountRepository, roomStateSyncService, roomOccupancyChecker, null, null);
+    }
 
-    @Autowired(required = false)
-    private CashLedgerService cashLedgerService;
+    @Autowired
+    public DepositContractServiceImpl(
+            DepositContractRepository depositContractRepository,
+            ContractRepository contractRepository,
+            RoomRepository roomRepository,
+            CustomerRepository customerRepository,
+            HostRepository hostRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            RoomOccupancyChecker roomOccupancyChecker,
+            @Nullable RentalContractRepository rentalContractRepository,
+            @Nullable CashLedgerService cashLedgerService) {
+        this.depositContractRepository = depositContractRepository;
+        this.contractRepository = contractRepository;
+        this.roomRepository = roomRepository;
+        this.customerRepository = customerRepository;
+        this.hostRepository = hostRepository;
+        this.accountRepository = accountRepository;
+        this.roomStateSyncService = roomStateSyncService;
+        this.roomOccupancyChecker = roomOccupancyChecker;
+        this.rentalContractRepository = rentalContractRepository;
+        this.cashLedgerService = cashLedgerService;
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
