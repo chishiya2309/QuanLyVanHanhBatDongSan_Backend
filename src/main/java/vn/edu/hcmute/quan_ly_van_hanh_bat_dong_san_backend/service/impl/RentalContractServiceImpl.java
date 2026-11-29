@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,9 +72,7 @@ public class RentalContractServiceImpl implements RentalContractService {
     private final RoomTenancyRepository roomTenancyRepository;
     private final TerminationRecordRepository terminationRecordRepository;
     private final SettlementFinanceSyncService settlementFinanceSyncService;
-
-    @Autowired(required = false)
-    private CashLedgerService cashLedgerService;
+    private final CashLedgerService cashLedgerService;
 
     @Autowired
     public RentalContractServiceImpl(
@@ -89,7 +88,8 @@ public class RentalContractServiceImpl implements RentalContractService {
             AmendmentRepository amendmentRepository,
             RoomTenancyRepository roomTenancyRepository,
             TerminationRecordRepository terminationRecordRepository,
-            SettlementFinanceSyncService settlementFinanceSyncService) {
+            SettlementFinanceSyncService settlementFinanceSyncService,
+            @Nullable CashLedgerService cashLedgerService) {
         this.rentalContractRepository = rentalContractRepository;
         this.depositContractRepository = depositContractRepository;
         this.roomRepository = roomRepository;
@@ -103,6 +103,26 @@ public class RentalContractServiceImpl implements RentalContractService {
         this.roomTenancyRepository = roomTenancyRepository;
         this.terminationRecordRepository = terminationRecordRepository;
         this.settlementFinanceSyncService = settlementFinanceSyncService;
+        this.cashLedgerService = cashLedgerService;
+    }
+
+    public RentalContractServiceImpl(
+            RentalContractRepository rentalContractRepository,
+            DepositContractRepository depositContractRepository,
+            RoomRepository roomRepository,
+            ContractRepository contractRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            HostRepository hostRepository,
+            CustomerRepository customerRepository,
+            RoomOccupancyChecker roomOccupancyChecker,
+            AmendmentRepository amendmentRepository,
+            RoomTenancyRepository roomTenancyRepository,
+            TerminationRecordRepository terminationRecordRepository,
+            SettlementFinanceSyncService settlementFinanceSyncService) {
+        this(rentalContractRepository, depositContractRepository, roomRepository, contractRepository, accountRepository,
+                roomStateSyncService, hostRepository, customerRepository, roomOccupancyChecker, amendmentRepository,
+                roomTenancyRepository, terminationRecordRepository, settlementFinanceSyncService, null);
     }
 
     public RentalContractServiceImpl(
