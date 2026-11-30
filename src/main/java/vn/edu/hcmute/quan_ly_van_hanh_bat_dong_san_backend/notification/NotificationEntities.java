@@ -17,7 +17,7 @@ public final class NotificationEntities {
         @Column(name = "event_key", length = 255) private String eventKey;
         @Column(name = "action_url", length = 500) private String actionUrl;
         @Column(nullable = false, length = 40) private String type;
-        @Column(nullable = false, length = 150) private String title;
+        @Column(nullable = false, length = 255) private String title;
         @Column(nullable = false, columnDefinition = "text") private String body;
         @Column(nullable = false) private Instant createdAt;
 

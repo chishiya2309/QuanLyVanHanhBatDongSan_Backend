@@ -9,10 +9,14 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config.AuthProperties;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ManualNotificationException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.HostNotificationSettings;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.BillingDueContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.ContractExpiryContentFormatter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.ManualNotificationSanitizer;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.NotificationQueueStore;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.NotificationQueueStore.ManualRecipientDispatch;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.NotificationQueueStore.UniqueRecipient;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentConfirmedContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentReminderContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostNotificationSettingsRepository;
@@ -29,8 +33,10 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -551,6 +557,121 @@ public class NotificationServiceImpl implements NotificationService {
             }
         }
         return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ManualNotificationPreviewResult previewManual(UUID hostId, RecipientTarget target) {
+        var resolved = resolveManualRecipients(hostId, target);
+        List<RecipientSummary> summaries = resolved.deliverable().stream()
+            .map(d -> new RecipientSummary(
+                d.customerId(),
+                resolved.names().getOrDefault(d.customerId(), ""),
+                d.queueEmail() ? d.email() : null,
+                d.queueInApp(),
+                d.queueEmail()
+            ))
+            .toList();
+        return new ManualNotificationPreviewResult(summaries.size(), resolved.skippedNoContact(), summaries);
+    }
+
+    @Override
+    @Transactional
+    public ManualNotificationSendResult manual(UUID hostId, RecipientTarget target, String title, String body) {
+        if (title == null || title.isBlank() || title.length() > 255
+                || body == null || body.isBlank() || body.length() > 5000) {
+            throw ManualNotificationException.contentInvalid("Tiêu đề hoặc nội dung thông báo không hợp lệ.");
+        }
+        String sanitizedTitle = ManualNotificationSanitizer.sanitizeTitle(title);
+        String sanitizedBody = ManualNotificationSanitizer.sanitizeBody(body);
+        if (sanitizedTitle.isBlank() || sanitizedBody.isBlank()) {
+            throw ManualNotificationException.contentInvalid("Tiêu đề hoặc nội dung thông báo không hợp lệ.");
+        }
+
+        var resolved = resolveManualRecipients(hostId, target);
+        if (resolved.deliverable().isEmpty()) {
+            throw ManualNotificationException.recipientsEmpty();
+        }
+
+        Instant now = clock.instant();
+        UUID notificationId = queueStore.enqueueManualNotification(
+            hostId, sanitizedTitle, sanitizedBody, resolved.deliverable(), now
+        );
+        log.info("UC66 manual notification {} created by host {}: recipients={}, skippedNoContact={}",
+            notificationId, hostId, resolved.deliverable().size(), resolved.skippedNoContact());
+        return new ManualNotificationSendResult(notificationId, resolved.deliverable().size(), resolved.skippedNoContact(), now);
+    }
+
+    private record ResolvedManualRecipients(List<ManualRecipientDispatch> deliverable,
+                                            Map<UUID, String> names,
+                                            int skippedNoContact) {}
+
+    private ResolvedManualRecipients resolveManualRecipients(UUID hostId, RecipientTarget target) {
+        if (target == null || target.targetType() == null) {
+            throw ManualNotificationException.contentInvalid("Phạm vi người nhận không hợp lệ.");
+        }
+        RecipientTargetType type = target.targetType();
+        UUID targetId = target.targetId();
+        LocalDate today = LocalDate.now(clock.withZone(VN_ZONE));
+
+        List<UniqueRecipient> raw;
+        switch (type) {
+            case CUSTOMER -> {
+                if (targetId == null || !queueStore.hostOwnsCustomer(hostId, targetId)) {
+                    throw ManualNotificationException.targetNotFound();
+                }
+                raw = queueStore.findActiveRecipientsForCustomer(hostId, targetId);
+            }
+            case ROOM -> {
+                if (targetId == null || !queueStore.hostOwnsRoom(hostId, targetId)) {
+                    throw ManualNotificationException.targetNotFound();
+                }
+                raw = queueStore.findActiveRecipientsForRoom(hostId, targetId, today);
+            }
+            case BUILDING -> {
+                if (targetId == null || !queueStore.hostOwnsBuilding(hostId, targetId)) {
+                    throw ManualNotificationException.targetNotFound();
+                }
+                raw = queueStore.findActiveRecipientsForBuilding(hostId, targetId, today);
+            }
+            case ALL_CUSTOMERS -> raw = queueStore.findActiveRecipientsForAllCustomers(hostId);
+            default -> throw ManualNotificationException.contentInvalid("Phạm vi người nhận không hợp lệ.");
+        }
+
+        // Deduplicate by Customer.id (supports customers without Account who still have valid Email)
+        Map<UUID, UniqueRecipient> uniqueByCustomer = new LinkedHashMap<>();
+        if (raw != null) {
+            for (UniqueRecipient item : raw) {
+                if (item != null && item.customerId() != null) {
+                    uniqueByCustomer.putIfAbsent(item.customerId(), item);
+                }
+            }
+        }
+
+        HostNotificationSettings settings = hostSettingsRepository.getOrDefault(hostId);
+        boolean emailEnabled = settings.isEmailEnabled();
+
+        List<ManualRecipientDispatch> deliverable = new ArrayList<>();
+        Map<UUID, String> names = new HashMap<>();
+        int skippedNoContact = 0;
+
+        for (UniqueRecipient rec : uniqueByCustomer.values()) {
+            boolean hasInApp = rec.accountId() != null;
+            boolean hasEmail = emailEnabled && hasValidEmail(rec.email());
+            if (!hasInApp && !hasEmail) {
+                skippedNoContact++;
+                continue;
+            }
+            names.put(rec.customerId(), rec.fullName() != null ? rec.fullName() : "");
+            deliverable.add(new ManualRecipientDispatch(
+                rec.customerId(),
+                rec.accountId(),
+                hasEmail ? rec.email().trim() : null,
+                hasInApp,
+                hasEmail
+            ));
+        }
+        return new ResolvedManualRecipients(deliverable, names, skippedNoContact);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
