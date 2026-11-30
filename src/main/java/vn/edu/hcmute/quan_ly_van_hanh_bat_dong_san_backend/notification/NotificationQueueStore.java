@@ -33,6 +33,13 @@ public class NotificationQueueStore {
         return count == null ? 0L : count.longValue();
     }
 
+    public boolean existsByEventKey(String eventKey) {
+        Number count = (Number) entities.createNativeQuery(
+            "select count(*) from notifications where event_key = ?1"
+        ).setParameter(1, eventKey).getSingleResult();
+        return count != null && count.longValue() > 0L;
+    }
+
     public boolean existsByEventKeyOrPaymentId(String eventKey, UUID paymentId) {
         Number count = (Number) entities.createNativeQuery("""
             select count(*) from notifications

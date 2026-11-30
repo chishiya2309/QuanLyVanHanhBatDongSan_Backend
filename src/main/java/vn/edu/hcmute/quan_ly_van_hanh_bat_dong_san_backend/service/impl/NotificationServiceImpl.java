@@ -10,6 +10,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.config.AuthProperties;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.HostNotificationSettings;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.BillingDueContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.ContractExpiryContentFormatter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.NotificationQueueStore;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentConfirmedContentFormatter;
@@ -18,12 +19,14 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostNotifi
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceRepository.PaymentReminderCandidate;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RentalContractRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RentalContractRepository.BillingDueCandidate;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.RentalContractRepository.ContractExpiryCandidate;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.NotificationService;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
@@ -340,6 +343,172 @@ public class NotificationServiceImpl implements NotificationService {
         log.info("UC64 scheduleContractExpiryReminders({}) hoàn tất: quét={} hợp đồng, tạo={} thông báo, hostTắt={}, trùng={}, thiếuLiênHệ={}",
             effectiveDate, scanned, created, skippedDisabledHost, skippedDuplicate, skippedNoContact);
         return new ContractExpirySummary(effectiveDate, scanned, created, skippedDisabledHost, skippedDuplicate, skippedNoContact);
+    }
+
+    @Override
+    public BillingDueSummary scheduleBillingDueReminders(LocalDate at) {
+        LocalDate effectiveDate = at != null ? at : LocalDate.now(clock.withZone(VN_ZONE));
+        if (rentalContractRepository == null) {
+            return new BillingDueSummary(effectiveDate, 0, 0, 0, 0, 0, 0, 0);
+        }
+        Instant now = clock.instant();
+        String frontendOrigin = authProperties != null ? authProperties.frontendOrigin() : "";
+
+        int scanned = 0;
+        int createdNewBilling = 0;
+        int createdDraftReview = 0;
+        int skippedIssued = 0;
+        int skippedDisabledHost = 0;
+        int skippedDuplicate = 0;
+        int skippedNoContact = 0;
+
+        int offset = 0;
+        while (true) {
+            List<BillingDueCandidate> batch = rentalContractRepository.findActiveBillingDueCandidates(effectiveDate, BATCH_SIZE, offset);
+            if (batch == null || batch.isEmpty()) {
+                break;
+            }
+            scanned += batch.size();
+
+            Set<UUID> hostIds = batch.stream()
+                .map(BillingDueCandidate::getHostId)
+                .filter(id -> id != null)
+                .collect(Collectors.toSet());
+            Map<UUID, HostNotificationSettings> settingsByHost = loadHostSettingsByIds(hostIds);
+
+            for (BillingDueCandidate candidate : batch) {
+                if (candidate.getStartDate() == null || candidate.getBillingAnchor() == null || candidate.getCycleMonths() == null) {
+                    continue;
+                }
+                HostNotificationSettings settings = settingsByHost.getOrDefault(
+                    candidate.getHostId(), HostNotificationSettings.defaults(candidate.getHostId())
+                );
+                if (!settings.isBillingReminderEnabled()) {
+                    skippedDisabledHost++;
+                    continue;
+                }
+
+                int anchor = Math.max(1, Math.min(31, candidate.getBillingAnchor()));
+                int cycleMonths = Math.max(1, candidate.getCycleMonths());
+                if (!isBillingCycleStart(effectiveDate, candidate.getStartDate(), candidate.getEndDate(), anchor, cycleMonths)) {
+                    continue;
+                }
+
+                LocalDate cycleStart = effectiveDate;
+                LocalDate cycleEnd = computeCycleEnd(cycleStart, candidate.getEndDate(), anchor, cycleMonths);
+
+                var invoiceStatusOpt = rentalContractRepository.findActivePeriodInvoiceStatus(candidate.getContractId(), cycleStart);
+                UUID draftInvoiceId = null;
+                boolean isDraft = false;
+                if (invoiceStatusOpt.isPresent()) {
+                    String lifecycle = invoiceStatusOpt.get().getLifecycle();
+                    if ("ISSUED".equals(lifecycle)) {
+                        skippedIssued++;
+                        continue;
+                    }
+                    if ("DRAFT".equals(lifecycle)) {
+                        isDraft = true;
+                        draftInvoiceId = invoiceStatusOpt.get().getInvoiceId();
+                    }
+                }
+
+                boolean hasInApp = candidate.getHostAccountId() != null;
+                boolean hasEmail = settings.isEmailEnabled() && hasValidEmail(candidate.getHostEmail());
+                if (!hasInApp && !hasEmail) {
+                    log.warn("UC65 bỏ qua nhắc lập hóa đơn hợp đồng {}: Host {} không có tài khoản và email hợp lệ.",
+                        candidate.getContractId(), candidate.getHostId());
+                    skippedNoContact++;
+                    continue;
+                }
+
+                String eventKey = "BILLING_DUE:" + candidate.getContractId() + ":" + cycleStart;
+                if (queueStore.existsByEventKey(eventKey)) {
+                    skippedDuplicate++;
+                    continue;
+                }
+
+                var formatted = isDraft
+                    ? BillingDueContentFormatter.formatDraftReview(
+                        draftInvoiceId,
+                        candidate.getContractNumber(),
+                        candidate.getRoomCode(),
+                        candidate.getBuildingName(),
+                        candidate.getCustomerFullName(),
+                        cycleStart,
+                        cycleEnd,
+                        frontendOrigin
+                    )
+                    : BillingDueContentFormatter.formatNewBilling(
+                        candidate.getContractNumber(),
+                        candidate.getRoomCode(),
+                        candidate.getBuildingName(),
+                        candidate.getCustomerFullName(),
+                        cycleStart,
+                        cycleEnd,
+                        frontendOrigin
+                    );
+
+                boolean inserted = queueStore.enqueueIsolated(
+                    "BILLING_DUE",
+                    candidate.getHostId(),
+                    draftInvoiceId,
+                    null,
+                    hasInApp ? candidate.getHostAccountId() : null,
+                    hasEmail ? candidate.getHostEmail().trim() : null,
+                    eventKey,
+                    formatted.title(),
+                    formatted.plainBody(),
+                    formatted.actionUrl(),
+                    hasInApp,
+                    hasEmail,
+                    now
+                );
+                if (inserted) {
+                    if (isDraft) {
+                        createdDraftReview++;
+                    } else {
+                        createdNewBilling++;
+                    }
+                } else {
+                    skippedDuplicate++;
+                }
+            }
+
+            if (batch.size() < BATCH_SIZE) {
+                break;
+            }
+            offset += BATCH_SIZE;
+        }
+
+        log.info("UC65 scheduleBillingDueReminders({}) hoàn tất: quét={} hợp đồng, tạoMới={}, nhắcNháp={}, bỏQuaIssued={}, hostTắt={}, trùng={}, thiếuLiênHệ={}",
+            effectiveDate, scanned, createdNewBilling, createdDraftReview, skippedIssued, skippedDisabledHost, skippedDuplicate, skippedNoContact);
+        return new BillingDueSummary(effectiveDate, scanned, createdNewBilling, createdDraftReview,
+            skippedIssued, skippedDisabledHost, skippedDuplicate, skippedNoContact);
+    }
+
+    private boolean isBillingCycleStart(LocalDate at, LocalDate startDate, LocalDate endDate, int billingAnchor, int cycleMonths) {
+        if (at.isBefore(startDate)) {
+            return false;
+        }
+        if (endDate != null && at.isAfter(endDate)) {
+            return false;
+        }
+        int normalizedDay = Math.min(billingAnchor, at.lengthOfMonth());
+        if (at.getDayOfMonth() != normalizedDay) {
+            return false;
+        }
+        long monthsBetween = ChronoUnit.MONTHS.between(YearMonth.from(startDate), YearMonth.from(at));
+        return monthsBetween >= 0L && (monthsBetween % cycleMonths == 0L);
+    }
+
+    private LocalDate computeCycleEnd(LocalDate cycleStart, LocalDate contractEndDate, int billingAnchor, int cycleMonths) {
+        YearMonth nextYm = YearMonth.from(cycleStart).plusMonths(cycleMonths);
+        LocalDate nextStart = nextYm.atDay(Math.min(billingAnchor, nextYm.lengthOfMonth()));
+        LocalDate cycleEnd = nextStart.minusDays(1);
+        if (contractEndDate != null && cycleEnd.isAfter(contractEndDate)) {
+            return contractEndDate;
+        }
+        return cycleEnd;
     }
 
     private LocalDate resolveEffectiveEndDate(LocalDate contractEndDate, LocalDate maxAmendmentEndDate) {

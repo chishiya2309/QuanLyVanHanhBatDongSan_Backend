@@ -32,5 +32,10 @@ public class DailyNotificationReminderJob {
         } catch (RuntimeException ex) {
             log.error("DailyNotificationReminderJob (UC64) failed for date {}", referenceDate, ex);
         }
+        try {
+            notificationService.scheduleBillingDueReminders(referenceDate);
+        } catch (RuntimeException ex) {
+            log.error("DailyNotificationReminderJob (UC65) failed for date {}", referenceDate, ex);
+        }
     }
 }
