@@ -69,6 +69,10 @@ class CashLedgerDepositIntegrationTest {
                     active BOOLEAN NOT NULL DEFAULT TRUE
                 )
                 """);
+        jdbc.execute("ALTER TABLE cash_categories ADD COLUMN IF NOT EXISTS default_affects_profit BOOLEAN NOT NULL DEFAULT FALSE");
+        jdbc.execute("ALTER TABLE cash_categories ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE");
+        jdbc.execute("ALTER TABLE cash_categories ADD COLUMN IF NOT EXISTS affects_profit BOOLEAN NOT NULL DEFAULT FALSE");
+        jdbc.execute("ALTER TABLE cash_categories ALTER COLUMN affects_profit SET DEFAULT FALSE");
         for (String table : List.of("cash_confirmation_requests", "cash_entry_attachments", "cash_entries", "payments",
                 "termination_records", "room_tenancies", "rental_contracts", "deposit_contracts", "contracts",
                 "funding_sources", "rooms", "floors", "buildings", "areas", "auth_sessions", "customers", "hosts", "accounts")) {

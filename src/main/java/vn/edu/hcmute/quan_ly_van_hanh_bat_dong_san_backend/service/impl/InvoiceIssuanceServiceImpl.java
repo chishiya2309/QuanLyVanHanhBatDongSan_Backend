@@ -24,6 +24,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.security.
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.security.ProvisionalAccess.Actor;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.FundingPolicyRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.FundingSourceRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostNotificationSettingsRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceIssuanceRequestRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceNotificationOutboxRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceRepository;
@@ -56,6 +57,7 @@ public class InvoiceIssuanceServiceImpl implements InvoiceIssuanceService {
     private final InvoiceRepository invoiceRepository;
     private final InvoiceIssuanceRequestRepository requestRepository;
     private final InvoiceNotificationOutboxRepository outboxRepository;
+    private final HostNotificationSettingsRepository hostNotificationSettingsRepository;
     private final FundingPolicyRepository policyRepository;
     private final FundingSourceRepository fundingSourceRepository;
     private final SupportedBankRepository supportedBankRepository;
@@ -78,9 +80,28 @@ public class InvoiceIssuanceServiceImpl implements InvoiceIssuanceService {
                                       ObjectMapper json,
                                       Clock clock,
                                       PlatformTransactionManager transactionManager) {
+        this(invoiceRepository, requestRepository, outboxRepository, null, policyRepository,
+            fundingSourceRepository, supportedBankRepository, access, drafts, events, json, clock, transactionManager);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public InvoiceIssuanceServiceImpl(InvoiceRepository invoiceRepository,
+                                      InvoiceIssuanceRequestRepository requestRepository,
+                                      InvoiceNotificationOutboxRepository outboxRepository,
+                                      HostNotificationSettingsRepository hostNotificationSettingsRepository,
+                                      FundingPolicyRepository policyRepository,
+                                      FundingSourceRepository fundingSourceRepository,
+                                      SupportedBankRepository supportedBankRepository,
+                                      ProvisionalAccess access,
+                                      InvoiceDraftService drafts,
+                                      ApplicationEventPublisher events,
+                                      ObjectMapper json,
+                                      Clock clock,
+                                      PlatformTransactionManager transactionManager) {
         this.invoiceRepository = invoiceRepository;
         this.requestRepository = requestRepository;
         this.outboxRepository = outboxRepository;
+        this.hostNotificationSettingsRepository = hostNotificationSettingsRepository;
         this.policyRepository = policyRepository;
         this.fundingSourceRepository = fundingSourceRepository;
         this.supportedBankRepository = supportedBankRepository;
@@ -652,7 +673,10 @@ public class InvoiceIssuanceServiceImpl implements InvoiceIssuanceService {
             json.writeValueAsString(nextAudit)
         );
 
-        boolean sendNotification = command.sendNotification() == null || Boolean.TRUE.equals(command.sendNotification());
+        boolean sendNotification = command.sendNotification() != null
+            ? Boolean.TRUE.equals(command.sendNotification())
+            : (hostNotificationSettingsRepository == null
+                || hostNotificationSettingsRepository.getOrDefault(actor.hostId()).isNewInvoiceNotificationEnabled());
         UUID outboxId = null;
         String notificationStatus = "NOT_REQUESTED";
 

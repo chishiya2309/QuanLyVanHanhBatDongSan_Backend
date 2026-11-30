@@ -2,6 +2,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashPaymentService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceCashLedger;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -14,7 +15,6 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.FundingSource;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Payment;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.FundingType;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentNotifications;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.security.ProvisionalAccess;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.InvoiceRequests.Request;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.CashPaymentFailure;
@@ -37,7 +37,7 @@ public class CashPaymentServiceImpl implements CashPaymentService {
     private final EntityManager entities;
     private final ProvisionalAccess access;
     private final InvoiceCashLedger ledger;
-    private final PaymentNotifications notifications;
+    private final NotificationService notificationService;
     private final ObjectMapper json;
     private final Clock clock;
 
@@ -106,9 +106,27 @@ public class CashPaymentServiceImpl implements CashPaymentService {
             invoice.getBuildingId(), invoice.getRoomId()), entryNote, now);
         entities.flush();
         Balance updated = balance(store.invoice(invoiceId, actor.hostId()));
-        UUID receipt = notifications.enqueue(payment.getId(), customer, number, amount, updated.remaining(), now);
+        InvoicePaymentStatus nextStatus = updated.remaining() == 0
+            ? InvoicePaymentStatus.PAID
+            : InvoicePaymentStatus.PARTIALLY_PAID;
+        UUID receipt = notificationService.notifyPaymentConfirmed(new NotificationService.PaymentConfirmedEvent(
+            payment.getId(),
+            invoiceId,
+            actor.hostId(),
+            customer,
+            number,
+            invoice.getRoomCode(),
+            invoice.getBuildingName(),
+            BigDecimal.valueOf(amount),
+            NotificationService.PaymentMethodType.CASH,
+            paidAt,
+            BigDecimal.valueOf(updated.paid()),
+            BigDecimal.valueOf(updated.remaining()),
+            nextStatus,
+            invoice.getDueDate()
+        ));
         var result = new Result(payment.getId(), entry, receipt, amount, paidAt, updated.paid(), updated.remaining(),
-            partial ? InvoicePaymentStatus.PARTIALLY_PAID : InvoicePaymentStatus.PAID);
+            nextStatus);
         store.saveResult(actor.hostId(), key, json.writeValueAsString(result));
         return result;
     }

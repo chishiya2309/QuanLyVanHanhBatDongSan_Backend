@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Payment;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,9 +20,11 @@ public interface CashPaymentRepository extends Repository<Payment, UUID> {
     interface InvoiceContext {
         String getLifecycle();
         String getNumber();
+        LocalDate getDueDate();
         UUID getRoomId();
         String getRoomCode();
         UUID getBuildingId();
+        String getBuildingName();
         UUID getAreaId();
         UUID getCustomerId();
         Long getTotal();
@@ -31,8 +34,8 @@ public interface CashPaymentRepository extends Repository<Payment, UUID> {
     }
 
     @Query(value = """
-        select i.lifecycle, i.number, r.id as "roomId", r.code as "roomCode",
-               b.id as "buildingId", a.id as "areaId", customer.id as "customerId",
+        select i.lifecycle, i.number, i.due_date as "dueDate", r.id as "roomId", r.code as "roomCode",
+               b.id as "buildingId", b.name as "buildingName", a.id as "areaId", customer.id as "customerId",
                cast(i.issued_snapshot->>'total' as bigint) as total, pay.paid,
                policy.allow_cash as "allowCash", source.id as "defaultSourceId"
         """ + CONTEXT + INVOICE + BALANCE + """

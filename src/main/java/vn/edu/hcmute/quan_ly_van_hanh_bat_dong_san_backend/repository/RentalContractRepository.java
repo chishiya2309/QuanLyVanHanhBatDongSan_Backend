@@ -82,4 +82,58 @@ public interface RentalContractRepository
     java.util.List<RentalContract> findActiveContractsByHostIds(
             @Param("hostIds") java.util.Collection<UUID> hostIds,
             @Param("status") RentalStatus status);
+
+    // --- UC64: Contract Expiry Reminder Batch Query ---
+
+    interface ContractExpiryCandidate {
+        UUID getContractId();
+        String getContractNumber();
+        UUID getHostId();
+        UUID getHostAccountId();
+        String getHostEmail();
+        String getHostBusinessName();
+        LocalDate getEndDate();
+        LocalDate getMaxAmendmentEndDate();
+        java.math.BigDecimal getDepositRequired();
+        String getCustomerFullName();
+        String getRoomCode();
+        String getBuildingName();
+    }
+
+    @Query(value = """
+        select rc.id as "contractId",
+               c.contract_number as "contractNumber",
+               c.host_id as "hostId",
+               h.account_id as "hostAccountId",
+               coalesce(nullif(trim(h.business_email), ''), a.login_name) as "hostEmail",
+               h.business_name as "hostBusinessName",
+               rc.end_date as "endDate",
+               (select max(am.new_end_date) from contract_amendments am where am.rental_contract_id = rc.id) as "maxAmendmentEndDate",
+               rc.deposit_required as "depositRequired",
+               cust.full_name as "customerFullName",
+               rt_info.room_code as "roomCode",
+               rt_info.building_name as "buildingName"
+        from rental_contracts rc
+        join contracts c on c.id = rc.id
+        join hosts h on h.id = c.host_id
+        join accounts a on a.id = h.account_id
+        left join customers cust on cust.id = c.customer_id
+        left join lateral (
+            select r.code as room_code, b.name as building_name
+            from room_tenancies t
+            join rooms r on r.id = t.room_id
+            join floors f on f.id = r.floor_id
+            join buildings b on b.id = f.building_id
+            where t.rental_contract_id = rc.id
+            order by t.to_date desc nulls last, t.created_at desc
+            limit 1
+        ) rt_info on true
+        where rc.status = 'ACTIVE'
+          and rc.end_date is not null
+        order by rc.id asc
+        limit :limit offset :offset
+        """, nativeQuery = true)
+    java.util.List<ContractExpiryCandidate> findActiveContractExpiryCandidates(
+            @Param("limit") int limit,
+            @Param("offset") int offset);
 }
