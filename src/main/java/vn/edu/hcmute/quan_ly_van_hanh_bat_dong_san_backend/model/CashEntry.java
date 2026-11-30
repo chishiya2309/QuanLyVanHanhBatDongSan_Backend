@@ -26,6 +26,7 @@ public class CashEntry extends FinancialRecord {
     @Column(name = "confirmed_by", updatable = false) private UUID confirmedBy;
     @Column(length = 30, updatable = false) private String method;
     @Column(name = "deposit_id", updatable = false) private UUID depositId;
+    @Column(name = "rental_contract_id", updatable = false) private UUID rentalContractId;
     @Column(name = "settlement_id", updatable = false) private UUID settlementId;
     @Column(name = "transfer_id", updatable = false) private UUID transferId;
     @Column(name = "adjusts_id", updatable = false) private UUID adjustsId;
@@ -36,7 +37,11 @@ public class CashEntry extends FinancialRecord {
 
     public record Classification(String direction, String origin, String category, boolean affectsProfit) {}
     public record Property(UUID areaId, UUID buildingId, UUID roomId) {}
-    public record Links(UUID depositId, UUID settlementId, UUID transferId, UUID adjustsId, String correctionKind, UUID adjustedPaymentId) {}
+    public record Links(UUID depositId, UUID rentalContractId, UUID settlementId, UUID transferId, UUID adjustsId, String correctionKind, UUID adjustedPaymentId) {
+        public Links(UUID depositId, UUID settlementId, UUID transferId, UUID adjustsId, String correctionKind, UUID adjustedPaymentId) {
+            this(depositId, null, settlementId, transferId, adjustsId, correctionKind, adjustedPaymentId);
+        }
+    }
 
     public CashEntry(UUID host, FundingSource source, long amount, Classification classification,
                      Instant occurredAt, Instant confirmedAt, UUID confirmedBy, String method,
@@ -55,6 +60,7 @@ public class CashEntry extends FinancialRecord {
         this.buildingId = property.buildingId();
         this.roomId = property.roomId();
         this.depositId = links.depositId();
+        this.rentalContractId = links.rentalContractId();
         this.settlementId = links.settlementId();
         this.transferId = links.transferId();
         this.adjustsId = links.adjustsId();

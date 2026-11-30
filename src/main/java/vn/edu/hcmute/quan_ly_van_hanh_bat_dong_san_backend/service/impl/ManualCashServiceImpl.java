@@ -39,9 +39,11 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -87,7 +89,32 @@ public class ManualCashServiceImpl implements ManualCashService {
             throw new BadRequestException("Vui lòng chọn ít nhất một tệp chứng từ để tải lên.");
         }
 
-        record PreparedFile(byte[] bytes, String fileName, String contentType) {}
+        record PreparedFile(byte[] bytes, String fileName, String contentType) {
+            @Override
+            public boolean equals(Object o) {
+                if (this == o) return true;
+                if (!(o instanceof PreparedFile that)) return false;
+                return Arrays.equals(bytes, that.bytes)
+                        && Objects.equals(fileName, that.fileName)
+                        && Objects.equals(contentType, that.contentType);
+            }
+
+            @Override
+            public int hashCode() {
+                int result = Objects.hash(fileName, contentType);
+                result = 31 * result + Arrays.hashCode(bytes);
+                return result;
+            }
+
+            @Override
+            public String toString() {
+                return "PreparedFile["
+                        + "bytes=" + Arrays.toString(bytes)
+                        + ", fileName=" + fileName
+                        + ", contentType=" + contentType
+                        + ']';
+            }
+        }
         List<PreparedFile> prepared = new ArrayList<>(files.size());
         for (MultipartFile file : files) {
             if (file == null || file.isEmpty() || file.getSize() <= 0 || file.getSize() >= MAX_FILE_SIZE_BYTES) {

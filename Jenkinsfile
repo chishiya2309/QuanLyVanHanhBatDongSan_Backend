@@ -104,7 +104,7 @@ pipeline {
 
                 // Đảm bảo Surefire nhận cấu hình heap, CodeCache và context cache tối ưu
                 sh '''
-                    sed -i 's|<argLine>.*</argLine>|<argLine>-Duser.timezone=Asia/Ho_Chi_Minh -Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
+                    sed -i 's|<argLine>.*</argLine>|<argLine>@{argLine} -Duser.timezone=Asia/Ho_Chi_Minh -Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
                     ./mvnw package -Dspring.test.context.cache.maxSize=16
                 '''
             }

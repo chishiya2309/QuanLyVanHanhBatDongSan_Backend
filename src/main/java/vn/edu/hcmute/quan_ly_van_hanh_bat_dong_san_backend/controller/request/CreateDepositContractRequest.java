@@ -1,5 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
@@ -33,5 +34,8 @@ public class CreateDepositContractRequest {
     private LocalDate moveInDate;
 
     private String note;
+
+    @Valid
+    private CashLedgerRequests.DepositPayment depositPayment;
 }
 
