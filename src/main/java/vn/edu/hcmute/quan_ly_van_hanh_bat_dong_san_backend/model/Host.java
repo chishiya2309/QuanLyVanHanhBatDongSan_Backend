@@ -142,6 +142,11 @@ public class Host implements Persistable<UUID> {
         logoUrl = null;
     }
 
+    public void applyBrandLogo(String logoUrl, String logoObjectKey) {
+        this.logoUrl = ModelValues.optionalText(logoUrl);
+        this.logoObjectKey = ModelValues.optionalText(logoObjectKey);
+    }
+
     void addCustomer(Customer customer) {
         if (!Objects.equals(customer.getHost().getId(), getId())) {
             throw new IllegalArgumentException("Customer belongs to another Host");
