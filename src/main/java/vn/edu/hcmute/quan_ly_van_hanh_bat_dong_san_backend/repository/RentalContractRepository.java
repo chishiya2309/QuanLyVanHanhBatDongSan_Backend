@@ -136,4 +136,84 @@ public interface RentalContractRepository
     java.util.List<ContractExpiryCandidate> findActiveContractExpiryCandidates(
             @Param("limit") int limit,
             @Param("offset") int offset);
+
+    // --- UC65: Billing Due Reminder Batch Query ---
+
+    interface BillingDueCandidate {
+        UUID getContractId();
+        String getContractNumber();
+        UUID getHostId();
+        UUID getHostAccountId();
+        String getHostEmail();
+        LocalDate getStartDate();
+        LocalDate getEndDate();
+        Integer getBillingAnchor();
+        Integer getCycleMonths();
+        String getCustomerFullName();
+        UUID getTenancyId();
+        String getRoomCode();
+        String getBuildingName();
+    }
+
+    interface PeriodInvoiceStatus {
+        UUID getInvoiceId();
+        String getLifecycle();
+    }
+
+    @Query(value = """
+        select rc.id as "contractId",
+               c.contract_number as "contractNumber",
+               c.host_id as "hostId",
+               h.account_id as "hostAccountId",
+               coalesce(nullif(trim(h.business_email), ''), a.login_name) as "hostEmail",
+               rc.start_date as "startDate",
+               rc.end_date as "endDate",
+               rc.billing_anchor as "billingAnchor",
+               rc.cycle_months as "cycleMonths",
+               cust.full_name as "customerFullName",
+               rt_info.tenancy_id as "tenancyId",
+               rt_info.room_code as "roomCode",
+               rt_info.building_name as "buildingName"
+        from rental_contracts rc
+        join contracts c on c.id = rc.id
+        join hosts h on h.id = c.host_id
+        join accounts a on a.id = h.account_id
+        left join customers cust on cust.id = c.customer_id
+        join lateral (
+            select t.id as tenancy_id, r.code as room_code, b.name as building_name
+            from room_tenancies t
+            join rooms r on r.id = t.room_id
+            join floors f on f.id = r.floor_id
+            join buildings b on b.id = f.building_id
+            where t.rental_contract_id = rc.id
+              and t.from_date <= :at
+              and (t.to_date is null or t.to_date >= :at)
+            order by t.from_date desc, t.created_at desc
+            limit 1
+        ) rt_info on true
+        where rc.status = 'ACTIVE'
+          and rc.start_date <= :at
+          and (rc.end_date is null or rc.end_date >= :at)
+        order by rc.id asc
+        limit :limit offset :offset
+        """, nativeQuery = true)
+    java.util.List<BillingDueCandidate> findActiveBillingDueCandidates(
+            @Param("at") LocalDate at,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    @Query(value = """
+        select i.id as "invoiceId", i.lifecycle as "lifecycle"
+        from invoices i
+        join billing_periods p on p.id = i.period_id
+        join room_tenancies t on t.id = p.tenancy_id
+        where t.rental_contract_id = :contractId
+          and p.cycle_start = :cycleStart
+          and i.lifecycle in ('ISSUED', 'DRAFT')
+        order by case when i.lifecycle = 'ISSUED' then 0 else 1 end, i.version desc
+        limit 1
+        """, nativeQuery = true)
+    Optional<PeriodInvoiceStatus> findActivePeriodInvoiceStatus(
+            @Param("contractId") UUID contractId,
+            @Param("cycleStart") LocalDate cycleStart);
 }
