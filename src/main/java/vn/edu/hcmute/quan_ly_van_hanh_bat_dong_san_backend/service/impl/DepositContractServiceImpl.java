@@ -3,9 +3,9 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -35,6 +35,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractPar
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.CustomerInfo;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashLedgerService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.DepositContractService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomOccupancyChecker;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomStateSyncService;
@@ -45,7 +46,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class DepositContractServiceImpl implements DepositContractService {
 
@@ -57,9 +57,45 @@ public class DepositContractServiceImpl implements DepositContractService {
     private final AccountRepository accountRepository;
     private final RoomStateSyncService roomStateSyncService;
     private final RoomOccupancyChecker roomOccupancyChecker;
+    private final RentalContractRepository rentalContractRepository;
+    private final CashLedgerService cashLedgerService;
 
-    @Autowired(required = false)
-    private RentalContractRepository rentalContractRepository;
+    public DepositContractServiceImpl(
+            DepositContractRepository depositContractRepository,
+            ContractRepository contractRepository,
+            RoomRepository roomRepository,
+            CustomerRepository customerRepository,
+            HostRepository hostRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            RoomOccupancyChecker roomOccupancyChecker) {
+        this(depositContractRepository, contractRepository, roomRepository, customerRepository,
+                hostRepository, accountRepository, roomStateSyncService, roomOccupancyChecker, null, null);
+    }
+
+    @Autowired
+    public DepositContractServiceImpl(
+            DepositContractRepository depositContractRepository,
+            ContractRepository contractRepository,
+            RoomRepository roomRepository,
+            CustomerRepository customerRepository,
+            HostRepository hostRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            RoomOccupancyChecker roomOccupancyChecker,
+            @Nullable RentalContractRepository rentalContractRepository,
+            @Nullable CashLedgerService cashLedgerService) {
+        this.depositContractRepository = depositContractRepository;
+        this.contractRepository = contractRepository;
+        this.roomRepository = roomRepository;
+        this.customerRepository = customerRepository;
+        this.hostRepository = hostRepository;
+        this.accountRepository = accountRepository;
+        this.roomStateSyncService = roomStateSyncService;
+        this.roomOccupancyChecker = roomOccupancyChecker;
+        this.rentalContractRepository = rentalContractRepository;
+        this.cashLedgerService = cashLedgerService;
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -124,6 +160,15 @@ public class DepositContractServiceImpl implements DepositContractService {
         } catch (Exception e) {
             log.error("Lỗi khi đồng bộ trạng thái phòng khi tạo hợp đồng: {}", e.getMessage(), e);
             throw new PropertyOperationException(DepositContractMessages.SYNC_ROOM_STATE_ERROR, e);
+        }
+
+        if (request.getDepositPayment() != null && cashLedgerService != null) {
+            var dp = request.getDepositPayment();
+            cashLedgerService.receiveDeposit(
+                    dp.resolveIdempotencyKey("DEP-REC", saved.getId()),
+                    saved.getId(),
+                    dp.toPayment()
+            );
         }
 
         log.info("Tạo hợp đồng đặt cọc thành công: contractId={}, contractNumber={}", saved.getId(), contractNumber);
@@ -283,6 +328,15 @@ public class DepositContractServiceImpl implements DepositContractService {
             }
         } else {
             log.info("Hợp đồng id={} ở trạng thái DRAFT, hủy hợp đồng mà không cần hoàn trả trạng thái phòng", id);
+        }
+
+        if (request != null && request.getRefundPayment() != null && cashLedgerService != null) {
+            var rp = request.getRefundPayment();
+            cashLedgerService.refundCancelledDeposit(
+                    rp.resolveIdempotencyKey("DEP-REF", saved.getId()),
+                    saved.getId(),
+                    rp.toPayment()
+            );
         }
 
         log.info("Hủy hợp đồng đặt cọc thành công: id={}, contractNumber={}", saved.getId(), saved.getContractNumber());

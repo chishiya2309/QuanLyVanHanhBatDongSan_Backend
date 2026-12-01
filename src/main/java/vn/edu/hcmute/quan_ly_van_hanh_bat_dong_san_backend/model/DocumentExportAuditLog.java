@@ -33,6 +33,9 @@ public class DocumentExportAuditLog {
     @Column(name = "invoice_id")
     private UUID invoiceId;
 
+    @Column(name = "entry_id")
+    private UUID entryId;
+
     @Column(name = "exported_document_id")
     private UUID exportedDocumentId;
 

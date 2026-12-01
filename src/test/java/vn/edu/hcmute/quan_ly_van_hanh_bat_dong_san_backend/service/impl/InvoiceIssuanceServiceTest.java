@@ -250,8 +250,9 @@ class InvoiceIssuanceServiceTest {
     void outboxPartialFailureRetriesOnlyFailedChannel() {
         UUID outboxId = UUID.randomUUID();
         var outbox = InvoiceNotificationOutbox.newInvoice(invoiceId, hostId, customerId, Map.of("invoiceNumber", "HD1"), NOW);
+        org.springframework.test.util.ReflectionTestUtils.setField(outbox, "id", outboxId);
         InvoiceNotificationOutboxRepository repo = mock(InvoiceNotificationOutboxRepository.class);
-        when(repo.claimSingle(eq(outboxId), any(), any())).thenReturn(Optional.of(outboxId));
+        when(repo.findSingleForClaim(eq(outboxId), any())).thenReturn(Optional.of(outbox));
         when(repo.findById(outboxId)).thenReturn(Optional.of(outbox));
 
         var channels = mock(InvoiceNotificationOutboxRepository.CustomerChannels.class);

@@ -19,6 +19,7 @@ public class CashLedgerWriteRepository {
     private final EntityManager entities;
 
     public record Obligation(BigDecimal limit, UUID roomId) {}
+    public record DepositTarget(BigDecimal limit, UUID roomId, String contractNumber, String roomName, String status) {}
 
     public UUID confirm(UUID host, String operation, String key, String body, Supplier<UUID> write) {
         int inserted = request("""
@@ -73,13 +74,95 @@ public class CashLedgerWriteRepository {
         return new Obligation((BigDecimal) row[0], (UUID) row[1]);
     }
 
-    public BigDecimal confirmed(UUID host, UUID id, boolean refund) {
-        String column = refund ? "settlement_id" : "deposit_id";
+    public DepositTarget depositTarget(UUID host, UUID id) {
+        return depositTargetQuery("""
+                SELECT d.amount_required, d.room_id, c.contract_number, COALESCE(r.name, r.code), d.status
+                FROM deposit_contracts d
+                JOIN contracts c ON c.id = d.id
+                JOIN rooms r ON r.id = d.room_id
+                WHERE c.host_id = :host AND d.id = :id
+                FOR UPDATE OF d
+                """, host, id);
+    }
+
+    public DepositTarget rentalDepositTarget(UUID host, UUID id) {
+        return depositTargetQuery("""
+                SELECT rc.deposit_required,
+                       (SELECT rt.room_id FROM room_tenancies rt WHERE rt.rental_contract_id = rc.id
+                        ORDER BY rt.from_date DESC, rt.id DESC LIMIT 1),
+                       c.contract_number,
+                       (SELECT COALESCE(r.name, r.code) FROM rooms r WHERE r.id = (
+                           SELECT rt.room_id FROM room_tenancies rt WHERE rt.rental_contract_id = rc.id
+                           ORDER BY rt.from_date DESC, rt.id DESC LIMIT 1)),
+                       rc.status
+                FROM rental_contracts rc
+                JOIN contracts c ON c.id = rc.id
+                WHERE c.host_id = :host AND rc.id = :id
+                FOR UPDATE OF rc
+                """, host, id);
+    }
+
+    public DepositTarget settlementTarget(UUID host, UUID id) {
+        return depositTargetQuery("""
+                SELECT t.refund_due,
+                       (SELECT r0.room_id FROM room_tenancies r0 WHERE r0.rental_contract_id = t.rental_contract_id
+                        AND r0.from_date <= t.ended_at ORDER BY r0.from_date DESC, r0.id DESC LIMIT 1),
+                       c.contract_number,
+                       (SELECT COALESCE(r.name, r.code) FROM rooms r WHERE r.id = (
+                           SELECT r0.room_id FROM room_tenancies r0 WHERE r0.rental_contract_id = t.rental_contract_id
+                           AND r0.from_date <= t.ended_at ORDER BY r0.from_date DESC, r0.id DESC LIMIT 1)),
+                       t.status
+                FROM termination_records t
+                JOIN contracts c ON c.id = t.rental_contract_id
+                WHERE c.host_id = :host AND t.id = :id AND t.status IN ('CONFIRMED', 'SETTLED')
+                FOR UPDATE OF t
+                """, host, id);
+    }
+
+    private DepositTarget depositTargetQuery(String sql, UUID host, UUID id) {
+        List<?> rows = entities.createNativeQuery(sql).setParameter("host", host).setParameter("id", id).getResultList();
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Không tìm thấy chứng từ trong phạm vi quản lý.");
+        var row = (Object[]) rows.getFirst();
+        return new DepositTarget((BigDecimal) row[0], toUuid(row[1]), (String) row[2], (String) row[3], (String) row[4]);
+    }
+
+    public BigDecimal confirmedByOrigin(UUID host, String column, UUID id, String origin) {
         return (BigDecimal) entities.createNativeQuery("""
                 SELECT coalesce(sum(CASE WHEN correction_kind='REVERSAL' THEN -amount ELSE amount END),0)
                 FROM cash_entries WHERE host_id=:host AND
-                """ + column + "=:id")
-                .setParameter("host", host).setParameter("id", id).getSingleResult();
+                """ + column + "=:id AND origin=:origin")
+                .setParameter("host", host)
+                .setParameter("id", id)
+                .setParameter("origin", origin)
+                .getSingleResult();
+    }
+
+    public void markSettlementSettled(UUID host, UUID settlementId) {
+        entities.createNativeQuery("""
+                UPDATE termination_records
+                SET status = 'SETTLED'
+                WHERE id = :id AND status = 'CONFIRMED'
+                  AND EXISTS (SELECT 1 FROM contracts c WHERE c.id = termination_records.rental_contract_id AND c.host_id = :host)
+                """)
+                .setParameter("id", settlementId)
+                .setParameter("host", host)
+                .executeUpdate();
+    }
+
+    public CashEntry.Classification depositCategory(String code) {
+        var rows = entities.createNativeQuery("""
+                SELECT direction, default_affects_profit FROM cash_categories WHERE code = :code AND active = TRUE
+                """).setParameter("code", code).getResultList();
+        if (rows.isEmpty()) {
+            return new CashEntry.Classification("DEPOSIT_REFUND".equals(code) ? "OUT" : "IN", code, code, false);
+        }
+        var row = (Object[]) rows.getFirst();
+        return new CashEntry.Classification((String) row[0], code, code, (boolean) row[1]);
+    }
+    public BigDecimal confirmed(UUID host, UUID id, boolean refund) {
+        String column = refund ? "settlement_id" : "deposit_id";
+        String origin = refund ? "DEPOSIT_REFUND" : "DEPOSIT_RECEIPT";
+        return confirmedByOrigin(host, column, id, origin);
     }
 
     public record ManualCategoryRow(String code, String name, String direction, boolean affectsProfit) {}
