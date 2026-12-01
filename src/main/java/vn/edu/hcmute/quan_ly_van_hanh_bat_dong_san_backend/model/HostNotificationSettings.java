@@ -2,10 +2,13 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProrateMode;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -42,6 +45,13 @@ public class HostNotificationSettings {
 
     @Column(name = "billing_reminder_enabled", nullable = false)
     private boolean billingReminderEnabled = true;
+
+    @Column(name = "invoice_due_days", nullable = false)
+    private int invoiceDueDays = 5;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "prorate_mode", nullable = false, length = 30)
+    private ProrateMode prorateMode = ProrateMode.ACTUAL_MONTH_DAYS;
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
