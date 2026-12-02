@@ -42,4 +42,15 @@ public interface HostNotificationService {
     void markAsRead(SessionIdentity identity, UUID notificationId);
 
     void sendAutoDraftSummary(UUID hostId, AutoDraftHostSummary summary);
+
+    void sendPaymentProofSubmitted(
+            UUID hostId,
+            UUID invoiceId,
+            UUID proofId,
+            String invoiceNumber,
+            String roomCode,
+            long submittedAmount,
+            String matchStatus,
+            String mismatchWarning
+    );
 }

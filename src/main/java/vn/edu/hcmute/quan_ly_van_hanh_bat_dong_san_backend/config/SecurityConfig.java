@@ -88,6 +88,7 @@ public class SecurityConfig {
                                 // Cookie JWT requests need CSRF even though Resource Server adds a bearer-token exemption.
                                 filter.setRequireCsrfProtectionMatcher(request -> CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request)
                                         && !bankHubIngress(request)
+                                        && !route(request).startsWith("/api/v1/public/pay/")
                                         && !("POST".equals(request.getMethod()) && "/api/v1/auth/register-host".equals(route(request))));
                                 return filter;
                             }
@@ -100,6 +101,7 @@ public class SecurityConfig {
                 .exceptionHandling(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(SecurityConfig::bankHubIngress).permitAll()
+                        .requestMatchers("/api/v1/public/pay/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers(AUTH_ROUTES.toArray(String[]::new)).permitAll()
                         .requestMatchers("/oauth2/authorization/google").permitAll()

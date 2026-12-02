@@ -23,6 +23,7 @@ import java.util.UUID;
 public class HostNotification {
 
     public static final String TYPE_AUTO_DRAFT_SUMMARY = "AUTO_DRAFT_SUMMARY";
+    public static final String TYPE_PAYMENT_PROOF_SUBMITTED = "PAYMENT_PROOF_SUBMITTED";
 
     @Id
     @Column(nullable = false, updatable = false)
@@ -73,6 +74,28 @@ public class HostNotification {
         notification.body = body;
         notification.metadata = metadata == null ? Map.of() : new LinkedHashMap<>(metadata);
         notification.summaryHash = summaryHash;
+        notification.runDate = runDate;
+        notification.read = false;
+        notification.createdAt = now;
+        return notification;
+    }
+
+    public static HostNotification paymentProofSubmitted(
+            UUID hostId,
+            LocalDate runDate,
+            String title,
+            String body,
+            Map<String, Object> metadata,
+            Instant now
+    ) {
+        HostNotification notification = new HostNotification();
+        notification.id = UUID.randomUUID();
+        notification.hostId = hostId;
+        notification.type = TYPE_PAYMENT_PROOF_SUBMITTED;
+        notification.title = title;
+        notification.body = body;
+        notification.metadata = metadata == null ? Map.of() : new LinkedHashMap<>(metadata);
+        notification.summaryHash = null;
         notification.runDate = runDate;
         notification.read = false;
         notification.createdAt = now;
