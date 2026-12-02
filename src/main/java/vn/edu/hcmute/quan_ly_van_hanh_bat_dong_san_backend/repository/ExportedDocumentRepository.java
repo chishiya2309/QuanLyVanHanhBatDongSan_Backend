@@ -28,5 +28,8 @@ public interface ExportedDocumentRepository extends JpaRepository<ExportedDocume
             UUID invoiceId, UUID templateVersionId, String format);
 
     List<ExportedDocument> findByEntryIdOrderByGeneratedAtDesc(UUID entryId);
+
+    Optional<ExportedDocument> findFirstByEntryIdAndUsedVersion_IdAndFormatIgnoreCaseOrderByGeneratedAtDesc(
+            UUID entryId, UUID templateVersionId, String format);
 }
 

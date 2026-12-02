@@ -285,6 +285,16 @@ public interface InvoiceQueryRepository extends JpaRepository<Invoice, UUID> {
     @Query(value = "select i.lifecycle from invoices i where i.id = :invoiceId", nativeQuery = true)
     Optional<String> findLifecycleById(@Param("invoiceId") UUID invoiceId);
 
+    @Query(value = """
+        select c.customer_id
+        from invoices i
+        join billing_periods p on p.id = i.period_id
+        join room_tenancies t on t.id = p.tenancy_id
+        join contracts c on c.id = t.rental_contract_id
+        where i.id = :invoiceId
+        """, nativeQuery = true)
+    Optional<UUID> findCustomerIdByInvoiceId(@Param("invoiceId") UUID invoiceId);
+
     @Query(value = ROW_SELECT +
         "cast(null as numeric) as \"total\", cast(0 as numeric) as \"paidAmount\", cast(null as numeric) as \"remaining\", " +
         "cast(null as varchar) as \"paymentStatus\", false as \"isOverdue\", 0 as \"overdueDays\", " +

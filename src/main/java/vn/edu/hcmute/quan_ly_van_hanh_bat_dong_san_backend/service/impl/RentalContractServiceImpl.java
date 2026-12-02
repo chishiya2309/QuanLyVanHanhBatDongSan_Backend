@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractPar
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.Principal;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashLedgerService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RentalContractService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomOccupancyChecker;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.RoomStateSyncService;
@@ -70,6 +72,7 @@ public class RentalContractServiceImpl implements RentalContractService {
     private final RoomTenancyRepository roomTenancyRepository;
     private final TerminationRecordRepository terminationRecordRepository;
     private final SettlementFinanceSyncService settlementFinanceSyncService;
+    private final CashLedgerService cashLedgerService;
 
     @Autowired
     public RentalContractServiceImpl(
@@ -85,7 +88,8 @@ public class RentalContractServiceImpl implements RentalContractService {
             AmendmentRepository amendmentRepository,
             RoomTenancyRepository roomTenancyRepository,
             TerminationRecordRepository terminationRecordRepository,
-            SettlementFinanceSyncService settlementFinanceSyncService) {
+            SettlementFinanceSyncService settlementFinanceSyncService,
+            @Nullable CashLedgerService cashLedgerService) {
         this.rentalContractRepository = rentalContractRepository;
         this.depositContractRepository = depositContractRepository;
         this.roomRepository = roomRepository;
@@ -99,6 +103,26 @@ public class RentalContractServiceImpl implements RentalContractService {
         this.roomTenancyRepository = roomTenancyRepository;
         this.terminationRecordRepository = terminationRecordRepository;
         this.settlementFinanceSyncService = settlementFinanceSyncService;
+        this.cashLedgerService = cashLedgerService;
+    }
+
+    public RentalContractServiceImpl(
+            RentalContractRepository rentalContractRepository,
+            DepositContractRepository depositContractRepository,
+            RoomRepository roomRepository,
+            ContractRepository contractRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            HostRepository hostRepository,
+            CustomerRepository customerRepository,
+            RoomOccupancyChecker roomOccupancyChecker,
+            AmendmentRepository amendmentRepository,
+            RoomTenancyRepository roomTenancyRepository,
+            TerminationRecordRepository terminationRecordRepository,
+            SettlementFinanceSyncService settlementFinanceSyncService) {
+        this(rentalContractRepository, depositContractRepository, roomRepository, contractRepository, accountRepository,
+                roomStateSyncService, hostRepository, customerRepository, roomOccupancyChecker, amendmentRepository,
+                roomTenancyRepository, terminationRecordRepository, settlementFinanceSyncService, null);
     }
 
     public RentalContractServiceImpl(
@@ -247,6 +271,7 @@ public class RentalContractServiceImpl implements RentalContractService {
             throw new RuntimeException(RentalContractMessages.SYNC_ROOM_STATE_ERROR, ex);
         }
 
+        // 10. UC59 (4a): Kế thừa liên kết khoản cọc (convertedFrom), tuyệt đối không sinh bản ghi Thu mới.
         return RentalContractResponse.from(saved);
     }
 
@@ -358,6 +383,16 @@ public class RentalContractServiceImpl implements RentalContractService {
         } catch (Exception ex) {
             log.error("Lỗi khi đồng bộ trạng thái phòng sang OCCUPIED cho phòng {}", lockedRoom.getId(), ex);
             throw new RuntimeException(RentalContractMessages.SYNC_ROOM_STATE_ERROR, ex);
+        }
+
+        // 10. UC59 (4a): Kế thừa liên kết khoản cọc (convertedFrom), tuyệt đối không sinh bản ghi Thu mới.
+        if (request.getDepositPayment() != null && cashLedgerService != null) {
+            var dp = request.getDepositPayment();
+            cashLedgerService.receiveRentalDeposit(
+                    dp.resolveIdempotencyKey("RNT-REC", saved.getId()),
+                    saved.getId(),
+                    dp.toPayment()
+            );
         }
 
         return RentalContractResponse.from(saved);
@@ -967,6 +1002,16 @@ public class RentalContractServiceImpl implements RentalContractService {
             } catch (Exception ex) {
                 log.warn("Lỗi ghi nhận tài chính khi thanh lý HĐ {}: {}", contract.getContractNumber(), ex.getMessage());
             }
+        }
+
+        // 11. UC59 (1a): Tự động hạch toán hoàn trả tiền cọc nếu Host xác nhận chi hoàn ngay khi thanh lý
+        if (request.getRefundPayment() != null && cashLedgerService != null) {
+            var rp = request.getRefundPayment();
+            cashLedgerService.refundDeposit(
+                    rp.resolveIdempotencyKey("SET-REF", savedRecord.getId()),
+                    savedRecord.getId(),
+                    rp.toPayment()
+            );
         }
 
         log.info("Thanh lý hợp đồng thuê thành công: contractId={}, contractNumber={}, refundDue={}, roomCode={}",

@@ -13,6 +13,25 @@ public final class CashLedgerRequests {
     public record Payment(@NotNull UUID sourceId, @Positive long amount, @NotNull Method method,
                           @NotNull Instant occurredAt, @Size(max = 500) String note) {}
 
+    public record DepositPayment(
+            @NotNull UUID sourceId,
+            @NotNull @Positive Long amount,
+            @NotNull Method method,
+            @NotNull Instant occurredAt,
+            @Size(max = 500) String note,
+            @Size(max = 128) String idempotencyKey
+    ) {
+        public Payment toPayment() {
+            return new Payment(sourceId, amount, method, occurredAt, note);
+        }
+
+        public String resolveIdempotencyKey(String fallbackPrefix, UUID targetId) {
+            return (idempotencyKey != null && !idempotencyKey.isBlank())
+                    ? idempotencyKey.trim()
+                    : fallbackPrefix + "-" + targetId;
+        }
+    }
+
     public record Manual(
             @NotNull UUID sourceId,
             @NotNull(message = "Số tiền giao dịch phải lớn hơn 0 VND")

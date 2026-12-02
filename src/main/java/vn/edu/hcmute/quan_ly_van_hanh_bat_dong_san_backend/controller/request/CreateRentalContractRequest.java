@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
@@ -55,5 +56,9 @@ public class CreateRentalContractRequest {
 
     @Schema(description = "Ghi chú hợp đồng", example = "Khách thuê chính thức")
     private String note;
+
+    @Valid
+    @Schema(description = "Thông tin hạch toán thu tiền cọc ngay khi lập hợp đồng (UC59, tùy chọn)")
+    private CashLedgerRequests.DepositPayment depositPayment;
 }
 

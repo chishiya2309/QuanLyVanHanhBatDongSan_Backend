@@ -58,6 +58,7 @@ class ManualCashControllerIntegrationTest {
                 """);
         for (String table : List.of("cash_confirmation_requests", "cash_attachment_staging",
                 "cash_entry_attachments", "cash_entries", "payments",
+                "termination_records", "room_tenancies", "rental_contracts", "deposit_contracts", "contracts",
                 "funding_sources", "rooms", "floors", "buildings", "areas", "auth_sessions", "customers", "hosts", "accounts")) {
             jdbc.update("DELETE FROM " + table);
         }

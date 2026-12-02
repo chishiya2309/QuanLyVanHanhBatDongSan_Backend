@@ -12,16 +12,21 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CashLedgerFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CashLedgerRequests.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CashVoucherExportRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.FinancialLedgerFilter;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CashLedgerDetailResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CashLedgerPage;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CashVoucherDtos.CashVoucherExportOptionsResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CashVoucherDtos.CashVoucherExportResponse;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.DocumentPreviewResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ManualCashDtos.ManualCashConfirmationResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ManualCashDtos.ManualCashInitResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ManualCashDtos.StagedAttachmentResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.FundingAccess;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashLedgerQueryService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashLedgerService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CashVoucherExportService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.ManualCashService;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -37,6 +42,7 @@ public class CashLedgerController {
     private final CashLedgerService entries;
     private final CashLedgerQueryService queryService;
     private final ManualCashService manualCashService;
+    private final CashVoucherExportService voucherExportService;
     private final FundingAccess access;
 
     public record Confirmation(UUID entryId) {}
@@ -98,10 +104,28 @@ public class CashLedgerController {
         return confirmed(entries.receiveDeposit(key, id, request));
     }
 
+    @PostMapping("/rental-contracts/{id}/receipts")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Hạch toán nhận tiền cọc cho hợp đồng thuê phòng (UC59)")
+    public ApiResponse<Confirmation> receiveRentalDeposit(
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @PathVariable UUID id,
+            @Valid @RequestBody Payment request) {
+        return confirmed(entries.receiveRentalDeposit(key, id, request));
+    }
+
     @PostMapping("/settlements/{id}/refunds")
     public ApiResponse<Confirmation> refundDeposit(@RequestHeader(value = "Idempotency-Key", required = false) String key,
             @PathVariable UUID id, @Valid @RequestBody Payment request) {
         return confirmed(entries.refundDeposit(key, id, request));
+    }
+
+    @PostMapping("/deposits/{id}/refunds")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Hạch toán hoàn tiền cọc khi hủy hợp đồng đặt cọc (UC59)")
+    public ApiResponse<Confirmation> refundCancelledDeposit(
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @PathVariable UUID id,
+            @Valid @RequestBody Payment request) {
+        return confirmed(entries.refundCancelledDeposit(key, id, request));
     }
 
     @GetMapping("/manual/init")
@@ -181,6 +205,52 @@ public class CashLedgerController {
     public ApiResponse<Confirmation> correct(@RequestHeader(value = "Idempotency-Key", required = false) String key,
             @PathVariable UUID id, @Valid @RequestBody Correction request) {
         return confirmed(entries.correct(key, id, request));
+    }
+
+    @GetMapping("/{entryId}/export-options")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Lấy tùy chọn mẫu biểu xuất phiếu thu/chi (UC60)")
+    public ResponseEntity<ApiResponse<CashVoucherExportOptionsResponse>> getVoucherExportOptions(
+            @PathVariable UUID entryId) {
+        var data = voucherExportService.getExportOptions(access.requireHostIdentity(), entryId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Đã tải danh sách mẫu biểu chứng từ.", data));
+    }
+
+    @PostMapping("/{entryId}/preview")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Xem trước phiếu thu/chi PDF tạm thời có watermark (UC60)")
+    public ResponseEntity<ApiResponse<DocumentPreviewResponse>> previewVoucher(
+            @PathVariable UUID entryId,
+            @RequestBody(required = false) CashVoucherExportRequest request) {
+        var data = voucherExportService.preview(access.requireHostIdentity(), entryId, request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Tạo bản xem trước chứng từ thành công.", data));
+    }
+
+    @PostMapping("/{entryId}/export")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Xuất chính thức phiếu thu hoặc phiếu chi (UC60)")
+    public ResponseEntity<ApiResponse<CashVoucherExportResponse>> exportVoucher(
+            @PathVariable UUID entryId,
+            @RequestBody(required = false) CashVoucherExportRequest request) {
+        var data = voucherExportService.export(access.requireHostIdentity(), entryId, request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ApiResponse<>(200, "Xuất chứng từ thành công.", data));
+    }
+
+    @GetMapping("/vouchers/{documentId}/download")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Xem hoặc tải tệp phiếu thu/chi đã xuất (UC60)")
+    public ResponseEntity<byte[]> downloadVoucher(
+            @PathVariable UUID documentId,
+            @RequestParam(defaultValue = "false") boolean inline) {
+        var file = voucherExportService.download(access.requireHostIdentity(), documentId, inline);
+        ContentDisposition disposition = (inline ? ContentDisposition.inline() : ContentDisposition.attachment())
+                .filename(file.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .contentLength(file.fileSize())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(file.bytes());
     }
 
     private static ApiResponse<Confirmation> confirmed(UUID id) {

@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -37,4 +38,8 @@ public class TerminateRentalContractRequest {
 
     @Schema(description = "Giải trình chi tiết các khoản khấu trừ bồi thường (bắt buộc nếu deductionAmount > 0)", example = "Làm hỏng bản lề cửa phòng, bồi thường 200.000đ")
     private String deductionReason;
+
+    @Valid
+    @Schema(description = "Thông tin hạch toán hoàn trả tiền cọc ngay khi thanh lý (UC59, tùy chọn)")
+    private CashLedgerRequests.DepositPayment refundPayment;
 }
