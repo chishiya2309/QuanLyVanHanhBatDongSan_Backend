@@ -17,6 +17,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.InvoiceFilt
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceQueryRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceQueryRepository.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.InvoiceStore;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.PaymentProofRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.PaymentProof.ProofStatus;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceDraftService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceQueryService;
@@ -36,12 +38,33 @@ public class InvoiceQueryServiceImpl implements InvoiceQueryService {
     private static final String EMPTY_FILTER_RESULT = "Không tìm thấy hóa đơn nào phù hợp với điều kiện tìm kiếm";
 
     private final InvoiceQueryRepository repository;
+    private final PaymentProofRepository paymentProofRepository;
     private final ProvisionalAccess access;
     private final InvoiceDraftService drafts;
     private final PaymentQRService qr;
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate auditTx;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public InvoiceQueryServiceImpl(InvoiceQueryRepository repository,
+                                   PaymentProofRepository paymentProofRepository,
+                                   ProvisionalAccess access,
+                                   InvoiceDraftService drafts,
+                                   PaymentQRService qr,
+                                   ObjectMapper json,
+                                   Clock clock,
+                                   PlatformTransactionManager transactionManager) {
+        this.repository = repository;
+        this.paymentProofRepository = paymentProofRepository;
+        this.access = access;
+        this.drafts = drafts;
+        this.qr = qr;
+        this.json = json;
+        this.clock = clock;
+        this.auditTx = new TransactionTemplate(transactionManager);
+        this.auditTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
 
     public InvoiceQueryServiceImpl(InvoiceQueryRepository repository,
                                    ProvisionalAccess access,
@@ -50,14 +73,7 @@ public class InvoiceQueryServiceImpl implements InvoiceQueryService {
                                    ObjectMapper json,
                                    Clock clock,
                                    PlatformTransactionManager transactionManager) {
-        this.repository = repository;
-        this.access = access;
-        this.drafts = drafts;
-        this.qr = qr;
-        this.json = json;
-        this.clock = clock;
-        this.auditTx = new TransactionTemplate(transactionManager);
-        this.auditTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this(repository, null, access, drafts, qr, json, clock, transactionManager);
     }
 
     @Transactional(readOnly = true)
@@ -222,6 +238,16 @@ public class InvoiceQueryServiceImpl implements InvoiceQueryService {
         }
         if (!pendingTransfers.isEmpty()) {
             invoice.put("pending_transfer_notice", "Đang có giao dịch chuyển khoản chờ chủ nhà đối soát.");
+        }
+
+        if (paymentProofRepository != null && issued && remaining != null && remaining.signum() > 0) {
+            paymentProofRepository.findFirstByInvoiceIdAndStatusOrderByCreatedAtDesc(id, ProofStatus.PENDING_HOST_APPROVAL)
+                .ifPresent(pendingProof -> {
+                    invoice.put("display_status", "PENDING_CONFIRMATION");
+                    invoice.put("pending_proof_notice", "Đang chờ chủ trọ xác nhận");
+                    invoice.put("pending_proof_id", pendingProof.getId());
+                    invoice.put("pending_proof_amount", pendingProof.getSubmittedAmount());
+                });
         }
 
         return new Detail(invoice, lines, payments, transfer, issued && snapshot == null, pendingTransfers);

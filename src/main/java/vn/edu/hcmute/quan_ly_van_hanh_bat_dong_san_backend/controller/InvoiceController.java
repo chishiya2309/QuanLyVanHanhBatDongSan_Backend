@@ -24,8 +24,14 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuan
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService.BatchIssueItemCommand;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService.IssuanceResult;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceIssuanceService.IssueCommand;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceQueryService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentProofService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentQRService;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PublicPaymentLinkService;
+
+import java.math.BigDecimal;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -41,6 +47,8 @@ public class InvoiceController {
     private final InvoiceDraftService drafts;
     private final InvoiceQueryService queries;
     private final CashPaymentService cashPayments;
+    private final PaymentProofService paymentProofs;
+    private final PublicPaymentLinkService publicPaymentLinks;
 
     public record IssuedDetailResponse(
         Map<String, Object> invoice,
@@ -245,6 +253,31 @@ public class InvoiceController {
     @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<?> customerDetail(@PathVariable UUID invoiceId) {
         return ok(queries.detail(AccountRole.CUSTOMER, invoiceId));
+    }
+
+    @GetMapping("/customer/{invoiceId}/vietqr")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<?> customerDynamicQr(@PathVariable UUID invoiceId,
+                                               @RequestParam(required = false) BigDecimal amount) {
+        return ok(paymentProofs.generateDynamicQr(invoiceId, amount));
+    }
+
+    @PostMapping(value = "/customer/{invoiceId}/payment-proofs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<?> submitCustomerProof(
+            @PathVariable UUID invoiceId,
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) BigDecimal amount,
+            @RequestParam(defaultValue = "false") boolean confirmMismatch,
+            @RequestParam(defaultValue = "false") boolean replacePending
+    ) {
+        return ok(paymentProofs.submitProof(invoiceId, file, amount, confirmMismatch, replacePending));
+    }
+
+    @PostMapping("/host/{invoiceId}/public-payment-link")
+    @PreAuthorize("hasRole('HOST')")
+    public ResponseEntity<?> createPublicPaymentLink(@PathVariable UUID invoiceId) {
+        return ok(publicPaymentLinks.createLink(invoiceId));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
