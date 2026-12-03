@@ -363,6 +363,14 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(ServiceUnavailableException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public ErrorResponse handleServiceUnavailableException(ServiceUnavailableException e, WebRequest request) {
+        ErrorResponse errorResponse = baseErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, request);
+        errorResponse.setMessage(e.getMessage());
+        return errorResponse;
+    }
+
     @ExceptionHandler({ AccessDeniedException.class })
     @ApiResponses(value = {
             @ApiResponse(responseCode = "403", description = "Forbidden", content = {
