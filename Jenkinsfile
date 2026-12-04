@@ -70,8 +70,8 @@ pipeline {
 
         stage('Build & Test Application (Maven)') {
             environment {
-                // Tối ưu bộ nhớ JVM, CodeCache và hạn chế Context Cache của Spring Boot Test để chống tràn heap
-                JAVA_TOOL_OPTIONS  = '-Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16'
+                // Tối ưu bộ nhớ JVM cho Maven trên EC2 t3.xlarge (4 vCPU, 16 GB RAM); giữ JIT C2 để chạy bộ test dài nhanh hơn
+                JAVA_TOOL_OPTIONS  = '-Xmx2048m -XX:ReservedCodeCacheSize=512m'
                 PROFILE_S3_ENABLED = 'false'
                 PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
                 PROFILE_S3_REGION  = 'ap-southeast-1'
@@ -102,10 +102,12 @@ pipeline {
                     cp -f src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem
                 '''
 
-                // Đảm bảo Surefire nhận cấu hình heap, CodeCache và context cache tối ưu
+                // Chạy song song 2 fork Surefire (mỗi fork 2GB RAM, context cache 32) và JaCoCo chỉ instrument package dự án
                 sh '''
-                    sed -i 's|<argLine>.*</argLine>|<argLine>@{argLine} -Duser.timezone=Asia/Ho_Chi_Minh -Xmx2560m -XX:ReservedCodeCacheSize=512m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>|g' pom.xml
-                    ./mvnw package -Dspring.test.context.cache.maxSize=16
+                    ./mvnw -T 1C package \
+                        -Dsurefire.forkCount=2 \
+                        -Dsurefire.maxHeap=2048m \
+                        -Dsurefire.contextCacheMaxSize=32
                 '''
             }
         }

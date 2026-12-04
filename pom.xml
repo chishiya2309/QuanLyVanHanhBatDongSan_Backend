@@ -28,6 +28,9 @@
     </scm>
     <properties>
         <java.version>22</java.version>
+        <surefire.forkCount>1</surefire.forkCount>
+        <surefire.maxHeap>1536m</surefire.maxHeap>
+        <surefire.contextCacheMaxSize>32</surefire.contextCacheMaxSize>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -226,9 +229,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <forkCount>1</forkCount>
+                    <forkCount>${surefire.forkCount}</forkCount>
                     <reuseForks>true</reuseForks>
-                    <argLine>@{argLine} -Duser.timezone=Asia/Ho_Chi_Minh -Xmx1536m -XX:ReservedCodeCacheSize=256m -XX:TieredStopAtLevel=1 -Dspring.test.context.cache.maxSize=16</argLine>
+                    <argLine>@{argLine} -Duser.timezone=Asia/Ho_Chi_Minh -Xmx${surefire.maxHeap} -XX:ReservedCodeCacheSize=512m -Dspring.test.context.cache.maxSize=${surefire.contextCacheMaxSize}</argLine>
                     <excludes><exclude>**/ProvisionalChargeServiceIntegrationTest.java</exclude></excludes>
                 </configuration>
             </plugin>
@@ -242,6 +245,11 @@
                         <goals>
                             <goal>prepare-agent</goal>
                         </goals>
+                        <configuration>
+                            <includes>
+                                <include>vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.*</include>
+                            </includes>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>report</id>
