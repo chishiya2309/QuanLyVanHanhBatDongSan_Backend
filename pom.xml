@@ -231,7 +231,7 @@
                 <configuration>
                     <forkCount>${surefire.forkCount}</forkCount>
                     <reuseForks>true</reuseForks>
-                    <argLine>@{argLine} -Duser.timezone=Asia/Ho_Chi_Minh -Xmx${surefire.maxHeap} -XX:ReservedCodeCacheSize=512m -Dspring.test.context.cache.maxSize=${surefire.contextCacheMaxSize}</argLine>
+                    <argLine>@{argLine} -Duser.timezone=Asia/Ho_Chi_Minh -Xmx${surefire.maxHeap} -XX:ReservedCodeCacheSize=512m -XX:+UseParallelGC -Dspring.test.context.cache.maxSize=${surefire.contextCacheMaxSize}</argLine>
                     <excludes><exclude>**/ProvisionalChargeServiceIntegrationTest.java</exclude></excludes>
                 </configuration>
             </plugin>

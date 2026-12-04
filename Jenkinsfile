@@ -102,12 +102,12 @@ pipeline {
                     cp -f src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem
                 '''
 
-                // Chạy song song 2 fork Surefire (mỗi fork 2GB RAM, context cache 32) và JaCoCo chỉ instrument package dự án
+                // Chạy song song 4 fork Surefire tận dụng đủ 4 vCPU của t3.xlarge (mỗi fork 1792m, context cache 48) và JaCoCo chỉ instrument package dự án
                 sh '''
-                    ./mvnw -T 1C package \
-                        -Dsurefire.forkCount=2 \
-                        -Dsurefire.maxHeap=2048m \
-                        -Dsurefire.contextCacheMaxSize=32
+                    ./mvnw -B -T 1C package \
+                        -Dsurefire.forkCount=4 \
+                        -Dsurefire.maxHeap=1792m \
+                        -Dsurefire.contextCacheMaxSize=48
                 '''
             }
         }
