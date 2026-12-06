@@ -111,9 +111,29 @@ public interface InvoiceNotificationOutboxRepository extends JpaRepository<Invoi
         """)
     Optional<InvoiceNotificationOutbox> findSingleForClaim(@Param("id") UUID id, @Param("now") Instant now);
 
+    interface InvoiceLastSentRow {
+        UUID getInvoiceId();
+        Instant getLastSentAt();
+    }
+
     @Query(value = """
         select c.account_id as "accountId", c.email as "email", c.full_name as "fullName"
         from customers c where c.id = :customerId
         """, nativeQuery = true)
     Optional<CustomerChannels> findCustomerChannels(@Param("customerId") UUID customerId);
+
+    @Query("""
+        select max(o.createdAt)
+        from InvoiceNotificationOutbox o
+        where o.invoiceId = :invoiceId
+        """)
+    Optional<Instant> findLatestCreatedAtByInvoiceId(@Param("invoiceId") UUID invoiceId);
+
+    @Query("""
+        select o.invoiceId as invoiceId, max(o.createdAt) as lastSentAt
+        from InvoiceNotificationOutbox o
+        where o.invoiceId in :invoiceIds
+        group by o.invoiceId
+        """)
+    List<InvoiceLastSentRow> findLatestCreatedAtByInvoiceIds(@Param("invoiceIds") Collection<UUID> invoiceIds);
 }
