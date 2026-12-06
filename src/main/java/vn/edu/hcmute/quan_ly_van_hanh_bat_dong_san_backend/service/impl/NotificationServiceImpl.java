@@ -727,6 +727,60 @@ public class NotificationServiceImpl implements NotificationService {
         );
     }
 
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public UUID notifyPaymentProofRejected(PaymentProofRejectedEvent event) {
+        if (event == null || event.proofId() == null) {
+            return null;
+        }
+        String eventKey = "PAYMENT_PROOF_REJECTED:" + event.proofId();
+        if (queueStore.existsByEventKey(eventKey)) {
+            log.info("UC46 idempotent skip: thông báo từ chối biên lai proofId={} đã tồn tại.", event.proofId());
+            return null;
+        }
+
+        var contact = queueStore.findCustomerContact(event.customerId());
+        var settings = event.hostId() != null
+            ? hostSettingsRepository.getOrDefault(event.hostId())
+            : HostNotificationSettings.defaults(null);
+
+        boolean hasInApp = contact != null && contact.accountId() != null;
+        boolean hasEmail = settings.isEmailEnabled() && contact != null && hasValidEmail(contact.email());
+        if (!hasInApp && !hasEmail) {
+            log.warn("UC46 bỏ qua gửi thông báo từ chối biên lai proofId={}: khách thuê {} không có Account và Email hợp lệ.",
+                event.proofId(), event.customerId());
+            return null;
+        }
+
+        String roomLabel = event.roomCode() != null && !event.roomCode().isBlank() ? event.roomCode() : "";
+        String invoiceLabel = event.invoiceNumber() != null && !event.invoiceNumber().isBlank() ? event.invoiceNumber() : "";
+        String title = "Biên lai chuyển khoản hóa đơn " + invoiceLabel + " bị từ chối";
+        String body = "Biên lai thanh toán cho hóa đơn " + invoiceLabel
+            + (roomLabel.isBlank() ? "" : " (Phòng " + roomLabel + ")")
+            + " chưa được chủ trọ xác nhận. Lý do: " + event.reason()
+            + ". Vui lòng kiểm tra lại giao dịch và tải lại biên lai hợp lệ.";
+        String frontendOrigin = authProperties != null ? authProperties.frontendOrigin() : "";
+        String actionUrl = event.invoiceId() != null
+            ? (frontendOrigin == null ? "" : frontendOrigin.replaceAll("/+$", "")) + "/customer/invoices/" + event.invoiceId()
+            : null;
+
+        return queueStore.enqueueInCurrentTx(
+            "PAYMENT_PROOF_REJECTED",
+            event.hostId(),
+            event.invoiceId(),
+            event.customerId(),
+            hasInApp ? contact.accountId() : null,
+            hasEmail ? contact.email().trim() : null,
+            eventKey,
+            title,
+            body,
+            actionUrl,
+            hasInApp,
+            hasEmail,
+            clock.instant()
+        );
+    }
+
     private boolean matchesOverdueFrequencyCap(long overdueDays) {
         return overdueDays == 1L || (overdueDays > 0L && overdueDays % 3L == 0L);
     }
