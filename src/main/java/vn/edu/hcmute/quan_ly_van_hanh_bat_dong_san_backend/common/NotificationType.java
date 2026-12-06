@@ -5,6 +5,7 @@ public enum NotificationType {
     PAYMENT_DUE,
     OVERDUE,
     PAYMENT_CONFIRMED,
+    PAYMENT_PROOF_REJECTED,
     CONTRACT_EXPIRY,
     BILLING_DUE,
     MANUAL

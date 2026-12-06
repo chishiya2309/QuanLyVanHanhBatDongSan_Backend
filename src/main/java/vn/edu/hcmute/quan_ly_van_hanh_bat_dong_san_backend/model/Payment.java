@@ -18,11 +18,19 @@ public class Payment extends FinancialRecord {
     protected Payment() {}
 
     public Payment(UUID hostId, FundingSource source, UUID invoiceId, long amount, Instant paidAt, String note) {
+        this(hostId, source, invoiceId, "CASH", amount, paidAt, note);
+    }
+
+    private Payment(UUID hostId, FundingSource source, UUID invoiceId, String method, long amount, Instant paidAt, String note) {
         super(hostId, source, amount);
         this.invoiceId = invoiceId;
-        this.method = "CASH";
+        this.method = method;
         this.status = "CONFIRMED";
         this.paidAt = paidAt;
         this.note = note;
+    }
+
+    public static Payment confirmedBankTransfer(UUID hostId, FundingSource source, UUID invoiceId, long amount, Instant paidAt, String note) {
+        return new Payment(hostId, source, invoiceId, "BANK_TRANSFER", amount, paidAt, note);
     }
 }

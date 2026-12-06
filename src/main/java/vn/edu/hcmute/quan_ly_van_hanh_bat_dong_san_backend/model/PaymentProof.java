@@ -38,6 +38,11 @@ public class PaymentProof {
         REPLACED
     }
 
+    public enum OverpaymentHandling {
+        REFUND_OUTSIDE,
+        CARRY_FORWARD_NEXT_PERIOD
+    }
+
     @Id
     @Column(nullable = false, updatable = false)
     private UUID id;
@@ -96,6 +101,37 @@ public class PaymentProof {
     @Column(name = "replaced_by_id")
     private UUID replacedById;
 
+    @Column(name = "approved_by")
+    private UUID approvedBy;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    @Column(name = "approved_amount")
+    private Long approvedAmount;
+
+    @Column(name = "payment_id", unique = true)
+    private UUID paymentId;
+
+    @Column(name = "overpayment_amount", nullable = false)
+    private long overpaymentAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "overpayment_handling", length = 30)
+    private OverpaymentHandling overpaymentHandling;
+
+    @Column(name = "overpayment_note", length = 500)
+    private String overpaymentNote;
+
+    @Column(name = "rejected_by")
+    private UUID rejectedBy;
+
+    @Column(name = "rejected_at")
+    private Instant rejectedAt;
+
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -147,6 +183,34 @@ public class PaymentProof {
     public void markReplaced(UUID replacedById, Instant now) {
         this.status = ProofStatus.REPLACED;
         this.replacedById = replacedById;
+        this.updatedAt = now;
+    }
+
+    public void approve(
+            UUID approvedByAccountId,
+            Instant now,
+            long approvedAmount,
+            UUID paymentId,
+            long overpaymentAmount,
+            OverpaymentHandling overpaymentHandling,
+            String overpaymentNote
+    ) {
+        this.status = ProofStatus.APPROVED;
+        this.approvedBy = approvedByAccountId;
+        this.approvedAt = now;
+        this.approvedAmount = approvedAmount;
+        this.paymentId = paymentId;
+        this.overpaymentAmount = Math.max(0L, overpaymentAmount);
+        this.overpaymentHandling = overpaymentHandling;
+        this.overpaymentNote = overpaymentNote;
+        this.updatedAt = now;
+    }
+
+    public void reject(UUID rejectedByAccountId, Instant now, String reason) {
+        this.status = ProofStatus.REJECTED;
+        this.rejectedBy = rejectedByAccountId;
+        this.rejectedAt = now;
+        this.rejectionReason = reason;
         this.updatedAt = now;
     }
 }

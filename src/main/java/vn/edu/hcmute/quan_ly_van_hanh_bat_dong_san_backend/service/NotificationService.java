@@ -70,6 +70,17 @@ public interface NotificationService {
         LocalDate dueDate
     ) {}
 
+    record PaymentProofRejectedEvent(
+        UUID proofId,
+        UUID invoiceId,
+        UUID hostId,
+        UUID customerId,
+        String invoiceNumber,
+        String roomCode,
+        String buildingName,
+        String reason
+    ) {}
+
     record ContractExpirySummary(
         LocalDate referenceDate,
         int scannedContracts,
@@ -101,4 +112,6 @@ public interface NotificationService {
     ManualNotificationSendResult manual(UUID hostId, RecipientTarget target, String title, String body);
 
     UUID notifyPaymentConfirmed(PaymentConfirmedEvent event);
+
+    UUID notifyPaymentProofRejected(PaymentProofRejectedEvent event);
 }

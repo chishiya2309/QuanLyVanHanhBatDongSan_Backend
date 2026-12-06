@@ -240,6 +240,40 @@ public class NotificationQueueStore {
         return receipt.id();
     }
 
+    public UUID enqueueInCurrentTx(String type,
+                                   UUID hostId,
+                                   UUID invoiceId,
+                                   UUID customerId,
+                                   UUID accountId,
+                                   String email,
+                                   String eventKey,
+                                   String title,
+                                   String plainBody,
+                                   String actionUrl,
+                                   boolean queueInApp,
+                                   boolean queueEmail,
+                                   Instant now) {
+        var event = NotificationEntities.Event.of(
+            type, hostId, invoiceId, eventKey, title, plainBody, actionUrl, now
+        );
+        entities.persist(event);
+        entities.flush();
+
+        var receipt = new NotificationEntities.Receipt(event, customerId, accountId, null);
+        entities.persist(receipt);
+        entities.flush();
+
+        OffsetDateTime scheduledAt = OffsetDateTime.ofInstant(now, ZoneOffset.UTC);
+        int attemptNo = 1;
+        if (queueInApp) {
+            insertPendingAttempt(receipt.id(), attemptNo++, "IN_APP", null, scheduledAt);
+        }
+        if (queueEmail) {
+            insertPendingAttempt(receipt.id(), attemptNo, "EMAIL", email, scheduledAt);
+        }
+        return receipt.id();
+    }
+
     public boolean enqueueIsolated(String type,
                                    UUID hostId,
                                    UUID invoiceId,
