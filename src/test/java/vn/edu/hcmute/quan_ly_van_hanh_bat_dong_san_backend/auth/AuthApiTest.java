@@ -81,6 +81,16 @@ class AuthApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.role").value(role.name()));
     }
 
+    @Test void customerCanLoginWithNormalizedVietnamesePhoneFormats() throws Exception {
+        Account account = fixture(AccountRole.CUSTOMER, "0901234567");
+        for (String variant : List.of("0901234567", "+84 901 234 567", "84901234567", "090-123.4567")) {
+            login(variant, password).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.message").value(LOGIN_SUCCESS))
+                    .andExpect(jsonPath("$.data.role").value("CUSTOMER"))
+                    .andExpect(jsonPath("$.data.accountId").value(account.getId().toString()));
+        }
+    }
+
     @Test void blankFieldsReturnBothErrorsAndMalformedJsonDoesNotLeakInput() throws Exception {
         login(" ", " ").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.loginName").value(LOGIN_REQUIRED))
