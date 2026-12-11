@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.util.Locale;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.LoginIdentifierNormalizer;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.*;
 
 public record LoginRequest(
@@ -14,7 +14,7 @@ public record LoginRequest(
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         @Schema(accessMode = Schema.AccessMode.WRITE_ONLY, format = "password") String password) {
     public LoginRequest {
-        loginName = loginName == null ? null : loginName.trim().toLowerCase(Locale.ROOT);
+        loginName = LoginIdentifierNormalizer.normalizeForLookup(loginName);
     }
 
     @Override public String toString() { return "LoginRequest[redacted]"; }

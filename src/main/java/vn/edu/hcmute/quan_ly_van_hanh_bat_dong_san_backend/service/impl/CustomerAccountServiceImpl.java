@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountStatus;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerAccountMessages;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.LoginIdentifierNormalizer;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProvisionCustomerAccountRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CustomerAccountResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.CustomerFailure;
@@ -68,12 +69,15 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
                     Map.of("customerVersion", CustomerAccountMessages.CUSTOMER_STALE));
         }
 
-        String loginName = request.email().trim();
+        String normalizedPhone = LoginIdentifierNormalizer.tryNormalizeVietnamesePhone(request.email());
+        boolean isPhone = normalizedPhone != null;
+        String loginName = isPhone ? normalizedPhone : request.email().trim();
         String loginNameNorm = loginName.toLowerCase(Locale.ROOT);
+        String duplicateMessage = isPhone ? CustomerAccountMessages.PHONE_DUPLICATE : CustomerAccountMessages.EMAIL_DUPLICATE;
 
         if (accountRepository.existsByLoginNameNorm(loginNameNorm)) {
-            throw new CustomerFailure(HttpStatus.CONFLICT, CustomerAccountMessages.EMAIL_DUPLICATE,
-                    Map.of("email", CustomerAccountMessages.EMAIL_DUPLICATE));
+            throw new CustomerFailure(HttpStatus.CONFLICT, duplicateMessage,
+                    Map.of("email", duplicateMessage));
         }
 
         String hash = passwordEncoder.encode(request.password());
@@ -85,8 +89,8 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
             customerRepository.saveAndFlush(customer);
         } catch (DataIntegrityViolationException ex) {
             if (ex.getMessage() != null && ex.getMessage().contains("uk_accounts_login_name_norm")) {
-                throw new CustomerFailure(HttpStatus.CONFLICT, CustomerAccountMessages.EMAIL_DUPLICATE,
-                        Map.of("email", CustomerAccountMessages.EMAIL_DUPLICATE));
+                throw new CustomerFailure(HttpStatus.CONFLICT, duplicateMessage,
+                        Map.of("email", duplicateMessage));
             }
             throw ex;
         }
@@ -167,7 +171,8 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
             errors.put("email", CustomerAccountMessages.EMAIL_REQUIRED);
         } else {
             String trimmed = email.trim();
-            if (trimmed.length() > 255 || !isValidEmail(trimmed)) {
+            boolean validPhone = LoginIdentifierNormalizer.isValidVietnamesePhone(trimmed);
+            if (!validPhone && (trimmed.length() > 255 || !isValidEmail(trimmed))) {
                 errors.put("email", CustomerAccountMessages.EMAIL_INVALID_FORMAT);
             }
         }

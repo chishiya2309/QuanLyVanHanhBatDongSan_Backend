@@ -6,16 +6,17 @@ public final class CustomerAccountMessages {
     public static final String INVALID_DATA = "Dữ liệu không hợp lệ";
     public static final String NOT_FOUND = "Không thể truy cập Customer được yêu cầu";
 
-    public static final String EMAIL_REQUIRED = "Vui lòng nhập email đăng nhập";
+    public static final String EMAIL_REQUIRED = "Vui lòng nhập số điện thoại hoặc email đăng nhập";
     public static final String PASSWORD_REQUIRED = "Vui lòng nhập mật khẩu ban đầu";
     public static final String CONFIRM_PASSWORD_REQUIRED = "Vui lòng nhập xác nhận mật khẩu";
-    public static final String EMAIL_INVALID_FORMAT = "Email đăng nhập không đúng định dạng";
+    public static final String EMAIL_INVALID_FORMAT = "Vui lòng nhập số điện thoại Việt Nam hợp lệ (10 số) hoặc email đúng định dạng";
     public static final String PASSWORD_TOO_SHORT = "Mật khẩu phải có tối thiểu 8 ký tự";
     public static final String PASSWORD_TOO_LONG = "Mật khẩu không được vượt quá 72 byte UTF-8";
     public static final String PASSWORD_CONFIRMATION_MISMATCH = "Xác nhận mật khẩu không trùng khớp";
 
-    public static final String ALREADY_HAS_ACCOUNT = "Customer đã được cấp tài khoản";
-    public static final String EMAIL_DUPLICATE = "Email đăng nhập đã tồn tại";
+    public static final String ALREADY_HAS_ACCOUNT = "Khách thuê này đã được cấp tài khoản";
+    public static final String EMAIL_DUPLICATE = "Email đăng nhập này đã được sử dụng trong hệ thống. Vui lòng chọn email khác";
+    public static final String PHONE_DUPLICATE = "Số điện thoại này đã được dùng cho một tài khoản khác trong hệ thống. Vui lòng dùng Email hoặc số điện thoại khác";
     public static final String CUSTOMER_STALE = "Hồ sơ Customer đã thay đổi. Vui lòng tải lại dữ liệu";
     public static final String NO_ACCOUNT = "Customer chưa được cấp tài khoản";
     public static final String ALREADY_LOCKED = "Tài khoản Customer đã bị khóa";

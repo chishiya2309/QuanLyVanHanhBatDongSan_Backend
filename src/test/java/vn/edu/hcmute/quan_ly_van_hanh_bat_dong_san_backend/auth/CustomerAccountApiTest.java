@@ -201,6 +201,37 @@ class CustomerAccountApiTest {
     }
 
     @Test
+    void provisionAccountWithVietnamesePhoneNormalizesAndRejectsCrossHostDuplicate() throws Exception {
+        Cookie hostA = login(host("owner-a"));
+        Cookie hostB = login(host("owner-b"));
+        UUID customerA = createCustomer(hostA, "Khách thuê A");
+        UUID customerB = createCustomer(hostB, "Khách thuê B");
+
+        var bodyA = Map.of(
+                "email", "+84 901 234 567",
+                "password", "08051999",
+                "confirmPassword", "08051999",
+                "customerVersion", 0
+        );
+        write(post(BASE + "/" + customerA + "/account"), hostA, bodyA)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.loginName").value("0901234567"))
+                .andExpect(jsonPath("$.data.role").value("CUSTOMER"))
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+
+        var bodyB = Map.of(
+                "email", "090-123.4567",
+                "password", "15081998",
+                "confirmPassword", "15081998",
+                "customerVersion", 0
+        );
+        write(post(BASE + "/" + customerB + "/account"), hostB, bodyB)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(PHONE_DUPLICATE))
+                .andExpect(jsonPath("$.fieldErrors.email").value(PHONE_DUPLICATE));
+    }
+
+    @Test
     void provisionAccountStaleVersionFailsWith409() throws Exception {
         Cookie cookie = login(host("owner"));
         UUID customerId = createCustomer(cookie, "Customer A");
