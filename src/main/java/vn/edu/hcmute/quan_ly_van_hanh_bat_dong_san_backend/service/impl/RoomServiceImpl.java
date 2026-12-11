@@ -82,8 +82,8 @@ public class RoomServiceImpl implements RoomService {
         Host host = hostRepository.findByIdForUpdate(hostId)
                 .orElseThrow(() -> new ResourceNotFoundException(PropertyMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN));
 
-        // 2. Xác minh tòa nhà thuộc quyền quản lý của Host (Ngoại lệ 4d)
-        verifyBuildingOwnership(buildingId, hostId);
+        // 2. Xác minh tòa nhà tồn tại, thuộc quyền quản lý của Host và còn khả dụng (Ngoại lệ 4d)
+        verifyActiveBuildingOwnership(buildingId, hostId);
 
         // 3. Xác minh tầng tồn tại và thuộc đúng tòa nhà đã chọn (Ngoại lệ 10c)
         Floor floor = floorRepository.findByIdAndBuildingId(request.getFloorId(), buildingId)
@@ -289,6 +289,16 @@ public class RoomServiceImpl implements RoomService {
         }
         // Khi mới tạo và chưa có hợp đồng thuê/đặt cọc, phòng ở trạng thái VACANT (Đang trống)
         return RoomStatus.VACANT;
+    }
+
+    private Building verifyActiveBuildingOwnership(UUID buildingId, UUID hostId) {
+        Building building = verifyBuildingOwnership(buildingId, hostId);
+        if (!Boolean.TRUE.equals(building.getActive())
+                || (building.getArea() != null && Boolean.FALSE.equals(building.getArea().getActive()))) {
+            log.warn("Tòa nhà buildingId={} đã ngừng hoạt động hoặc khu vực không khả dụng (hostId={})", buildingId, hostId);
+            throw new ResourceNotFoundException(PropertyMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN);
+        }
+        return building;
     }
 
     private Building verifyBuildingOwnership(UUID buildingId, UUID hostId) {

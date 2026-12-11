@@ -57,8 +57,8 @@ public class FloorServiceImpl implements FloorService {
         log.info("Thêm tầng mới vào buildingId={}, hostId={}, level={}, name='{}'",
                 buildingId, hostId, request.getLevel(), request.getName());
 
-        // 1. Kiểm tra quyền sở hữu tòa nhà (Ngoại lệ 4d)
-        Building building = verifyBuildingOwnership(buildingId, hostId);
+        // 1. Kiểm tra tòa nhà tồn tại, thuộc quyền quản lý của Host và còn khả dụng (Ngoại lệ 4d)
+        Building building = verifyActiveBuildingOwnership(buildingId, hostId);
 
         // 2. Kiểm tra trùng cấp tầng trong tòa nhà (Ngoại lệ 11a.c)
         if (floorRepository.existsByBuildingIdAndLevel(buildingId, request.getLevel())) {
@@ -93,8 +93,8 @@ public class FloorServiceImpl implements FloorService {
         log.info("Cập nhật tầng floorId={} cho buildingId={}, hostId={}, level={}, name='{}'",
                 floorId, buildingId, hostId, request.getLevel(), request.getName());
 
-        // 1. Kiểm tra quyền sở hữu tòa nhà (Ngoại lệ 4d)
-        verifyBuildingOwnership(buildingId, hostId);
+        // 1. Kiểm tra tòa nhà tồn tại, thuộc quyền quản lý của Host và còn khả dụng (Ngoại lệ 4d)
+        verifyActiveBuildingOwnership(buildingId, hostId);
 
         // 2. Kiểm tra tầng tồn tại và thuộc tòa nhà (Ngoại lệ 8b.c)
         Floor floor = floorRepository.findByIdAndBuildingId(floorId, buildingId)
@@ -122,6 +122,16 @@ public class FloorServiceImpl implements FloorService {
             log.error("Lỗi khi cập nhật tầng floorId={}: {}", floorId, e.getMessage(), e);
             throw new PropertyOperationException(PropertyMessages.FLOOR_UPDATE_FAILED, e);
         }
+    }
+
+    private Building verifyActiveBuildingOwnership(UUID buildingId, UUID hostId) {
+        Building building = verifyBuildingOwnership(buildingId, hostId);
+        if (!Boolean.TRUE.equals(building.getActive())
+                || (building.getArea() != null && Boolean.FALSE.equals(building.getArea().getActive()))) {
+            log.warn("Tòa nhà buildingId={} đã ngừng hoạt động hoặc khu vực không khả dụng (hostId={})", buildingId, hostId);
+            throw new ResourceNotFoundException(PropertyMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN);
+        }
+        return building;
     }
 
     private Building verifyBuildingOwnership(UUID buildingId, UUID hostId) {
