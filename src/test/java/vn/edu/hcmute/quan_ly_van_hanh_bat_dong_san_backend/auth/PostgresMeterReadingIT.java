@@ -26,6 +26,26 @@ class PostgresMeterReadingIT extends MeterReadingApiTest {
     @Autowired jakarta.persistence.EntityManager entityManager;
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) { PostgresAuthIT.database(registry); }
     @AfterAll static void stopContainer() { PostgresAuthIT.stopContainer(); }
+    @Autowired vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.BillingPeriodAutoDraftRepository autoPeriods;
+
+    @Test void autoDraftRestoresBothMetersAndLinksNextPeriod() throws Exception {
+        var f = make();
+        secondService(f);
+        jdbc.update("delete from period_meter_requirements where period_id=?", f.period());
+        var start = java.time.LocalDate.of(2026,10,21);
+        var end = start.plusMonths(1);
+        var tx = new TransactionTemplate(transactions);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertEquals(f.period(), tx.execute(status ->
+                autoPeriods.findOrCreateOpenPeriod(f.tenancy(), start, end, start, end)));
+        }
+        items(f).andExpect(jsonPath("$.data.items.length()").value(2));
+        progress(f).andExpect(jsonPath("$.data.required").value(1)).andExpect(jsonPath("$.data.pending").value(1));
+        save(f,"0","10").andExpect(status().isCreated());
+        UUID next = tx.execute(status -> autoPeriods.findOrCreateOpenPeriod(
+            f.tenancy(), end, end.plusMonths(1), end, end.plusMonths(1)));
+        assertEquals(2, jdbc.queryForObject("select count(previous_requirement_id) from period_meter_requirements where period_id=?", Integer.class, next));
+    }
     @AfterEach void clearMeterFaults() {
         jdbc.execute("DROP TRIGGER IF EXISTS uc37_test_failure ON meter_readings");
         jdbc.execute("DROP FUNCTION IF EXISTS uc37_test_failure()");

@@ -84,7 +84,7 @@ public class BillingPeriodAutoDraftRepository {
                 .setParameter("toDate", toDate)
                 .getResultList();
         if (!existing.isEmpty()) {
-            return existing.getFirst();
+            return registerMeters(existing.getFirst());
         }
         UUID periodId = UUID.randomUUID();
         entities.createNativeQuery("""
@@ -98,6 +98,13 @@ public class BillingPeriodAutoDraftRepository {
                 .setParameter("cycleStart", cycleStart)
                 .setParameter("cycleEnd", cycleEnd)
                 .executeUpdate();
+        return registerMeters(periodId);
+    }
+
+    private UUID registerMeters(UUID periodId) {
+        entities.createNativeQuery("select ensure_draft_meter_requirements(:periodId)", Integer.class)
+                .setParameter("periodId", periodId)
+                .getSingleResult();
         return periodId;
     }
 
