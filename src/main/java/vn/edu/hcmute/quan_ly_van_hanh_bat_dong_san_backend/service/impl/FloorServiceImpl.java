@@ -23,7 +23,9 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.FloorService;
 
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostRepository;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.DuplicateResourceException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -83,6 +85,7 @@ public class FloorServiceImpl implements FloorService {
     @Transactional(rollbackFor = Exception.class)
     public FloorResponse createFloor(UUID buildingId, CreateFloorRequest request) {
         UUID hostId = getCurrentHostId();
+        lockHost(hostId);
         log.info("Thêm tầng mới vào buildingId={}, hostId={}, level={}, name='{}'",
                 buildingId, hostId, request.getLevel(), request.getName());
 
@@ -92,7 +95,7 @@ public class FloorServiceImpl implements FloorService {
         // 2. Kiểm tra trùng cấp tầng trong tòa nhà (Ngoại lệ 11a.c)
         if (floorRepository.existsByBuildingIdAndLevel(buildingId, request.getLevel())) {
             log.warn("Cấp tầng {} đã tồn tại trong buildingId={}", request.getLevel(), buildingId);
-            throw new ConflictException(PropertyMessages.FLOOR_LEVEL_DUPLICATE);
+            throw new DuplicateResourceException(Map.of("level", PropertyMessages.FLOOR_LEVEL_DUPLICATE));
         }
 
         // 3. Tạo entity Floor và lưu độc lập
@@ -136,7 +139,7 @@ public class FloorServiceImpl implements FloorService {
         // 3. Kiểm tra trùng cấp tầng với tầng khác trong cùng tòa nhà (Ngoại lệ 11b.c)
         if (floorRepository.existsByBuildingIdAndLevelAndIdNot(buildingId, request.getLevel(), floorId)) {
             log.warn("Cấp tầng {} đã tồn tại ở tầng khác trong buildingId={}", request.getLevel(), buildingId);
-            throw new ConflictException(PropertyMessages.FLOOR_LEVEL_DUPLICATE);
+            throw new DuplicateResourceException(Map.of("level", PropertyMessages.FLOOR_LEVEL_DUPLICATE));
         }
 
         // 4. Cập nhật thông tin tầng

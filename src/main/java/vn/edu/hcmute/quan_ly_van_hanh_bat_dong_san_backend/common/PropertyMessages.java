@@ -10,7 +10,9 @@ public final class PropertyMessages {
 
     // Quản lý tầng (Floors)
     public static final String FLOOR_NAME_REQUIRED = "Vui lòng nhập tên tầng";
-    public static final String FLOOR_LEVEL_REQUIRED = "Vui lòng nhập cấp tầng hợp lệ";
+    public static final String FLOOR_LEVEL_REQUIRED = "Vui lòng nhập cấp tầng.";
+    public static final String FLOOR_LEVEL_INTEGER = "Cấp tầng phải là số nguyên.";
+    public static final String FLOOR_LEVEL_RANGE = "Cấp tầng ngoài phạm vi cho phép.";
     public static final String FLOOR_LEVEL_DUPLICATE = "Cấp tầng đã tồn tại trong tòa nhà này";
     public static final String FLOOR_INVALID = "Tầng được chọn không hợp lệ";
     public static final String FLOOR_CREATE_SUCCESS = "Thêm tầng thành công";

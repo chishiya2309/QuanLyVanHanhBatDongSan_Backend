@@ -155,7 +155,11 @@ public class GlobalExceptionHandling {
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public ErrorResponse handleMalformedJson(WebRequest request) {
+    public ErrorResponse handleMalformedJson(org.springframework.http.converter.HttpMessageNotReadableException failure,
+                                             WebRequest request) {
+        if (failure.getMostSpecificCause() instanceof FieldValidationException invalid) {
+            return handleFieldValidation(invalid, request);
+        }
         if (isPasswordReset(request))
             return fieldError(BAD_REQUEST, PasswordResetMessages.INVALID_DATA, Map.of(), request);
         if (isProfile(request))
@@ -437,6 +441,7 @@ public class GlobalExceptionHandling {
                 if (name.contains("uk_floor_building_level")) {
                     ErrorResponse response = baseErrorResponse(CONFLICT, request);
                     response.setMessage(PropertyMessages.FLOOR_LEVEL_DUPLICATE);
+                    response.setFieldErrors(Map.of("level", PropertyMessages.FLOOR_LEVEL_DUPLICATE));
                     return ResponseEntity.status(CONFLICT).body(response);
                 }
                 if (name.contains("uk_room_floor_code")) {

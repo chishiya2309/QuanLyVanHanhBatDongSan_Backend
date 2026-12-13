@@ -158,6 +158,56 @@ class PostgresFloorDeletionIT {
                 .andExpect(jsonPath("$.fieldErrors.floorId").value("Tầng được chọn không hợp lệ"));
         write(delete(path), cookie, "").andExpect(status().isNoContent());
     }
+    @Test void validateLevelBeforeCheckingDuplicatesOnCreateAndUpdate() throws Exception {
+        String collection = base + "/floors";
+        String payload = "{\"name\":\"Tầng mới\",\"level\":%s}";
+        for (String value : new String[]{"2.5", "4.5", "-1.5", "2.0", "1e3", "\"hai\"", "\"2\"", "true",
+                "2147483648", "-2147483649", "null"}) {
+            String message = switch (value) {
+                case "2147483648", "-2147483649" -> "Cấp tầng ngoài phạm vi cho phép.";
+                case "null" -> "Vui lòng nhập cấp tầng.";
+                default -> "Cấp tầng phải là số nguyên.";
+            };
+            for (var request : new MockHttpServletRequestBuilder[]{post(collection), put(path)}) {
+                write(request, cookie, payload.formatted(value)).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.fieldErrors.level").value(message));
+            }
+        }
+        write(post(collection), cookie, "{\"name\":\"Tầng mới\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.level").value("Vui lòng nhập cấp tầng."));
+        write(post(collection), cookie, "{\"name\":\"   \",\"level\":2}").andExpect(status().isBadRequest());
+        assertEquals(1, jdbc.queryForObject("select count(*) from floors where building_id=?", Integer.class, building));
+        assertEquals(4, jdbc.queryForObject("select level from floors where id=?", Integer.class, floor));
+        write(post(collection), cookie, payload.formatted("2")).andExpect(status().isCreated());
+        write(post(collection), cookie, payload.formatted("2.5")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.level").value("Cấp tầng phải là số nguyên."));
+        for (var request : new MockHttpServletRequestBuilder[]{post(collection), put(path)}) {
+            write(request, cookie, payload.formatted("2")).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.fieldErrors.level").value("Cấp tầng đã tồn tại trong tòa nhà này"));
+        }
+        for (int level : new int[]{4, 0, -1, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+            write(put(path), cookie, payload.formatted(level)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.level").value(level));
+        }
+    }
+
+    @Test void concurrentFloorCreationOnlyAcceptsOneRequest() throws Exception {
+        var barrier = new CyclicBarrier(2);
+        Callable<Integer> create = () -> {
+            barrier.await(10, TimeUnit.SECONDS);
+            return write(post(base + "/floors"), cookie, "{\"name\":\"Tầng 1\",\"level\":1}")
+                    .andReturn().getResponse().getStatus();
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(create);
+            var second = pool.submit(create);
+            var results = java.util.stream.Stream.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS))
+                    .sorted().toList();
+            assertEquals(java.util.List.of(201, 409), results);
+        }
+        assertEquals(1, jdbc.queryForObject("select count(*) from floors where building_id=? and level=1", Integer.class, building));
+    }
+
     @Test void concurrentRoomAndFloorWritesHaveOneWinner() throws Exception {
         var barrier = new CyclicBarrier(2);
         try (var pool = Executors.newFixedThreadPool(2)) {

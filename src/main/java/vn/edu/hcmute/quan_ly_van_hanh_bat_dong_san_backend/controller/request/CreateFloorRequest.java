@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.PropertyMessages;
 
 @Getter
@@ -22,6 +23,7 @@ public class CreateFloorRequest {
 
     @NotNull(message = PropertyMessages.FLOOR_LEVEL_REQUIRED)
     @Schema(description = "Cấp tầng (số nguyên: -1 cho tầng hầm, 1, 2, 3...)", example = "1")
+    @JsonDeserialize(using = FloorLevelDeserializer.class)
     private Integer level;
 }
 
