@@ -1,0 +1,178 @@
+package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.auth;
+
+import jakarta.servlet.http.Cookie;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.*;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.*;
+import java.sql.Timestamp;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import org.springframework.test.context.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties={"spring.flyway.enabled=true","spring.jpa.hibernate.ddl-auto=validate",
+        "spring.datasource.driver-class-name=org.postgresql.Driver"})
+@AutoConfigureMockMvc
+@Import(AuthTestConfiguration.class)
+class PostgresFloorDeletionIT {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired HostRepository hosts;
+    @Autowired PasswordEncoder encoder;
+    @Autowired MutableClock clock;
+    @Autowired HostAccountCreator creator;
+    @Autowired PlatformTransactionManager transactions;
+    @MockitoBean ProfileImageStorageService images;
+    String hash;
+
+    static final String PASSWORD = "catalog-password-123";
+
+    Account host(String prefix) {
+        int number = ThreadLocalRandom.current().nextInt(10000000, 99999999);
+        String name = prefix + number;
+        return new TransactionTemplate(transactions).execute(s -> creator.create(name + "@example.test", name,
+                "+849" + number, hash));
+    }
+    Cookie login(Account actor) throws Exception {
+        return AuthApiTest.cookie(write(post("/api/v1/auth/login"), null,
+                json.writeValueAsString(Map.of("loginName", actor.getLoginName(), "password", PASSWORD)))
+                .andExpect(status().isOk()).andReturn(), "crm_access");
+    }
+    ResultActions write(MockHttpServletRequestBuilder route, Cookie cookie, String body) throws Exception {
+        var request = CsrfTestClient.protect(mvc, route).contentType(MediaType.APPLICATION_JSON).content(body);
+        return mvc.perform(cookie == null ? request : request.cookie(cookie));
+    }
+
+    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) { PostgresAuthIT.database(registry); }
+    @AfterAll static void stopContainer() { PostgresAuthIT.stopContainer(); }
+
+    private final UUID building = UUID.randomUUID(), floor = UUID.randomUUID();
+    private final String base = "/api/v1/buildings/" + building;
+    private final String path = base + "/floors/" + floor;
+    private final String room = """
+        {"floorId":"%s","code":"P401","name":"Phòng 401","area":22,"defaultRent":4000000,"defaultDeposit":4000000}
+        """.formatted(floor);
+    private Cookie cookie;
+
+    @BeforeEach void seedFloor() throws Exception {
+        hash = encoder.encode(PASSWORD);
+        var actor = host("floorOwner");
+        cookie = login(actor);
+        UUID hostId = hosts.findByAccountId(actor.getId()).orElseThrow().getId();
+        UUID area = UUID.randomUUID();
+        var at = Timestamp.from(clock.instant());
+        jdbc.update("insert into areas(id,host_id,name,active,created_at,updated_at) values(?,?,?,true,?,?)",area,hostId,"Area",at,at);
+        jdbc.update("insert into buildings(id,area_id,name,active,created_at,updated_at) values(?,?,?,true,?,?)",building,area,"A",at,at);
+        jdbc.update("insert into floors(id,building_id,name,level,created_at,updated_at) values(?,?,?,4,?,?)",floor,building,"Tầng 4",at,at);
+    }
+
+    @Test void deleteLastFloorAndReuseLevelWithoutReusingStaleId() throws Exception {
+        write(delete(path), cookie, "").andExpect(status().isNoContent());
+        write(delete(path), cookie, "").andExpect(status().isNotFound());
+        write(post(base + "/floors"), cookie, "{\"level\":4,\"name\":\"Tầng 4\"}").andExpect(status().isCreated());
+        write(post(base + "/rooms"), cookie, room).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.fieldErrors.floorId").value("Tầng được chọn không hợp lệ"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from rooms where floor_id=?", Integer.class, floor));
+    }
+
+    @Test void protectOwnerAndInactiveBuilding() throws Exception {
+        write(delete(path), null, "").andExpect(status().isUnauthorized());
+        write(delete(path), login(host("otherOwner")), "").andExpect(status().isNotFound());
+        jdbc.update("update buildings set active=false where id=?", building);
+        write(delete(path), cookie, "").andExpect(status().isNotFound());
+        assertEquals(1, jdbc.queryForObject("select count(*) from floors where id=?", Integer.class, floor));
+    }
+
+    @Test void neverCascadeEvenWhenVacantOrUnderMaintenance() throws Exception {
+        var at = Timestamp.from(clock.instant());
+        jdbc.update("insert into rooms(id,floor_id,code,name,area,default_rent,default_deposit,maintenance,created_at,updated_at) values(?,?,'401','Room',22,100,0,false,?,?)",UUID.randomUUID(),floor,at,at);
+        write(delete(path), cookie, "").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Không thể xóa tầng vì tầng này có 1 phòng."));
+        jdbc.update("update rooms set maintenance=true where floor_id=?", floor);
+        write(delete(path), cookie, "").andExpect(status().isConflict());
+        assertEquals(1, jdbc.queryForObject("select count(*) from rooms where floor_id=?", Integer.class, floor));
+    }
+
+    @Test void preserveReservationsLeasesInvoicesAndServiceConfigs() throws Exception {
+        var at = Timestamp.from(clock.instant());
+        UUID owner = jdbc.queryForObject("select a.host_id from areas a join buildings b on b.area_id=a.id where b.id=?", UUID.class, building);
+        UUID customer = UUID.randomUUID(), rental = UUID.randomUUID(), deposit = UUID.randomUUID();
+        UUID occupied = UUID.randomUUID(), reserved = UUID.randomUUID(), tenancy = UUID.randomUUID(), period = UUID.randomUUID();
+        jdbc.update("insert into customers(id,host_id,full_name) values(?,?,'Tenant')", customer, owner);
+        for (UUID id : new UUID[]{occupied, reserved}) {
+            jdbc.update("insert into rooms(id,floor_id,code,name,area,default_rent,default_deposit,maintenance,created_at,updated_at) values(?,?,?,'Room',22,100,0,false,?,?)",
+                    id, floor, id.equals(occupied) ? "P401" : "P402", at, at);
+        }
+        jdbc.update("insert into contracts(id,host_id,customer_id,contract_number,contract_type,created_at,updated_at) values(?,?,?,?,'DEPOSIT',?,?)",
+                deposit, owner, customer, "D-" + deposit, at, at);
+        jdbc.update("insert into deposit_contracts(id,room_id,amount_required,reserved_from,move_in_date,status) values(?,?,100,'2026-01-01','2027-01-01','RESERVED')",
+                deposit, reserved);
+        jdbc.update("insert into contracts(id,host_id,customer_id,contract_number,contract_type,created_at,updated_at) values(?,?,?,?,'RENTAL',?,?)",
+                rental, owner, customer, "R-" + rental, at, at);
+        jdbc.update("insert into rental_contracts(id,start_date,end_date,deposit_required,cycle_months,billing_anchor,status) values(?,'2026-01-01','2027-01-01',0,1,1,'ACTIVE')", rental);
+        jdbc.update("insert into room_tenancies(id,rental_contract_id,room_id,from_date,rent,created_at,updated_at) values(?,?,?,'2026-01-01',100,?,?)", tenancy,rental,occupied,at,at);
+        jdbc.update("insert into billing_periods(id,tenancy_id,from_date,to_date,cycle_start,cycle_end,status) values(?,?,'2026-10-01','2026-11-01','2026-10-01','2026-11-01','OPEN')",period,tenancy);
+        jdbc.update("insert into invoices(id,period_id,lifecycle,due_date) values(?,?,'DRAFT','2026-11-05')",UUID.randomUUID(),period);
+        jdbc.update("""
+                insert into room_service_configs(id,room_id,service_id,applied_at,default_quantity,initialized_at,created_at,updated_at,application_source)
+                select ?,?,id,?,0,?,?,?,'ROOM_PRIVATE' from catalog_services where host_id=? limit 1
+                """,UUID.randomUUID(),occupied,at,at,at,at,owner);
+
+        write(delete(path), cookie, "").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Không thể xóa tầng vì tầng này có 2 phòng."));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from room_tenancies t join billing_periods p on p.tenancy_id=t.id
+                join invoices i on i.period_id=p.id join room_service_configs c on c.room_id=t.room_id
+                where t.id=? and i.period_id=?
+                """, Integer.class, tenancy, period));
+        assertEquals(1, jdbc.queryForObject("select count(*) from deposit_contracts where room_id=?", Integer.class, reserved));
+    }
+
+    @Test void rejectFloorFromAnotherBuilding() throws Exception {
+        UUID other = UUID.randomUUID();
+        jdbc.update("""
+                insert into buildings(id,area_id,name,active,created_at,updated_at)
+                select ?,area_id,'B',true,created_at,updated_at from buildings where id=?
+                """,other,building);
+        String otherPath = "/api/v1/buildings/" + other;
+        write(delete(otherPath + "/floors/" + floor), cookie, "").andExpect(status().isNotFound());
+        write(post(otherPath + "/rooms"), cookie, room).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.fieldErrors.floorId").value("Tầng được chọn không hợp lệ"));
+        write(delete(path), cookie, "").andExpect(status().isNoContent());
+    }
+    @Test void concurrentRoomAndFloorWritesHaveOneWinner() throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var create = pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return write(post(base + "/rooms"), cookie, room).andReturn().getResponse().getStatus();
+            });
+            var remove = pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return write(delete(path), cookie, "").andReturn().getResponse().getStatus();
+            });
+            int created = create.get(30, TimeUnit.SECONDS), deleted = remove.get(30, TimeUnit.SECONDS);
+            assertTrue(created == 201 && deleted == 409 || created == 404 && deleted == 204,
+                    "create=" + created + " delete=" + deleted);
+            assertEquals(created == 201 ? 1 : 0, jdbc.queryForObject("select count(*) from rooms where floor_id=?", Integer.class, floor));
+        }
+    }
+}

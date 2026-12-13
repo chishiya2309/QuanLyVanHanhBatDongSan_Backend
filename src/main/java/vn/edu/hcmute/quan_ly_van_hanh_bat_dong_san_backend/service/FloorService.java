@@ -9,6 +9,8 @@ import java.util.UUID;
 
 public interface FloorService {
 
+    void deleteFloor(UUID buildingId, UUID floorId);
+
     List<FloorResponse> getFloorsByBuilding(UUID buildingId);
 
     FloorResponse createFloor(UUID buildingId, CreateFloorRequest request);

@@ -31,6 +31,14 @@ public class BuildingFloorController {
 
     private final FloorService floorService;
 
+    @DeleteMapping("/{floorId}")
+    @Operation(summary = "Xóa tầng chưa có phòng")
+    public ResponseEntity<Void> deleteFloor(@PathVariable("buildingId") UUID buildingId,
+                                            @PathVariable("floorId") UUID floorId) {
+        floorService.deleteFloor(buildingId, floorId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping
     @Operation(summary = "Lấy danh sách tầng của tòa nhà", description = "Lấy toàn bộ danh sách tầng thuộc tòa nhà, sắp xếp theo cấp tầng tăng dần (UC13 - Bước 3, 4)")
     @ApiResponses(value = {

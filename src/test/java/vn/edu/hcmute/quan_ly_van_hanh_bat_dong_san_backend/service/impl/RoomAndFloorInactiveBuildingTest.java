@@ -65,7 +65,7 @@ class RoomAndFloorInactiveBuildingTest {
                 roomOccupancyChecker,
                 serviceApplications
         );
-        floorService = new FloorServiceImpl(floorRepository, buildingRepository);
+        floorService = new FloorServiceImpl(floorRepository, buildingRepository, hostRepository);
         hostId = UUID.randomUUID();
         buildingId = UUID.randomUUID();
 
@@ -151,6 +151,7 @@ class RoomAndFloorInactiveBuildingTest {
 
     @Test
     void updateFloorRejectsInactiveBuilding() {
+        when(hostRepository.findByIdForUpdate(hostId)).thenReturn(Optional.of(mock(Host.class)));
         Building inactiveBuilding = Building.builder().id(buildingId).name("Tòa nhà C").active(false).build();
         when(buildingRepository.findByIdAndArea_Host_Id(buildingId, hostId)).thenReturn(Optional.of(inactiveBuilding));
 

@@ -21,6 +21,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.BuildingRe
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.FloorRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.FloorService;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.HostRepository;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -32,6 +34,33 @@ public class FloorServiceImpl implements FloorService {
 
     private final FloorRepository floorRepository;
     private final BuildingRepository buildingRepository;
+    private final HostRepository hostRepository;
+
+    private void lockHost(UUID hostId) {
+        hostRepository.findByIdForUpdate(hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(PropertyMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteFloor(UUID buildingId, UUID floorId) {
+        UUID hostId = getCurrentHostId();
+        try {
+            lockHost(hostId);
+            verifyActiveBuildingOwnership(buildingId, hostId);
+            if (floorRepository.deleteIfEmpty(floorId, buildingId) == 0) {
+                floorRepository.findByIdAndBuildingId(floorId, buildingId)
+                        .orElseThrow(() -> new ResourceNotFoundException(PropertyMessages.FLOOR_INVALID, "floorId"));
+                long count = floorRepository.countRooms(floorId);
+                throw new ConflictException("Không thể xóa tầng vì tầng này có " + count + " phòng.");
+            }
+            log.info("Đã xóa tầng hostId={} buildingId={} floorId={}", hostId, buildingId, floorId);
+        } catch (RuntimeException failure) {
+            log.warn("Không xóa được tầng hostId={} buildingId={} floorId={} reason={}",
+                    hostId, buildingId, floorId, failure.getClass().getSimpleName());
+            throw failure;
+        }
+    }
 
     @Override
     public List<FloorResponse> getFloorsByBuilding(UUID buildingId) {
@@ -90,6 +119,7 @@ public class FloorServiceImpl implements FloorService {
     @Transactional(rollbackFor = Exception.class)
     public FloorResponse updateFloor(UUID buildingId, UUID floorId, UpdateFloorRequest request) {
         UUID hostId = getCurrentHostId();
+        lockHost(hostId);
         log.info("Cập nhật tầng floorId={} cho buildingId={}, hostId={}, level={}, name='{}'",
                 floorId, buildingId, hostId, request.getLevel(), request.getName());
 
@@ -100,7 +130,7 @@ public class FloorServiceImpl implements FloorService {
         Floor floor = floorRepository.findByIdAndBuildingId(floorId, buildingId)
                 .orElseThrow(() -> {
                     log.warn("Không tìm thấy floorId={} thuộc buildingId={}", floorId, buildingId);
-                    return new ResourceNotFoundException(PropertyMessages.FLOOR_INVALID);
+                    return new ResourceNotFoundException(PropertyMessages.FLOOR_INVALID, "floorId");
                 });
 
         // 3. Kiểm tra trùng cấp tầng với tầng khác trong cùng tòa nhà (Ngoại lệ 11b.c)
