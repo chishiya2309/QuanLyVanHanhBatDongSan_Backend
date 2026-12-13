@@ -281,6 +281,9 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public ErrorResponse handleResourceNotFoundException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
+        if (e instanceof ResourceNotFoundException missing && missing.getField() != null) {
+            errorResponse.setFieldErrors(Map.of(missing.getField(), missing.getMessage()));
+        }
         errorResponse.setTimestamp(new Date());
         errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
         errorResponse.setStatus(NOT_FOUND.value());

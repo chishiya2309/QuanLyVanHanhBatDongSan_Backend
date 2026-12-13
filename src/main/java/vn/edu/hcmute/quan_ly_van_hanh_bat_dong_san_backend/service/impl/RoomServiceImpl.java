@@ -90,7 +90,7 @@ public class RoomServiceImpl implements RoomService {
                 .orElseThrow(() -> {
                     log.warn("Tầng floorId={} không tồn tại hoặc không thuộc buildingId={}",
                             request.getFloorId(), buildingId);
-                    return new ResourceNotFoundException(PropertyMessages.FLOOR_INVALID);
+                    return new ResourceNotFoundException(PropertyMessages.FLOOR_INVALID, "floorId");
                 });
 
         // 4. Kiểm tra trùng mã phòng trong cùng tầng (Ngoại lệ 11c)
