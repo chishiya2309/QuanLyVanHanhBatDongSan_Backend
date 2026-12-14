@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.FieldValidationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -96,6 +97,8 @@ public class RoomServiceImpl implements RoomService {
         if (!floor.getLevel().equals(request.getExpectedFloorLevel())) {
             throw new ConflictException(PropertyMessages.FLOOR_LEVEL_CHANGED);
         }
+
+        validatePrices(request.getDefaultRent(), request.getDefaultDeposit(), null);
 
         // 4. Kiểm tra trùng mã phòng trong cùng tầng (Ngoại lệ 11c)
         String normalizedCode = request.getCode().trim();
@@ -204,6 +207,21 @@ public class RoomServiceImpl implements RoomService {
         return processUpdateRoom(room, request);
     }
 
+    private static final BigDecimal MAX_PRICE = BigDecimal.valueOf(999_999_999_999L);
+
+    private static void validatePrices(BigDecimal rent, BigDecimal deposit, Room existing) {
+        validatePrice("defaultRent", "Giá thuê", rent, existing == null ? null : existing.getDefaultRent());
+        validatePrice("defaultDeposit", "Tiền cọc", deposit, existing == null ? null : existing.getDefaultDeposit());
+    }
+
+    private static void validatePrice(String field, String label, BigDecimal amount, BigDecimal previous) {
+        // Keep legacy prices when editing unrelated fields.
+        if (previous != null && previous.compareTo(amount) == 0) return;
+        if (amount.compareTo(MAX_PRICE) > 0) {
+            throw new FieldValidationException(field, label + " vượt quá giới hạn cho phép. Vui lòng nhập tối đa 999.999.999.999 đồng.");
+        }
+    }
+
     private RoomResponse processUpdateRoom(Room room, UpdateRoomRequest request) {
         // Ngoại lệ 10e: Kiểm tra các trường cấm thay đổi
         if (request.hasDisallowedFields()) {
@@ -211,6 +229,7 @@ public class RoomServiceImpl implements RoomService {
             throw new BadRequestException(PropertyMessages.ROOM_DISALLOWED_FIELD_CHANGE);
         }
 
+        validatePrices(request.getDefaultRent(), request.getDefaultDeposit(), room);
         UUID roomId = room.getId();
         boolean hasActive = roomOccupancyChecker.hasActiveContractOrReservation(roomId);
 

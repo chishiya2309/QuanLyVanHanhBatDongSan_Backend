@@ -193,6 +193,28 @@ class PostgresFloorDeletionIT {
         }
     }
 
+    @Test void enforcePriceLimitWithoutChangingExistingLargePrices() throws Exception {
+        String endpoint = base + "/rooms";
+        for (String field : new String[]{"defaultRent", "defaultDeposit"}) {
+            String invalid = room.replace("\"" + field + "\":4000000", "\"" + field + "\":999999999999999999");
+            write(post(endpoint), cookie, invalid).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors." + field).isNotEmpty());
+        }
+        String large = room.replace("\"defaultRent\":4000000", "\"defaultRent\":150000000")
+                .replace("\"defaultDeposit\":4000000", "\"defaultDeposit\":450000000");
+        write(post(endpoint), cookie, large).andExpect(status().isCreated());
+        UUID id = jdbc.queryForObject("select id from rooms where floor_id=? and default_rent=150000000 and default_deposit=450000000", UUID.class, floor);
+        String path = endpoint + "/" + id;
+        String prices = "{\"defaultRent\":%s,\"defaultDeposit\":%s}";
+        write(put(path), cookie, prices.formatted("999999999999","999999999999")).andExpect(status().isOk());
+        write(put(path), cookie, prices.formatted("1","1000000000000")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.defaultDeposit").isNotEmpty());
+        jdbc.update("update rooms set default_rent=999999999999999 where id=?", id);
+        write(put(path), cookie, prices.formatted("999999999999999","0")).andExpect(status().isOk());
+        write(put(path), cookie, prices.formatted("1000000000000","0")).andExpect(status().isBadRequest());
+        assertEquals(999999999999999L, jdbc.queryForObject("select default_rent from rooms where id=?", Long.class, id));
+    }
+
     @Test void roomAreaPreservesBothDecimalPlacesAndReportsMaximum() throws Exception {
         write(post(base + "/rooms"), cookie, room.replace("\"area\":22", "\"area\":999999999"))
                 .andExpect(status().isBadRequest())
