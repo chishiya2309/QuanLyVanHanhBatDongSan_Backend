@@ -25,5 +25,9 @@ public class UpdateFloorRequest {
     @Schema(description = "Cấp tầng", example = "1")
     @JsonDeserialize(using = FloorLevelDeserializer.class)
     private Integer level;
+
+    @NotNull(message = "Vui lòng tải lại thông tin tầng trước khi lưu.")
+    @JsonDeserialize(using = CatalogRequestFields.Version.class)
+    private Long version;
 }
 

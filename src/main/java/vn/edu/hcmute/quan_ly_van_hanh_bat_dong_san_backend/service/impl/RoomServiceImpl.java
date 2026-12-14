@@ -93,6 +93,10 @@ public class RoomServiceImpl implements RoomService {
                     return new ResourceNotFoundException(PropertyMessages.FLOOR_INVALID, "floorId");
                 });
 
+        if (!floor.getLevel().equals(request.getExpectedFloorLevel())) {
+            throw new ConflictException(PropertyMessages.FLOOR_LEVEL_CHANGED);
+        }
+
         // 4. Kiểm tra trùng mã phòng trong cùng tầng (Ngoại lệ 11c)
         String normalizedCode = request.getCode().trim();
         if (roomRepository.existsByFloorIdAndCodeIgnoreCase(request.getFloorId(), normalizedCode)) {

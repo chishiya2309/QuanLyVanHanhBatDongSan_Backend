@@ -24,6 +24,9 @@ public class FloorOverviewResponse {
 
     @Schema(description = "Cấp tầng")
     private Integer floorLevel;
+    private Long version;
+    private java.time.Instant createdAt;
+    private java.time.Instant updatedAt;
 
     @Schema(description = "Danh sách các phòng thuộc tầng")
     @Builder.Default
@@ -35,6 +38,9 @@ public class FloorOverviewResponse {
                 .floorId(floor.getId())
                 .floorName(floor.getName())
                 .floorLevel(floor.getLevel())
+                .version(floor.getVersion())
+                .createdAt(floor.getCreatedAt())
+                .updatedAt(floor.getUpdatedAt())
                 .rooms(rooms != null ? rooms : new ArrayList<>())
                 .build();
     }

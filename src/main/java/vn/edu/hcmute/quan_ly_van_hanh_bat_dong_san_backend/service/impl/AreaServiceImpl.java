@@ -119,6 +119,9 @@ public class AreaServiceImpl implements AreaService {
         UUID hostId = identity.principal().hostId();
         UUID accountId = identity.principal().accountId();
 
+        hostRepository.findByIdForUpdate(hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(AreaMessages.AREA_NOT_FOUND_OR_FORBIDDEN));
+
         log.info("Bắt đầu ngừng hoạt động khu vực: id={}, hostId={}", id, hostId);
 
         Area area = areaRepository.findByIdAndHostId(id, hostId)

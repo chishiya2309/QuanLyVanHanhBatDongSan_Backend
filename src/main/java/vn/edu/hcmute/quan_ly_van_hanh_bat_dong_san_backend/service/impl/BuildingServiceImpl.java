@@ -199,6 +199,9 @@ public class BuildingServiceImpl implements BuildingService {
         UUID hostId = identity.principal().hostId();
         UUID accountId = identity.principal().accountId();
 
+        hostRepository.findByIdForUpdate(hostId)
+                .orElseThrow(() -> new ResourceNotFoundException(BuildingMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN));
+
         log.info("Ngừng hoạt động tòa nhà buildingId={} cho hostId={}", buildingId, hostId);
 
         Building building = buildingRepository.findByIdAndArea_Host_Id(buildingId, hostId)

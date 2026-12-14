@@ -23,6 +23,10 @@ public class CreateRoomRequest {
     @Schema(description = "ID của tầng trực thuộc", example = "c1f74812-78d1-4db3-a9c6-8f24a0d9b41a")
     private UUID floorId;
 
+    @NotNull(message = "Vui lòng chọn lại tầng trước khi lưu.")
+    @tools.jackson.databind.annotation.JsonDeserialize(using = FloorLevelDeserializer.class)
+    private Integer expectedFloorLevel;
+
     @NotBlank(message = PropertyMessages.ROOM_CODE_REQUIRED)
     @Size(max = 50, message = "Mã phòng không được vượt quá 50 ký tự")
     @Schema(description = "Mã phòng (duy nhất trong tầng)", example = "P101")
@@ -36,6 +40,7 @@ public class CreateRoomRequest {
     @NotNull(message = PropertyMessages.ROOM_AREA_REQUIRED)
     @DecimalMin(value = "0.01", message = PropertyMessages.ROOM_AREA_MIN)
     @Schema(description = "Diện tích phòng (m2)", example = "28.5")
+    @tools.jackson.databind.annotation.JsonDeserialize(using = RoomAreaDeserializer.class)
     private BigDecimal area;
 
     @NotNull(message = PropertyMessages.ROOM_RENT_REQUIRED)

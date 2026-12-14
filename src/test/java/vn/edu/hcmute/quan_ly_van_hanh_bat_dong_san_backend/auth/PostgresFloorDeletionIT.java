@@ -68,7 +68,7 @@ class PostgresFloorDeletionIT {
     private final String base = "/api/v1/buildings/" + building;
     private final String path = base + "/floors/" + floor;
     private final String room = """
-        {"floorId":"%s","code":"P401","name":"Phòng 401","area":22,"defaultRent":4000000,"defaultDeposit":4000000}
+        {"floorId":"%s","expectedFloorLevel":4,"code":"P401","name":"Phòng 401","area":22,"defaultRent":4000000,"defaultDeposit":4000000}
         """.formatted(floor);
     private Cookie cookie;
 
@@ -160,6 +160,7 @@ class PostgresFloorDeletionIT {
     }
     @Test void validateLevelBeforeCheckingDuplicatesOnCreateAndUpdate() throws Exception {
         String collection = base + "/floors";
+        String update = "{\"version\":0,\"name\":\"Tầng mới\",\"level\":%s}";
         String payload = "{\"name\":\"Tầng mới\",\"level\":%s}";
         for (String value : new String[]{"2.5", "4.5", "-1.5", "2.0", "1e3", "\"hai\"", "\"2\"", "true",
                 "2147483648", "-2147483649", "null"}) {
@@ -168,8 +169,8 @@ class PostgresFloorDeletionIT {
                 case "null" -> "Vui lòng nhập cấp tầng.";
                 default -> "Cấp tầng phải là số nguyên.";
             };
-            for (var request : new MockHttpServletRequestBuilder[]{post(collection), put(path)}) {
-                write(request, cookie, payload.formatted(value)).andExpect(status().isBadRequest())
+            for (boolean editing : new boolean[]{false, true}) {
+                write(editing ? put(path) : post(collection), cookie, (editing ? update : payload).formatted(value)).andExpect(status().isBadRequest())
                         .andExpect(jsonPath("$.fieldErrors.level").value(message));
             }
         }
@@ -181,14 +182,41 @@ class PostgresFloorDeletionIT {
         write(post(collection), cookie, payload.formatted("2")).andExpect(status().isCreated());
         write(post(collection), cookie, payload.formatted("2.5")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.level").value("Cấp tầng phải là số nguyên."));
-        for (var request : new MockHttpServletRequestBuilder[]{post(collection), put(path)}) {
-            write(request, cookie, payload.formatted("2")).andExpect(status().isConflict())
+        for (boolean editing : new boolean[]{false, true}) {
+            write(editing ? put(path) : post(collection), cookie, (editing ? update : payload).formatted("2")).andExpect(status().isConflict())
                     .andExpect(jsonPath("$.fieldErrors.level").value("Cấp tầng đã tồn tại trong tòa nhà này"));
         }
+        int version = 0;
         for (int level : new int[]{4, 0, -1, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
-            write(put(path), cookie, payload.formatted(level)).andExpect(status().isOk())
+            write(put(path), cookie, update.replace(":0,", ":" + version++ + ",").formatted(level)).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.level").value(level));
         }
+    }
+
+    @Test void roomAreaPreservesBothDecimalPlacesAndReportsMaximum() throws Exception {
+        write(post(base + "/rooms"), cookie, room.replace("\"area\":22", "\"area\":999999999"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.area").value("undefined"));
+        int index = 0;
+        for (String value : new String[]{"18.5", "24.75", "99999999.99"}) {
+            String code = "P10" + ++index;
+            String payload = room.replace("P401", code).replace("\"area\":22", "\"area\":" + value);
+            write(post(base + "/rooms"), cookie, payload).andExpect(status().isCreated());
+            var stored = jdbc.queryForObject("select area from rooms where floor_id=? and code=?",
+                    java.math.BigDecimal.class, floor, code);
+            assertEquals(0, new java.math.BigDecimal(value).compareTo(stored));
+        }
+    }
+
+    @Test void invalidRoomAreaNeverCreatesAPartialRoom() throws Exception {
+        for (String value : new String[]{"0", "-15", "\"hai mươi\"", "\"@#$%\"", "0.001", "100000000"}) {
+            String invalid = room.replace("\"area\":22", "\"area\":" + value);
+            write(post(base + "/rooms"), cookie, invalid).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors.area").isNotEmpty());
+        }
+        assertEquals(0, jdbc.queryForObject("select count(*) from rooms where floor_id=?", Integer.class, floor));
+        write(post(base + "/rooms"), cookie, room.replace("\"area\":22", "\"area\":0.01"))
+                .andExpect(status().isCreated());
     }
 
     @Test void concurrentFloorCreationOnlyAcceptsOneRequest() throws Exception {
@@ -206,6 +234,27 @@ class PostgresFloorDeletionIT {
             assertEquals(java.util.List.of(201, 409), results);
         }
         assertEquals(1, jdbc.queryForObject("select count(*) from floors where building_id=? and level=1", Integer.class, building));
+    }
+
+    @Test void staleEditorCannotOverwriteRenameAndRoomUsesLatestName() throws Exception {
+        String change = "{\"version\":0,\"name\":\"Tầng mới\",\"level\":4}";
+        write(put(path), cookie, change).andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+        write(put(path), cookie, change.replace("mới", "cũ")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("FLOOR_VERSION_CONFLICT"));
+        write(post(base + "/rooms"), cookie, room).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.floorName").value("Tầng mới"));
+        write(post(base + "/rooms"), cookie, room).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROOM_CODE_DUPLICATE"));
+    }
+
+    @Test void rejectUnconfirmedPlacementAndPreserveIndependentFloor() throws Exception {
+        write(post(base + "/floors"), cookie, "{\"name\":\"Tầng 8\",\"level\":8}").andExpect(status().isCreated());
+        write(put(path), cookie, "{\"version\":0,\"name\":\"Tầng 3\",\"level\":3}").andExpect(status().isOk());
+        write(post(base + "/rooms"), cookie, room).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("FLOOR_LEVEL_CHANGED"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from rooms where floor_id=?", Integer.class, floor));
+        assertEquals(2, jdbc.queryForObject("select count(*) from floors where building_id=?", Integer.class, building));
+        write(post(base + "/rooms"), cookie, room.replace("Level\":4", "Level\":3")).andExpect(status().isCreated());
     }
 
     @Test void concurrentRoomAndFloorWritesHaveOneWinner() throws Exception {
