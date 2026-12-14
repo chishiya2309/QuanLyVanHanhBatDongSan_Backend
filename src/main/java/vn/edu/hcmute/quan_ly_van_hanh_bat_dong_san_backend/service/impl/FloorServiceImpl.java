@@ -136,6 +136,10 @@ public class FloorServiceImpl implements FloorService {
                     return new ResourceNotFoundException(PropertyMessages.FLOOR_INVALID, "floorId");
                 });
 
+        if (!java.util.Objects.equals(floor.getVersion(), request.getVersion())) {
+            throw new ConflictException(PropertyMessages.FLOOR_VERSION_CONFLICT);
+        }
+
         // 3. Kiểm tra trùng cấp tầng với tầng khác trong cùng tòa nhà (Ngoại lệ 11b.c)
         if (floorRepository.existsByBuildingIdAndLevelAndIdNot(buildingId, request.getLevel(), floorId)) {
             log.warn("Cấp tầng {} đã tồn tại ở tầng khác trong buildingId={}", request.getLevel(), buildingId);
@@ -146,9 +150,11 @@ public class FloorServiceImpl implements FloorService {
         floor.update(request.getName().trim(), request.getLevel());
 
         try {
-            Floor updated = floorRepository.save(floor);
+            Floor updated = floorRepository.saveAndFlush(floor);
             log.info("Cập nhật tầng thành công: floorId={}", updated.getId());
             return FloorResponse.from(updated);
+        } catch (org.springframework.dao.OptimisticLockingFailureException stale) {
+            throw new ConflictException(PropertyMessages.FLOOR_VERSION_CONFLICT);
         } catch (ConflictException e) {
             throw e;
         } catch (Exception e) {

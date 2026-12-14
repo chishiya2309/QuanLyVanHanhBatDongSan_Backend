@@ -180,13 +180,24 @@ public class GlobalExceptionHandling {
     @ExceptionHandler(DuplicateResourceException.class)
     @ResponseStatus(HttpStatus.CONFLICT)
     public ErrorResponse handleDuplicateResource(DuplicateResourceException exception, WebRequest request) {
-        return fieldError(CONFLICT, exception.getMessage(), exception.getFieldErrors(), request);
+        ErrorResponse response = fieldError(CONFLICT, exception.getMessage(), exception.getFieldErrors(), request);
+        if (PropertyMessages.FLOOR_LEVEL_DUPLICATE.equals(exception.getMessage())) response.setCode("FLOOR_LEVEL_DUPLICATE");
+        return response;
     }
 
     @ExceptionHandler(ConflictException.class)
     @ResponseStatus(HttpStatus.CONFLICT)
     public ErrorResponse handleConflictException(ConflictException exception, WebRequest request) {
         ErrorResponse response = baseErrorResponse(CONFLICT, request);
+        if (PropertyMessages.FLOOR_VERSION_CONFLICT.equals(exception.getMessage())) {
+            response.setCode("FLOOR_VERSION_CONFLICT");
+            response.setIsStale(true);
+        } else if (PropertyMessages.FLOOR_LEVEL_CHANGED.equals(exception.getMessage())) {
+            response.setCode("FLOOR_LEVEL_CHANGED");
+            response.setIsStale(true);
+        } else if (PropertyMessages.ROOM_CODE_DUPLICATE.equals(exception.getMessage())) {
+            response.setCode("ROOM_CODE_DUPLICATE");
+        }
         response.setMessage(exception.getMessage());
         return response;
     }
@@ -285,6 +296,8 @@ public class GlobalExceptionHandling {
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public ErrorResponse handleResourceNotFoundException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
+        if (PropertyMessages.FLOOR_INVALID.equals(e.getMessage())) errorResponse.setCode("FLOOR_INVALID");
+        if (PropertyMessages.BUILDING_NOT_FOUND_OR_FORBIDDEN.equals(e.getMessage())) errorResponse.setCode("BUILDING_UNAVAILABLE");
         if (e instanceof ResourceNotFoundException missing && missing.getField() != null) {
             errorResponse.setFieldErrors(Map.of(missing.getField(), missing.getMessage()));
         }
@@ -440,12 +453,14 @@ public class GlobalExceptionHandling {
                 String name = violation.getConstraintName().toLowerCase(Locale.ROOT);
                 if (name.contains("uk_floor_building_level")) {
                     ErrorResponse response = baseErrorResponse(CONFLICT, request);
+                    response.setCode("FLOOR_LEVEL_DUPLICATE");
                     response.setMessage(PropertyMessages.FLOOR_LEVEL_DUPLICATE);
                     response.setFieldErrors(Map.of("level", PropertyMessages.FLOOR_LEVEL_DUPLICATE));
                     return ResponseEntity.status(CONFLICT).body(response);
                 }
                 if (name.contains("uk_room_floor_code")) {
                     ErrorResponse response = baseErrorResponse(CONFLICT, request);
+                    response.setCode("ROOM_CODE_DUPLICATE");
                     response.setMessage(PropertyMessages.ROOM_CODE_DUPLICATE);
                     return ResponseEntity.status(CONFLICT).body(response);
                 }

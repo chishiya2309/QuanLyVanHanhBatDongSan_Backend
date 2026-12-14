@@ -14,6 +14,8 @@ public final class PropertyMessages {
     public static final String FLOOR_LEVEL_INTEGER = "Cấp tầng phải là số nguyên.";
     public static final String FLOOR_LEVEL_RANGE = "Cấp tầng ngoài phạm vi cho phép.";
     public static final String FLOOR_LEVEL_DUPLICATE = "Cấp tầng đã tồn tại trong tòa nhà này";
+    public static final String FLOOR_VERSION_CONFLICT = "Tầng đã được cập nhật ở nơi khác. Hãy tải thông tin mới nhất trước khi lưu.";
+    public static final String FLOOR_LEVEL_CHANGED = "Cấp tầng đã thay đổi. Hãy kiểm tra lại vị trí phòng.";
     public static final String FLOOR_INVALID = "Tầng được chọn không hợp lệ";
     public static final String FLOOR_CREATE_SUCCESS = "Thêm tầng thành công";
     public static final String FLOOR_UPDATE_SUCCESS = "Cập nhật tầng thành công";

@@ -392,7 +392,7 @@ class ServicePolicyApiTest extends ServiceCatalogApiTest {
     org.springframework.test.web.servlet.ResultActions createRoom(Cookie cookie, UUID building, String code) throws Exception {
         var floor = jdbc.queryForObject("select id from floors where building_id=?", UUID.class, building);
         return write(post("/api/v1/buildings/" + building + "/rooms"), cookie,
-                json.writeValueAsString(Map.of("floorId", floor, "code", code, "name", "Room " + code, "area", 20, "defaultRent", 100, "defaultDeposit", 0)));
+                json.writeValueAsString(Map.of("floorId", floor, "expectedFloorLevel", 1, "code", code, "name", "Room " + code, "area", 20, "defaultRent", 100, "defaultDeposit", 0)));
     }
     UUID newRoom(Cookie cookie, UUID building, String code) throws Exception { return id(createRoom(cookie, building, code).andExpect(status().isCreated()).andReturn()); }
     UUID roomConfig(UUID room, UUID service) { return jdbc.queryForObject("select id from room_service_configs where room_id=? and service_id=?", UUID.class, room, service); }

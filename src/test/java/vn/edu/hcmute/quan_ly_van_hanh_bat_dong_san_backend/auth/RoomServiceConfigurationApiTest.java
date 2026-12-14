@@ -252,7 +252,7 @@ class RoomServiceConfigurationApiTest extends ServiceCatalogApiTest {
     UUID newRoom(Cookie cookie, UUID building, String code) throws Exception {
         var floor = jdbc.queryForObject("select id from floors where building_id=?", UUID.class, building);
         return id(write(post("/api/v1/buildings/" + building + "/rooms"), cookie,
-                json.writeValueAsString(Map.of("floorId", floor, "code", code, "name", "Room " + code, "area", 20, "defaultRent", 100, "defaultDeposit", 0)))
+                json.writeValueAsString(Map.of("floorId", floor, "expectedFloorLevel", 1, "code", code, "name", "Room " + code, "area", 20, "defaultRent", 100, "defaultDeposit", 0)))
                 .andExpect(status().isCreated()).andReturn());
     }
 }

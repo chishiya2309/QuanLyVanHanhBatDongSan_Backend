@@ -26,6 +26,7 @@ public class FloorResponse {
 
     @Schema(description = "Cấp tầng")
     private Integer level;
+    private Long version;
 
     @Schema(description = "Số lượng phòng trong tầng")
     private Integer roomCount;
@@ -45,6 +46,7 @@ public class FloorResponse {
                 .buildingId(floor.getBuilding() != null ? floor.getBuilding().getId() : null)
                 .name(floor.getName())
                 .level(floor.getLevel())
+                .version(floor.getVersion())
                 .roomCount(floor.getRooms() != null ? floor.getRooms().size() : 0)
                 .createdAt(floor.getCreatedAt())
                 .updatedAt(floor.getUpdatedAt())

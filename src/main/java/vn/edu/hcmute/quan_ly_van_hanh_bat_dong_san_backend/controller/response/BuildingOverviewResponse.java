@@ -24,6 +24,7 @@ public class BuildingOverviewResponse {
 
     @Schema(description = "Địa chỉ tòa nhà")
     private String address;
+    private boolean active;
 
     @Schema(description = "Danh sách các tầng thuộc tòa nhà")
     @Builder.Default
@@ -35,6 +36,7 @@ public class BuildingOverviewResponse {
                 .buildingId(building.getId())
                 .buildingName(building.getName())
                 .address(building.getAddress())
+                .active(Boolean.TRUE.equals(building.getActive()) && Boolean.TRUE.equals(building.getArea().getActive()))
                 .floors(floors != null ? floors : new ArrayList<>())
                 .build();
     }

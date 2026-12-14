@@ -28,6 +28,7 @@ public class UpdateRoomRequest {
 
     @DecimalMin(value = "0.01", message = PropertyMessages.ROOM_AREA_MIN)
     @Schema(description = "Diện tích phòng mới (m2)", example = "32.0")
+    @tools.jackson.databind.annotation.JsonDeserialize(using = RoomAreaDeserializer.class)
     private BigDecimal area;
 
     @NotNull(message = PropertyMessages.ROOM_RENT_REQUIRED)
