@@ -215,6 +215,25 @@ class PostgresFloorDeletionIT {
         assertEquals(999999999999999L, jdbc.queryForObject("select default_rent from rooms where id=?", Long.class, id));
     }
 
+    @Test void reportLengthLimitsAndPersistExactBoundaryValues() throws Exception {
+        String name = "Đ".repeat(100);
+        String change = "{\"name\":\"%s\",\"level\":4,\"version\":0}";
+        write(put(path), cookie, change.formatted(name + "X")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Tên tầng không được vượt quá 100 ký tự"))
+                .andExpect(jsonPath("$.fieldErrors.name").value("Tên tầng không được vượt quá 100 ký tự"));
+        write(put(path), cookie, change.formatted(name)).andExpect(status().isOk());
+        assertEquals(name, jdbc.queryForObject("select name from floors where id=?", String.class, floor));
+        String code = "A".repeat(50);
+        String title = "ệ".repeat(150);
+        write(post(base + "/rooms"), cookie, room.replace("P401", code + "X").replace("Phòng 401", title + "X"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.code").value("Mã phòng không được vượt quá 50 ký tự"))
+                .andExpect(jsonPath("$.fieldErrors.name").value("Tên phòng không được vượt quá 150 ký tự"));
+        write(post(base + "/rooms"), cookie, room.replace("P401", code).replace("Phòng 401", title))
+                .andExpect(status().isCreated());
+        assertEquals(title, jdbc.queryForObject("select name from rooms where floor_id=? and code=?", String.class, floor, code));
+    }
+
     @Test void roomAreaPreservesBothDecimalPlacesAndReportsMaximum() throws Exception {
         write(post(base + "/rooms"), cookie, room.replace("\"area\":22", "\"area\":999999999"))
                 .andExpect(status().isBadRequest())

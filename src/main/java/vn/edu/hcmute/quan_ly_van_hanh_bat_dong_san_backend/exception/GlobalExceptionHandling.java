@@ -1,5 +1,10 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception;
 
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateFloorRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateFloorRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.CreateRoomRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateRoomRequest;
+
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -132,6 +137,12 @@ public class GlobalExceptionHandling {
                         .thenComparing(FieldError::getField)
                         .thenComparing(error -> String.valueOf(error.getDefaultMessage())))
                 .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+        Object target = exception.getBindingResult().getTarget();
+        if (target instanceof CreateFloorRequest || target instanceof UpdateFloorRequest
+                || target instanceof CreateRoomRequest || target instanceof UpdateRoomRequest) {
+            String message = errors.values().stream().findFirst().orElse("Vui lòng kiểm tra lại thông tin phòng hoặc tầng.");
+            return fieldError(BAD_REQUEST, message, errors, request);
+        }
         return fieldError(BAD_REQUEST, isUc02(request)
                 ? vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AuthMessages.INVALID_PAYLOAD
                 : INVALID, errors, request);
