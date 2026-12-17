@@ -60,18 +60,7 @@ public class DepositContractServiceImpl implements DepositContractService {
     private final RentalContractRepository rentalContractRepository;
     private final CashLedgerService cashLedgerService;
 
-    public DepositContractServiceImpl(
-            DepositContractRepository depositContractRepository,
-            ContractRepository contractRepository,
-            RoomRepository roomRepository,
-            CustomerRepository customerRepository,
-            HostRepository hostRepository,
-            AccountRepository accountRepository,
-            RoomStateSyncService roomStateSyncService,
-            RoomOccupancyChecker roomOccupancyChecker) {
-        this(depositContractRepository, contractRepository, roomRepository, customerRepository,
-                hostRepository, accountRepository, roomStateSyncService, roomOccupancyChecker, null, null);
-    }
+    private final SecurityAuditLogJpaRepository auditRepository;
 
     @Autowired
     public DepositContractServiceImpl(
@@ -84,7 +73,8 @@ public class DepositContractServiceImpl implements DepositContractService {
             RoomStateSyncService roomStateSyncService,
             RoomOccupancyChecker roomOccupancyChecker,
             @Nullable RentalContractRepository rentalContractRepository,
-            @Nullable CashLedgerService cashLedgerService) {
+            @Nullable CashLedgerService cashLedgerService,
+            SecurityAuditLogJpaRepository auditRepository) {
         this.depositContractRepository = depositContractRepository;
         this.contractRepository = contractRepository;
         this.roomRepository = roomRepository;
@@ -95,6 +85,7 @@ public class DepositContractServiceImpl implements DepositContractService {
         this.roomOccupancyChecker = roomOccupancyChecker;
         this.rentalContractRepository = rentalContractRepository;
         this.cashLedgerService = cashLedgerService;
+        this.auditRepository = auditRepository;
     }
 
     @Override
@@ -200,8 +191,17 @@ public class DepositContractServiceImpl implements DepositContractService {
         Customer customer = customerRepository.findByIdAndHost_Id(request.getCustomerId(), hostId)
                 .orElseThrow(() -> new ResourceNotFoundException(DepositContractMessages.CUSTOMER_NOT_FOUND));
 
-        Host host = contract.getHost();
-        ContractParties snapshot = buildPartiesSnapshot(host, customer);
+        // Editing terms must never refresh historical data from current profiles.
+        ContractParties snapshot = contract.getPartySnapshot();
+        UUID previousCustomerId = contract.getCustomer().getId();
+        if (!Objects.equals(previousCustomerId, customer.getId())) {
+            snapshot = withCustomer(snapshot == null ? ContractParties.builder() : snapshot.toBuilder(), customer);
+            var actor = getCurrentSessionIdentity().principal();
+            auditRepository.save(SecurityAuditLog.create(actor.accountId(), actor.role().name(), hostId,
+                    customer.getId(), "DEPOSIT_CONTRACT", id, "DEPOSIT_CUSTOMER_CHANGED",
+                    "previousCustomerId=" + previousCustomerId + ", customerId=" + customer.getId(),
+                    java.time.Instant.now()));
+        }
 
         Room oldRoom = contract.getRoom();
         boolean isRoomChanged = !oldRoom.getId().equals(request.getRoomId());
@@ -395,7 +395,11 @@ public class DepositContractServiceImpl implements DepositContractService {
                 Predicate p4 = cb.like(cb.lower(room.get("code")), pattern);
                 Predicate p5 = cb.like(cb.lower(room.get("name")), pattern);
 
-                predicates.add(cb.or(p1, p2, p3, p4, p5));
+                Predicate signedName = cb.like(cb.lower(cb.function("jsonb_extract_path_text", String.class,
+                        root.get("partySnapshot"), cb.literal("customerName"))), pattern);
+                Predicate signedPhone = cb.like(cb.function("jsonb_extract_path_text", String.class,
+                        root.get("partySnapshot"), cb.literal("phone")), pattern);
+                predicates.add(cb.or(p1, p2, p3, p4, p5, signedName, signedPhone));
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));
@@ -536,9 +540,17 @@ public class DepositContractServiceImpl implements DepositContractService {
     }
 
     private ContractParties buildPartiesSnapshot(Host host, Customer customer) {
-        return ContractParties.builder()
+        return withCustomer(ContractParties.builder()
                 .hostName(host.getBusinessName())
                 .hostAddress(host.getOfficeAddress())
+                .hostPhone(host.getBusinessPhone())
+                .hostEmail(host.getBusinessEmail()), customer);
+    }
+
+    private ContractParties withCustomer(ContractParties.ContractPartiesBuilder builder, Customer customer) {
+        return builder.customerEmail(customer.getEmail())
+                .customerAddress(customer.getAddress())
+                .customerBirthDate(customer.getBirthDate() == null ? null : customer.getBirthDate().toString())
                 .customerName(customer.getFullName())
                 .identityNo(customer.getIdentityNo())
                 .phone(customer.getPhone())

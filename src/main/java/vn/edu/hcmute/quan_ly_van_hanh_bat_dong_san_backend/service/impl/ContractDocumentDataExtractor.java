@@ -170,15 +170,25 @@ public class ContractDocumentDataExtractor implements DocumentDataExtractor {
         Map<String, String> values = new LinkedHashMap<>();
         Map<String, List<Map<String, String>>> tables = new LinkedHashMap<>();
 
-        Host host = contract.getHost();
-        Customer customer = contract.getCustomer();
-        var partySnapshot = contract.getPartySnapshot();
-
-        // 1. Host Info
-        populateHostInfo(values, host, hostId);
-
-        // 2. Customer Info
-        populateCustomerInfo(values, customer, partySnapshot);
+        // Deposit exports never fill missing historical fields from live profiles.
+        var party = contract.getPartySnapshot();
+        populateHostInfo(values, null, hostId);
+        populateCustomerInfo(values, null, party);
+        if (party != null) {
+            values.put("chu_nha_ten", defaultStr(party.hostName()));
+            values.put("chu_nha_dia_chi", defaultStr(party.hostAddress()));
+            values.put("chu_nha_sdt", defaultStr(party.hostPhone()));
+            values.put("chu_nha_email", defaultStr(party.hostEmail()));
+            values.put("ten_nhan_vien", defaultStr(party.hostName()));
+            values.put("sdt_nv", defaultStr(party.hostPhone()));
+            values.put("dia_chi_nv", defaultStr(party.hostAddress()));
+            values.put("khach_thue_email", defaultStr(party.customerEmail()));
+            values.put("khach_thue_dia_chi", defaultStr(party.customerAddress()));
+            values.put("khach_thue_dia_chi_thuong_tru", defaultStr(party.customerAddress()));
+            if (party.customerBirthDate() != null) {
+                values.put("khach_thue_ngay_sinh", LocalDate.parse(party.customerBirthDate()).format(DATE_FMT));
+            }
+        }
 
         // 3. Room & Building Info
         Room room = contract.getRoom();

@@ -4,13 +4,18 @@ import lombok.Builder;
 
 import java.io.Serializable;
 
-@Builder
+@Builder(toBuilder = true)
 public record ContractParties(
         String hostName,
         String hostAddress,
         String customerName,
         String identityNo,
-        String phone
+        String phone,
+        String hostPhone,
+        String hostEmail,
+        String customerEmail,
+        String customerAddress,
+        String customerBirthDate
 ) implements Serializable {
 }
 
