@@ -24,6 +24,8 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictExc
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.PropertyOperationException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ResourceNotFoundException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.ContractParties;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl.ContractDocumentDataExtractor;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.Principal;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIdentity;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.*;
@@ -48,6 +50,7 @@ class DepositContractServiceTest {
     private RoomStateSyncService roomStateSyncService;
     private RoomOccupancyChecker roomOccupancyChecker;
 
+    private final SecurityAuditLogJpaRepository auditRepository = mock(SecurityAuditLogJpaRepository.class);
     private DepositContractServiceImpl service;
 
     private UUID hostId;
@@ -77,7 +80,7 @@ class DepositContractServiceTest {
                 hostRepository,
                 accountRepository,
                 roomStateSyncService,
-                roomOccupancyChecker
+                roomOccupancyChecker, null, null, auditRepository
         );
 
         hostId = UUID.randomUUID();
@@ -309,6 +312,9 @@ class DepositContractServiceTest {
         UUID contractId = UUID.randomUUID();
         DepositContract existingContract = new DepositContract();
         existingContract.setHost(host);
+        existingContract.setPartySnapshot(ContractParties.builder()
+                .customerName("Lê Hoàng Nam").phone("0911222333").build());
+        when(customer.getPhone()).thenReturn("0999888777");
         existingContract.setCustomer(customer);
         existingContract.setRoom(room1);
         existingContract.setContractNumber("HDC-20261108-0001");
@@ -333,6 +339,10 @@ class DepositContractServiceTest {
         DepositContractResponse res = service.updateDepositContract(contractId, updateReq);
 
         assertNotNull(res);
+        assertEquals("0911222333", res.getPartySnapshot().phone());
+        assertEquals("0999888777", res.getCustomerPhone());
+        assertNull(res.getPartySnapshot().identityNo());
+        verifyNoInteractions(auditRepository);
         assertEquals(new BigDecimal("2500000"), res.getAmountRequired());
         assertEquals("HDC-20261108-0001", res.getContractNumber());
         assertEquals(room1.getId(), res.getRoomId());
@@ -706,5 +716,51 @@ class DepositContractServiceTest {
                 () -> service.cancelDepositContract(contractId, req));
         assertEquals(DepositContractMessages.CONTRACT_NOT_FOUND, ex.getMessage());
     }
-}
 
+    @Test
+    void exportPreservesOriginalContactAndDoesNotBackfillMissingIdentity() {
+        var extractor = new ContractDocumentDataExtractor(mock(RentalContractRepository.class),
+                depositContractRepository, mock(RoomServiceConfigRepository.class), mock(FundingRepository.class));
+        var contract = new DepositContract();
+        contract.setHost(host);
+        contract.setCustomer(customer);
+        contract.setPartySnapshot(ContractParties.builder().hostName("Chủ cũ")
+                .customerName("Lê Hoàng Nam").phone("0911222333").build());
+        UUID id = UUID.randomUUID();
+        when(depositContractRepository.findByIdAndHost_Id(id, hostId)).thenReturn(Optional.of(contract));
+        var fields = extractor.extract(id, hostId).getValues();
+        assertEquals("0911222333", fields.get("khach_thue_sdt"));
+        assertEquals("Chủ cũ", fields.get("chu_nha_ten"));
+        assertEquals("---", fields.get("khach_thue_cccd"));
+        contract.setPartySnapshot(null);
+        assertEquals("---", extractor.extract(id, hostId).getValues().get("khach_thue_sdt"));
+    }
+
+    @Test
+    void replacingCustomerKeepsOriginalHostAndAuditsBothCustomerIds() {
+        UUID id = UUID.randomUUID();
+        UUID previousId = UUID.randomUUID();
+        Customer previous = mock(Customer.class);
+        when(previous.getId()).thenReturn(previousId);
+        var contract = new DepositContract();
+        contract.setHost(host);
+        contract.setCustomer(previous);
+        contract.setRoom(room1);
+        contract.setStatus(DepositStatus.RESERVED);
+        contract.setPartySnapshot(ContractParties.builder().hostName("Chủ cũ")
+                .customerAddress("Địa chỉ cũ").phone("0911222333").build());
+        when(depositContractRepository.findByIdAndHost_Id(id, hostId)).thenReturn(Optional.of(contract));
+        when(customerRepository.findByIdAndHost_Id(customer.getId(), hostId)).thenReturn(Optional.of(customer));
+        when(depositContractRepository.save(contract)).thenReturn(contract);
+        var request = UpdateDepositContractRequest.builder().customerId(customer.getId()).roomId(room1.getId())
+                .amountRequired(new BigDecimal("2500000")).reservedFrom(LocalDate.now())
+                .moveInDate(LocalDate.now().plusDays(5)).build();
+        var snapshot = service.updateDepositContract(id, request).getPartySnapshot();
+        assertEquals("Chủ cũ", snapshot.hostName());
+        assertEquals(customer.getPhone(), snapshot.phone());
+        assertNull(snapshot.customerAddress());
+        verify(auditRepository).save(argThat(entry -> id.equals(entry.getResourceId())
+                && customer.getId().equals(entry.getCustomerId())
+                && entry.getDetail().contains(previousId.toString())));
+    }
+}
