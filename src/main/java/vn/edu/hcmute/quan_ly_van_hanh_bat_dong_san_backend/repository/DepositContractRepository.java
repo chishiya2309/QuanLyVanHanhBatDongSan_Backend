@@ -3,6 +3,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -19,6 +20,9 @@ import java.util.UUID;
 
 @Repository
 public interface DepositContractRepository extends JpaRepository<DepositContract, UUID>, JpaSpecificationExecutor<DepositContract> {
+
+    @EntityGraph(attributePaths = {"customer", "room.floor.building"})
+    List<DepositContract> findByHost_IdAndIdIn(UUID hostId, java.util.Collection<UUID> ids);
 
     Optional<DepositContract> findByIdAndHost_Id(UUID id, UUID hostId);
 
