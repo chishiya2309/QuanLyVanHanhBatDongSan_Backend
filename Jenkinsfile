@@ -102,13 +102,19 @@ pipeline {
                     cp -f src/main/resources/keys/crm-public.pem src/test/resources/keys/test-public.pem
                 '''
 
-                // Chạy song song 4 fork Surefire tận dụng đủ 4 vCPU của t3.xlarge (mỗi fork 1792m, context cache 48) và JaCoCo chỉ instrument package dự án
+                // Chạy song song 4 fork Surefire + pha verify để thực thi cứng cổng JaCoCo >= 70%
                 sh '''
-                    ./mvnw -B -T 1C package \
+                    ./mvnw -B -T 1C verify \
                         -Dsurefire.forkCount=4 \
                         -Dsurefire.maxHeap=1792m \
                         -Dsurefire.contextCacheMaxSize=48
                 '''
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'target/surefire-reports/TEST-*.xml'
+                    archiveArtifacts artifacts: 'target/surefire-reports/*.xml, target/site/jacoco/**, tests/performance/reports/**', allowEmptyArchive: true
+                }
             }
         }
 
@@ -124,7 +130,8 @@ pipeline {
                                         -Dsonar.host.url=${SONAR_URL} \
                                         -Dsonar.token=${SONAR_TOKEN} \
                                         -Dsonar.projectKey=rentops-backend \
-                                        -Dsonar.projectName=rentops-backend
+                                        -Dsonar.projectName=rentops-backend \
+                                        -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
                                 '''
                             }
                         }
@@ -137,7 +144,6 @@ pipeline {
                             steps {
                                 echo '=== Bước 6-8: Đóng gói Docker, Quét Trivy & Đẩy lên AWS ECR ==='
                                 sh """
-                                    rm -rf reports
                                     mkdir -p reports
                                     docker build \
                                         -t ${env.IMAGE_URI}:${env.BUILD_NUMBER} \
