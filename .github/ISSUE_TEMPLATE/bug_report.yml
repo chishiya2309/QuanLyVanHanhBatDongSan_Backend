@@ -1,0 +1,71 @@
+name: Bug Report (RentOps Backend)
+description: Báo cáo lỗi chuẩn hóa theo vòng đời lỗi TC2.5 (gắn Severity, AC ID & Regression Test)
+title: "[BUG][BE] "
+labels: ["status:open"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cảm ơn bạn đã báo cáo lỗi! Vui lòng điền đầy đủ các trường bên dưới để đội QA/Dev phân loại (Triage) và bổ sung Regression Test trước khi đóng Issue.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Mức độ nghiêm trọng (Severity)
+      description: Chọn đúng mức độ theo quy định tại docs/testing/BUG_LIFECYCLE.md
+      options:
+        - "severity:blocker — Chặn luồng chính / Hỏng build / Mất dữ liệu"
+        - "severity:critical — Sai nghiệp vụ tài chính / Bảo mật / Bỏ qua kiểm thử"
+        - "severity:major — Lỗi chức năng nghiêm trọng nhưng có workaround"
+        - "severity:minor — Lỗi nhỏ / thông điệp / tối ưu"
+    validations:
+      required: true
+  - type: input
+    id: uc_ac
+    attributes:
+      label: Use Case & Acceptance Criteria liên quan (RTM)
+      placeholder: "VD: UC46 / AC-UC46-01"
+    validations:
+      required: true
+  - type: input
+    id: tc_id
+    attributes:
+      label: Mã Test Case phát hiện lỗi (Excel / RTM)
+      placeholder: "VD: UC46_EXC_001 hoặc UC13_EXC_006"
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện (Steps to Reproduce)
+      placeholder: |
+        1. Đăng nhập với vai trò Host...
+        2. Gửi request tới endpoint...
+        3. Quan sát phản hồi HTTP / dữ liệu DB...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Kết quả mong đợi (Expected) vs Thực tế (Actual)
+      placeholder: |
+        - **Expected:** ...
+        - **Actual:** ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Môi trường & Log lỗi
+      placeholder: "Branch / Commit, JDK 22+, PostgreSQL 18, HTTP status hoặc stack trace..."
+    validations:
+      required: false
+  - type: textarea
+    id: regression
+    attributes:
+      label: Regression Test & Commit Fix (Điền khi chuyển sang status:fixed)
+      placeholder: |
+        - **Commit / PR Fix:** #...
+        - **Regression Test:** `src/test/java/.../XxxTest.java` (`@DisplayName("UCxx_...")`)
+        - **CI Verification:** `./mvnw -B verify` PASS 100%
+    validations:
+      required: false
