@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RegistrationMessages.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.security.bcrypt-strength=12")
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 class HostRegistrationApiTest {

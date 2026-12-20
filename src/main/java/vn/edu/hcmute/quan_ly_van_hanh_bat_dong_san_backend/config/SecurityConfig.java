@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.NonNull;
 import org.springframework.context.annotation.*;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -41,7 +42,9 @@ public class SecurityConfig {
             "/api/v1/auth/reset-password/validate", "/api/v1/auth/reset-password");
     private static final Set<String> BANK_HUB_INGRESS = Set.of(BankHubSandbox.ROUTE + "/webhook", BankHubSandbox.ROUTE + "/ipn");
 
-    @Bean public PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
+    @Bean public PasswordEncoder passwordEncoder(@Value("${app.security.bcrypt-strength:12}") int strength) {
+        return new BCryptPasswordEncoder(strength);
+    }
 
     @Bean public CsrfTokenRepository csrfTokenRepository(AuthProperties properties) {
         var repository = new CookieCsrfTokenRepository();
