@@ -48,6 +48,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SettlementFin
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -425,12 +426,33 @@ public class RentalContractServiceImpl implements RentalContractService {
             throw new ConflictException(RentalContractMessages.CONTRACT_CANNOT_EDIT);
         }
 
-        // 3. Cập nhật các trường điều khoản được phép
-        contract.updateActiveDetails(request.getDepositRequired(), request.getCycleMonths(),
-                request.getBillingAnchor());
+        // 3. Kiểm tra khóa chu kỳ thanh toán / ngày chốt hóa đơn nếu kỳ hiện tại hoặc kỳ tới đã có hóa đơn (UC27_ALT_005)
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        boolean billingCycleLocked = rentalContractRepository.hasCurrentOrFutureInvoice(contract.getId(), today);
+        boolean cycleChanged = request.getCycleMonths() != null
+                && !request.getCycleMonths().equals(contract.getCycleMonths());
+        boolean anchorChanged = request.getBillingAnchor() != null
+                && !request.getBillingAnchor().equals(contract.getBillingAnchor());
+        if (billingCycleLocked && (cycleChanged || anchorChanged)) {
+            throw new ConflictException(RentalContractMessages.BILLING_CYCLE_LOCKED_BY_INVOICE);
+        }
+
+        // 4. Cập nhật các trường điều khoản được phép
+        contract.updateActiveDetails(
+                request.getDepositRequired(),
+                request.getCycleMonths(),
+                request.getBillingAnchor(),
+                request.getNote(),
+                request.getContactInfo()
+        );
 
         RentalContract saved = rentalContractRepository.save(contract);
-        return RentalContractResponse.from(saved);
+        RentalContractResponse response = RentalContractResponse.from(saved);
+        response.setBillingCycleLocked(billingCycleLocked);
+        if (billingCycleLocked) {
+            response.setBillingCycleLockReason(RentalContractMessages.BILLING_CYCLE_LOCKED_BY_INVOICE);
+        }
+        return response;
     }
 
     @Override
@@ -502,7 +524,18 @@ public class RentalContractServiceImpl implements RentalContractService {
         } else {
             throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
         }
-        return RentalContractResponse.from(contract);
+        RentalContractResponse response = RentalContractResponse.from(contract);
+        if (contract.isActive()) {
+            LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+            boolean locked = rentalContractRepository.hasCurrentOrFutureInvoice(contract.getId(), today);
+            response.setBillingCycleLocked(locked);
+            if (locked) {
+                response.setBillingCycleLockReason(RentalContractMessages.BILLING_CYCLE_LOCKED_BY_INVOICE);
+            }
+        } else {
+            response.setBillingCycleLocked(false);
+        }
+        return response;
     }
 
     @Override

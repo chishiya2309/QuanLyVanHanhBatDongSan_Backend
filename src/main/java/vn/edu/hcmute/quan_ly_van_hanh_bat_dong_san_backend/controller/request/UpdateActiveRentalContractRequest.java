@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 
@@ -29,7 +30,11 @@ public class UpdateActiveRentalContractRequest {
     @Schema(description = "Mốc ngày chốt tính hóa đơn hàng tháng (1-31)", example = "5")
     private Integer billingAnchor;
 
-    @Schema(description = "Ghi chú bổ sung", example = "Thỏa thuận lại chu kỳ thanh toán theo quý")
+    @Schema(description = "Ghi chú bổ sung", example = "Bổ sung đăng ký tạm trú và thẻ từ thang máy số 02")
     private String note;
+
+    @Size(max = 500, message = "Thông tin liên hệ bổ sung không được vượt quá 500 ký tự")
+    @Schema(description = "Thông tin liên hệ bổ sung (VD: SĐT khẩn cấp người thân)", example = "SĐT khẩn cấp người thân: 0909111222")
+    private String contactInfo;
 }
 
