@@ -1,0 +1,3 @@
+ALTER TABLE rental_contracts
+    ADD COLUMN IF NOT EXISTS note TEXT,
+    ADD COLUMN IF NOT EXISTS contact_info VARCHAR(500);

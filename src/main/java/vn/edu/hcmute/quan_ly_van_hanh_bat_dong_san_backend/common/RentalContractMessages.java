@@ -16,6 +16,7 @@ public final class RentalContractMessages {
     public static final String DEPOSIT_REQUIRED_NON_NEGATIVE = "Tiền cọc cam kết không được âm";
     public static final String CYCLE_MONTHS_INVALID = "Chu kỳ thanh toán phải từ 1 tháng trở lên";
     public static final String BILLING_ANCHOR_INVALID = "Ngày chốt chu kỳ thanh toán phải từ ngày 1 đến ngày 31";
+    public static final String BILLING_CYCLE_LOCKED_BY_INVOICE = "Không thể thay đổi chu kỳ thanh toán hoặc ngày chốt hóa đơn vì kỳ hiện tại/kỳ tới đã được lập hóa đơn";
     public static final String ROOM_NOT_VACANT = "Phòng đã có người thuê hoặc giữ chỗ, vui lòng chọn phòng khác";
     public static final String DEPOSIT_MUST_BE_RESERVED = "Hợp đồng đặt cọc phải ở trạng thái Đang giữ chỗ (RESERVED) để chuyển thành hợp đồng thuê";
     public static final String CONTRACT_ALREADY_CONVERTED = "Hợp đồng đặt cọc này đã được chuyển thành hợp đồng thuê trước đó, không thể chuyển đổi lại";
