@@ -1,0 +1,452 @@
+{
+  "root_group": {
+    "checks": [],
+    "name": "",
+    "path": "",
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [
+      {
+        "name": "setup",
+        "path": "::setup",
+        "id": "5c0f8025f7e0b6654089e5b00e950f1a",
+        "groups": [],
+        "checks": [
+          {
+            "fails": 0,
+            "name": "csrf status 200",
+            "path": "::setup::csrf status 200",
+            "id": "8fb16f5f61b32333a75d6c6012c2d587",
+            "passes": 1
+          },
+          {
+            "passes": 1,
+            "fails": 0,
+            "name": "login status 200",
+            "path": "::setup::login status 200",
+            "id": "17a4a3f3d5dbad586fefc48e40f4a9ab"
+          }
+        ]
+      },
+      {
+        "name": "auth_and_properties",
+        "path": "::auth_and_properties",
+        "id": "7cd588983e49b01e227678558e07158c",
+        "groups": [],
+        "checks": [
+          {
+            "name": "auth_me status 200",
+            "path": "::auth_and_properties::auth_me status 200",
+            "id": "e79f31c0d2d691c862088eb9edd998c4",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "id": "e7a15961c127fe1801c64a89800c5049",
+            "passes": 2558,
+            "fails": 0,
+            "name": "auth_me valid JSON",
+            "path": "::auth_and_properties::auth_me valid JSON"
+          },
+          {
+            "passes": 2558,
+            "fails": 0,
+            "name": "buildings_list status 200",
+            "path": "::auth_and_properties::buildings_list status 200",
+            "id": "0757ff0fc060d65b62a84fff7a6718cd"
+          },
+          {
+            "passes": 2558,
+            "fails": 0,
+            "name": "buildings_list valid JSON",
+            "path": "::auth_and_properties::buildings_list valid JSON",
+            "id": "9a37b62fc15a8a9e11794221c5e5625f"
+          },
+          {
+            "name": "rooms_search status 200",
+            "path": "::auth_and_properties::rooms_search status 200",
+            "id": "57866611f04c49ac52e8151a47428a70",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "rooms_search valid JSON",
+            "path": "::auth_and_properties::rooms_search valid JSON",
+            "id": "29460a69bbe18d5631fc922caac7538b",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "assets_list status 200",
+            "path": "::auth_and_properties::assets_list status 200",
+            "id": "f33762747948e742c19e1543a26aa3b0",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "assets_list valid JSON",
+            "path": "::auth_and_properties::assets_list valid JSON",
+            "id": "b172d4c0c58cf0cd8ece3278fa923aea",
+            "passes": 2558,
+            "fails": 0
+          }
+        ]
+      },
+      {
+        "path": "::contracts_and_invoices",
+        "id": "27adb974bb09ea86f06b6658a1a544de",
+        "groups": [],
+        "checks": [
+          {
+            "name": "deposit_contracts status 200",
+            "path": "::contracts_and_invoices::deposit_contracts status 200",
+            "id": "aa54c6c07fc5791c07d960bb5a69f77b",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "deposit_contracts valid JSON",
+            "path": "::contracts_and_invoices::deposit_contracts valid JSON",
+            "id": "9fa35789780de1e5e9254af832bb502e",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "rental_contracts status 200",
+            "path": "::contracts_and_invoices::rental_contracts status 200",
+            "id": "d0c88667966949c930f08e3944d1b428",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "rental_contracts valid JSON",
+            "path": "::contracts_and_invoices::rental_contracts valid JSON",
+            "id": "ec3b5689bc4f1bd34aa0da55ced4e10e",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "expiring_count status 200",
+            "path": "::contracts_and_invoices::expiring_count status 200",
+            "id": "bf666cf65f48420a0cad37cb54ceadd2",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "fails": 0,
+            "name": "expiring_count valid JSON",
+            "path": "::contracts_and_invoices::expiring_count valid JSON",
+            "id": "2344a1398acf19e7836bf77b9a04a426",
+            "passes": 2558
+          },
+          {
+            "id": "1fac6765d3d219c0ffb24634cc8a7051",
+            "passes": 2558,
+            "fails": 0,
+            "name": "host_invoices status 200",
+            "path": "::contracts_and_invoices::host_invoices status 200"
+          },
+          {
+            "name": "host_invoices valid JSON",
+            "path": "::contracts_and_invoices::host_invoices valid JSON",
+            "id": "a71d0ea147efcf32ce6551c31cfac100",
+            "passes": 2558,
+            "fails": 0
+          }
+        ],
+        "name": "contracts_and_invoices"
+      },
+      {
+        "path": "::reports_and_cash_ledger",
+        "id": "d5b4cc76e838f37a6d7f13cc0f22571a",
+        "groups": [],
+        "checks": [
+          {
+            "passes": 2558,
+            "fails": 0,
+            "name": "dashboard_summary status 200",
+            "path": "::reports_and_cash_ledger::dashboard_summary status 200",
+            "id": "224ca256419b4d8cd6b001d00cbbe3ff"
+          },
+          {
+            "id": "fed9bde24d9953b90cdfc9d0082d091b",
+            "passes": 2558,
+            "fails": 0,
+            "name": "dashboard_summary valid JSON",
+            "path": "::reports_and_cash_ledger::dashboard_summary valid JSON"
+          },
+          {
+            "name": "cash_ledger status 200",
+            "path": "::reports_and_cash_ledger::cash_ledger status 200",
+            "id": "6005be2d2a3cc134cf1ba8c7aaac219e",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "cash_ledger valid JSON",
+            "path": "::reports_and_cash_ledger::cash_ledger valid JSON",
+            "id": "f3763ab6e25ff3bf049160023973fb3d",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "name": "finance_report status 200",
+            "path": "::reports_and_cash_ledger::finance_report status 200",
+            "id": "af6af215f2a688273db229f8de5d8375",
+            "passes": 2558,
+            "fails": 0
+          },
+          {
+            "fails": 0,
+            "name": "finance_report valid JSON",
+            "path": "::reports_and_cash_ledger::finance_report valid JSON",
+            "id": "dfd72dd9fad46bfa53c6977cb447cb69",
+            "passes": 2558
+          },
+          {
+            "path": "::reports_and_cash_ledger::profit_loss_report status 200",
+            "id": "85ce9a2ff49f21d83cc0f71a724f238b",
+            "passes": 2558,
+            "fails": 0,
+            "name": "profit_loss_report status 200"
+          },
+          {
+            "id": "0172ac632c18d8c5b576d5cf8c412b77",
+            "passes": 2558,
+            "fails": 0,
+            "name": "profit_loss_report valid JSON",
+            "path": "::reports_and_cash_ledger::profit_loss_report valid JSON"
+          }
+        ],
+        "name": "reports_and_cash_ledger"
+      }
+    ]
+  },
+  "options": {
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "max",
+      "p(90)",
+      "p(95)"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": false
+  },
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 75559.6149
+  },
+  "metrics": {
+    "http_req_receiving": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.21990949247507904,
+        "min": 0,
+        "med": 0,
+        "max": 69.9369,
+        "p(90)": 0.5984199999999997,
+        "p(95)": 0.8545149999999998
+      }
+    },
+    "http_req_waiting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 3.3832055117596975,
+        "min": 0.2045,
+        "med": 2.80105,
+        "max": 288.445,
+        "p(90)": 5.03782,
+        "p(95)": 6.6584499999999895
+      }
+    },
+    "http_reqs": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 30698,
+        "rate": 406.2752310295324
+      }
+    },
+    "http_req_sending": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.01865769105479183,
+        "min": 0,
+        "med": 0,
+        "max": 6.5575,
+        "p(90)": 0,
+        "p(95)": 0
+      }
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 20,
+        "min": 20,
+        "max": 20
+      }
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 339.76985,
+        "max": 588.2552,
+        "p(90)": 374.22787,
+        "p(95)": 398.796575,
+        "avg": 347.6380284988275,
+        "min": 325.1644
+      }
+    },
+    "vus": {
+      "values": {
+        "value": 1,
+        "min": 1,
+        "max": 20
+      },
+      "type": "gauge",
+      "contains": "default"
+    },
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 2558,
+        "rate": 33.854063488616326
+      }
+    },
+    "checks": {
+      "values": {
+        "fails": 0,
+        "rate": 1,
+        "passes": 61394
+      },
+      "thresholds": {
+        "rate>0.99": {
+          "ok": true
+        }
+      },
+      "type": "rate",
+      "contains": "default"
+    },
+    "http_req_duration{expected_response:true}": {
+      "values": {
+        "min": 0.5045,
+        "med": 3.071,
+        "max": 289.2075,
+        "p(90)": 5.35825,
+        "p(95)": 7.047564999999997,
+        "avg": 3.621772695289616
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_tls_handshaking": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(95)": 0,
+        "avg": 0,
+        "min": 0,
+        "med": 0,
+        "max": 0,
+        "p(90)": 0
+      }
+    },
+    "data_sent": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 25608672,
+        "rate": 338920.0968518965
+      }
+    },
+    "group_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "min": 6.3869,
+        "med": 12.9515,
+        "max": 218.6495,
+        "p(90)": 23.10392,
+        "p(95)": 31.31487499999997,
+        "avg": 15.33503213448007
+      }
+    },
+    "http_req_failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0,
+        "passes": 0,
+        "fails": 30698
+      },
+      "thresholds": {
+        "rate<0.01": {
+          "ok": true
+        }
+      }
+    },
+    "http_req_blocked": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(90)": 0,
+        "p(95)": 0,
+        "avg": 0.01333010619584337,
+        "min": 0,
+        "med": 0,
+        "max": 12.076
+      }
+    },
+    "http_req_connecting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.007402726561991012,
+        "min": 0,
+        "med": 0,
+        "max": 11.7582,
+        "p(90)": 0,
+        "p(95)": 0
+      }
+    },
+    "data_received": {
+      "contains": "data",
+      "values": {
+        "count": 30253524,
+        "rate": 400392.7764856832
+      },
+      "type": "counter"
+    },
+    "http_req_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 3.621772695289616,
+        "min": 0.5045,
+        "med": 3.071,
+        "max": 289.2075,
+        "p(90)": 5.35825,
+        "p(95)": 7.047564999999997
+      },
+      "thresholds": {
+        "p(95)<500": {
+          "ok": true
+        },
+        "p(99)<1000": {
+          "ok": true
+        }
+      }
+    }
+  },
+  "setup_data": {
+    "cookieHeader": "crm_csrf=; crm_access=eyJraWQiOiJjcm0iLCJhbGciOiJSUzI1NiJ9.eyJzdWIiOiI5NDE4YWE5Yy05MmM3LTRmNDctYWI0Yy05MTE4OGJlZWI0NmUiLCJhdWQiOiJjcm0td2ViIiwicm9sZSI6IkhPU1QiLCJpc3MiOiJjcm0tYmFja2VuZCIsImV4cCI6MTc5NzczNDQ5NiwiaWF0IjoxNzk3NzMzNTk2LCJzaWQiOiJlOWVmMmVlZi1lZGEyLTQ5YzktYTAwYS0yOTY0MmNhNDg2YWQifQ.hKjyq9cPqRVY5PLECEFZA3YCg-PPg87NdBtgWILEl3sOZz1u9NNtYAJ42HpLs4dcWl-GszTg7zrZnHABLHutHZKC0L8S07zCvWz0o4zTXbih1tV1WC9SP8OtKkvXgJR0i098K0e87lR06tMngdArLx2XJ9bKzhbVwV6Od062_ODGBBMAil4lUGPXuqY4oAYpa4xbkcwnxU0cyegYvpZSEz4tHGo85IzJlwCBaBWI1tq3m27Tjh55RfSbnQLJvvNl5tRrCiKRRGlwVdb981LXhFQ8_0NOXUTsamJG5kG3lT-5lYjnBM0CgPZSCLWcOr7P30n2-f8lXyv9Q3KQxMcmlQ; crm_refresh=6P6zbILpFA8oX33rPoQ8We_SSsVspYofuPWmW_JB-bg"
+  }
+}
