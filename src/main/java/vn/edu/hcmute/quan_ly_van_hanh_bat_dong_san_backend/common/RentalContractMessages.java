@@ -12,9 +12,11 @@ public final class RentalContractMessages {
     public static final String END_DATE_REQUIRED = "Ngày kết thúc thuê không được để trống";
     public static final String END_DATE_MUST_BE_AFTER_START_DATE = "Ngày kết thúc thuê phải sau ngày bắt đầu thuê";
     public static final String RENT_REQUIRED = "Giá thuê phòng hàng tháng phải lớn hơn 0";
+    public static final String RENT_MAX_EXCEEDED = "Giá thuê hàng tháng không được vượt quá 999.999.999.999 VNĐ";
     public static final String DEPOSIT_REQUIRED_MANDATORY = "Tiền cọc cam kết không được để trống";
     public static final String DEPOSIT_REQUIRED_NON_NEGATIVE = "Tiền cọc cam kết không được âm";
-    public static final String CYCLE_MONTHS_INVALID = "Chu kỳ thanh toán phải từ 1 tháng trở lên";
+    public static final String DEPOSIT_MAX_EXCEEDED = "Tiền cọc cam kết không được vượt quá 999.999.999.999 VNĐ";
+    public static final String CYCLE_MONTHS_INVALID = "Chu kỳ thanh toán phải là số nguyên từ 1 đến 60 tháng";
     public static final String BILLING_ANCHOR_INVALID = "Ngày chốt chu kỳ thanh toán phải từ ngày 1 đến ngày 31";
     public static final String BILLING_CYCLE_LOCKED_BY_INVOICE = "Không thể thay đổi chu kỳ thanh toán hoặc ngày chốt hóa đơn vì kỳ hiện tại/kỳ tới đã được lập hóa đơn";
     public static final String ROOM_NOT_VACANT = "Phòng đã có người thuê hoặc giữ chỗ, vui lòng chọn phòng khác";
