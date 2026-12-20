@@ -293,6 +293,31 @@ class ProfileApiTest {
         verify(images).deleteUnreferenced(key);
     }
 
+    @Test void unavailableStoredLogoDegradesGracefullyOnReadTextUpdateAndRemoval() throws Exception {
+        var account = fixture(AccountRole.HOST, "user");
+        var grant = login("user");
+        String foreignKey = "profiles/hosts/" + UUID.randomUUID() + "/" + UUID.randomUUID() + ".png";
+        jdbc.update("update hosts set logo_object_key=?, logo_url=null where account_id=?", foreignKey, account.getId());
+        when(images.presign(foreignKey)).thenThrow(new ProfileFailure(HttpStatus.INTERNAL_SERVER_ERROR, IMAGE_FAILURE));
+
+        mvc.perform(get("/api/v1/profile").cookie(access(grant)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.businessName").value("Host user"))
+                .andExpect(jsonPath("$.data.logoUrl").isEmpty());
+
+        update(grant, "{\"businessName\":\"Updated Without Logo\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.businessName").value("Updated Without Logo"))
+                .andExpect(jsonPath("$.data.logoUrl").isEmpty());
+        assertEquals("Updated Without Logo", state(AccountRole.HOST, account.getId()).get("business_name"));
+        assertEquals(foreignKey, state(AccountRole.HOST, account.getId()).get("logo_object_key"));
+
+        update(grant, "{\"removeLogo\":true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.logoUrl").isEmpty());
+        assertNull(state(AccountRole.HOST, account.getId()).get("logo_object_key"));
+    }
+
     Account fixture(AccountRole role, String name) {
         var account = accounts.saveAndFlush(new Account(name, hash, role));
         if (role == AccountRole.ADMIN) admins.saveAndFlush(new AdminProfile(account, "Admin " + name, name + "@example.test", "+84901234567"));

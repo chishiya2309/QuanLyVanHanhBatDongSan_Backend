@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.*;
@@ -17,6 +18,7 @@ import static vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.Profile
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ProfileTransactionServiceImpl implements ProfileTransactionService {
     private final AdminProfileRepository admins;
     private final HostRepository hosts;
@@ -54,8 +56,10 @@ public class ProfileTransactionServiceImpl implements ProfileTransactionService 
             if (newLogoKey != null) profile.replaceLogo(newLogoKey);
             else if (removeLogo) profile.removeLogo();
             var result = snapshot(profile);
-            return result.logoObjectKey() == null ? result : new ProfileSnapshot(result.profileId(),
-                    ((HostProfileResponse) result.data()).withLogoUrl(images.presign(result.logoObjectKey())), result.logoObjectKey());
+            if (result.logoObjectKey() == null) return result;
+            String signedUrl = presignOnUpdate(result.profileId(), result.logoObjectKey(), newLogoKey != null);
+            return new ProfileSnapshot(result.profileId(),
+                    ((HostProfileResponse) result.data()).withLogoUrl(signedUrl), result.logoObjectKey());
         }
         throw new ProfileFailure(org.springframework.http.HttpStatus.FORBIDDEN,
                 vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.ProfileMessages.FORBIDDEN);
@@ -75,5 +79,16 @@ public class ProfileTransactionServiceImpl implements ProfileTransactionService 
         return new ProfileSnapshot(profile.getId(), new CustomerProfileResponse(CUSTOMER, profile.getFullName(), profile.getPhone(), profile.getEmail(),
                 profile.getIdentityType(), profile.getIdentityNo(), profile.getBirthDate(), profile.getAddress()), null);
     }
+    private String presignOnUpdate(java.util.UUID profileId, String objectKey, boolean logoJustUploaded) {
+        if (logoJustUploaded) return images.presign(objectKey);
+        try {
+            return images.presign(objectKey);
+        } catch (RuntimeException failure) {
+            log.warn("Existing profile logo presign unavailable after text update: profileId={} exceptionType={}",
+                    profileId, failure.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     private ProfileFailure missing() { return new ProfileFailure(HttpStatus.NOT_FOUND, NOT_FOUND); }
 }

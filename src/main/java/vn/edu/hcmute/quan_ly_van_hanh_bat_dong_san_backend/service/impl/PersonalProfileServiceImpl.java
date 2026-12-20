@@ -27,8 +27,15 @@ public class PersonalProfileServiceImpl implements PersonalProfileService {
 
     @Override public PersonalProfileResponse getCurrentProfile() {
         var snapshot = transactions.read(principal());
-        if (snapshot.data() instanceof HostProfileResponse host && snapshot.logoObjectKey() != null)
-            return host.withLogoUrl(images.presign(snapshot.logoObjectKey()));
+        if (snapshot.data() instanceof HostProfileResponse host && snapshot.logoObjectKey() != null) {
+            try {
+                return host.withLogoUrl(images.presign(snapshot.logoObjectKey()));
+            } catch (RuntimeException failure) {
+                log.warn("Profile logo presign unavailable on read: profileId={} exceptionType={}",
+                        snapshot.profileId(), failure.getClass().getSimpleName());
+                return host.withLogoUrl(null);
+            }
+        }
         return snapshot.data();
     }
 
