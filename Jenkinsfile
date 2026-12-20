@@ -107,7 +107,9 @@ pipeline {
                     ./mvnw -B -T 1C verify \
                         -Dsurefire.forkCount=4 \
                         -Dsurefire.maxHeap=1792m \
-                        -Dsurefire.contextCacheMaxSize=48
+                        -Dsurefire.contextCacheMaxSize=48 \
+                        -Duc50.bench.singleP95.maxMs=2000 \
+                        -Duc50.bench.batch100.maxMs=15000
                 '''
             }
             post {

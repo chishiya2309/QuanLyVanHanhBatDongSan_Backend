@@ -1,0 +1,4 @@
+# Ignore ephemeral local Embedded-Postgres JWTs accidentally serialized in k6 setup_data
+# during commit 2d379a7 (sanitized from working tree and tests/performance/config.js).
+2d379a7b634d85a14668ff3624ced374fade0601:tests/performance/reports/smoke-summary.json:jwt:216
+2d379a7b634d85a14668ff3624ced374fade0601:tests/performance/reports/load-summary.json:jwt:450

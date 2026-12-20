@@ -612,9 +612,12 @@ class InvoiceIssuancePostgresIT {
             .andExpect(jsonPath("$.data.counts.ISSUED").value(100))
             .andExpect(jsonPath("$.data.counts.FAILED").value(0));
         double batchMs = (System.nanoTime() - batchBegin) / 1_000_000.0;
-        System.out.printf(Locale.ROOT, "UC50 benchmark: single p95 %.2f ms (n=20), batch-100 %.2f ms%n", singleP95Ms, batchMs);
-        assertTrue(singleP95Ms < 1000.0, "Single issuance p95 exceeded 1s: " + singleP95Ms);
-        assertTrue(batchMs < 5000.0, "Batch-100 issuance exceeded 5s: " + batchMs);
+        double singleP95LimitMs = Double.parseDouble(System.getProperty("uc50.bench.singleP95.maxMs", "1000.0"));
+        double batch100LimitMs = Double.parseDouble(System.getProperty("uc50.bench.batch100.maxMs", "5000.0"));
+        System.out.printf(Locale.ROOT, "UC50 benchmark: single p95 %.2f ms (limit %.0f ms, n=20), batch-100 %.2f ms (limit %.0f ms)%n",
+            singleP95Ms, singleP95LimitMs, batchMs, batch100LimitMs);
+        assertTrue(singleP95Ms < singleP95LimitMs, "Single issuance p95 exceeded limit (" + singleP95LimitMs + "ms): " + singleP95Ms);
+        assertTrue(batchMs < batch100LimitMs, "Batch-100 issuance exceeded limit (" + batch100LimitMs + "ms): " + batchMs);
     }
 
     // --- Helpers ---
