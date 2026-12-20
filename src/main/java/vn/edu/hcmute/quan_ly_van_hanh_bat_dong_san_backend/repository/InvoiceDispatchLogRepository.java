@@ -82,10 +82,11 @@ public interface InvoiceDispatchLogRepository extends JpaRepository<InvoiceDispa
 
     @Query(value = """
         select a.id as "accountId",
-               coalesce(nullif(trim(p.full_name), ''), nullif(trim(h.business_name), ''), a.login_name) as "displayName"
+               coalesce(nullif(trim(ap.full_name), ''), nullif(trim(h.business_name), ''), nullif(trim(c.full_name), ''), a.login_name) as "displayName"
         from accounts a
-        left join personal_profiles p on p.account_id = a.id
+        left join admin_profiles ap on ap.account_id = a.id
         left join hosts h on h.account_id = a.id
+        left join customers c on c.account_id = a.id
         where a.id in (:accountIds)
         """, nativeQuery = true)
     List<AccountDisplayNameRow> findAccountDisplayNames(@Param("accountIds") Collection<UUID> accountIds);
