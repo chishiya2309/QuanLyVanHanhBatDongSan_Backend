@@ -140,6 +140,28 @@ class PaymentProofServiceImplTest {
     }
 
     @Test
+    void exactOcrMatchStillRequiresHostApproval() throws Exception {
+        mockCustomerActor();
+        var invoice = mockIssuedDetailRow(3_500_000L, true);
+        when(invoiceRepository.findDetail(invoiceId, hostId, customerId)).thenReturn(Optional.of(invoice));
+        when(invoiceRepository.findPaymentHistory(invoiceId, hostId, customerId)).thenReturn(List.of());
+        when(ocrService.extract(any(), anyString())).thenReturn(new OcrReceiptResult(
+                3_500_000L, "FT12345", "0123456789", "P101 T12 HD045", "raw", 0.99, OcrStatus.SUCCESS));
+        when(storageService.upload(any(), any(), any(), any(), any())).thenReturn("payment-proofs/match.png");
+        when(proofRepository.saveAndFlush(any(PaymentProof.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var file = new MockMultipartFile("file", "bill.png", "image/png", validPng);
+        var response = service.submitProof(invoiceId, file, null, false, false);
+
+        assertEquals(MatchStatus.EXACT_MATCH, response.matchStatus());
+        verify(proofRepository).saveAndFlush(argThat(proof ->
+                proof.getStatus() == ProofStatus.PENDING_HOST_APPROVAL));
+        verify(invoiceRepository).findDetail(invoiceId, hostId, customerId);
+        verify(invoiceRepository).findPaymentHistory(invoiceId, hostId, customerId);
+        verifyNoMoreInteractions(invoiceRepository);
+    }
+
+    @Test
     void submitProofHandlesMismatchConfirmationAndResubmission() throws Exception {
         mockCustomerActor();
         DetailRow row = mockIssuedDetailRow(3_500_000L, true);
