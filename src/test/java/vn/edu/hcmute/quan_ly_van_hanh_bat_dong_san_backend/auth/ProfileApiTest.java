@@ -80,6 +80,16 @@ class ProfileApiTest {
         assertFalse(result.getResponse().getContentAsString().contains("password"));
     }
 
+    @Test void corsPreflightAllowsCacheControlHeaderOnProfileEndpoint() throws Exception {
+        mvc.perform(options("/api/v1/profile")
+                        .header("Origin", "http://localhost:3000")
+                        .header("Access-Control-Request-Method", "GET")
+                        .header("Access-Control-Request-Headers", "Cache-Control"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:3000"))
+                .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("Cache-Control")));
+    }
+
     @Test void adminPartialUpdatePreservesEmailAndAllowsExplicitPhoneRemoval() throws Exception {
         var account = fixture(AccountRole.ADMIN, "user");
         var grant = login("user");

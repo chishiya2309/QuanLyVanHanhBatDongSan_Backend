@@ -74,6 +74,9 @@ class S3ProfileStorageTest {
         assertTrue(uri.getQuery().contains("X-Amz-Expires=600"));
         assertTrue(uri.getQuery().contains("X-Amz-Signature="));
         verifyNoInteractions(client);
+        String brandKey = "hosts/" + UUID.randomUUID() + "/brand/" + UUID.randomUUID() + ".webp";
+        URI brandUri = URI.create(storage.presign(brandKey));
+        assertEquals("/" + brandKey, brandUri.getPath());
         assertThrows(ProfileFailure.class, () -> storage.presign("https://untrusted.example/logo.png"));
     }
 

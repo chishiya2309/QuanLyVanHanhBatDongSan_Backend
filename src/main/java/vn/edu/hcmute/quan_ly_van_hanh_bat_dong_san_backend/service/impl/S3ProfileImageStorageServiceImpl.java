@@ -56,7 +56,8 @@ public class S3ProfileImageStorageServiceImpl implements ProfileImageStorageServ
     }
 
     private void requireManagedKey(String key) {
-        if (key == null || !key.matches("profiles/hosts/[0-9a-f-]{36}/[0-9a-f-]{36}\\.(png|jpg)")) throw unavailable();
+        if (key == null || !key.matches("(profiles/hosts/[0-9a-f-]{36}/[0-9a-f-]{36}|hosts/[0-9a-f-]{36}/brand/[0-9a-f-]{36})\\.(png|jpg|jpeg|webp)"))
+            throw unavailable();
     }
 
     /** Classify causes without logging SDK messages, which may contain credentials or signed URLs. */
