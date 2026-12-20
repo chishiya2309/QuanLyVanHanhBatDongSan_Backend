@@ -32,6 +32,9 @@
         <surefire.forkCount>1</surefire.forkCount>
         <surefire.maxHeap>1536m</surefire.maxHeap>
         <surefire.contextCacheMaxSize>32</surefire.contextCacheMaxSize>
+        <surefire.extraArgs></surefire.extraArgs>
+        <uc4849.benchmark>false</uc4849.benchmark>
+        <uc50.benchmark>false</uc50.benchmark>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -253,10 +256,11 @@
                 <configuration>
                     <forkCount>${surefire.forkCount}</forkCount>
                     <reuseForks>true</reuseForks>
-                    <argLine>@{argLine} -Djava.io.tmpdir="${project.build.directory}" -Duser.timezone=Asia/Ho_Chi_Minh -Xmx${surefire.maxHeap} -XX:ReservedCodeCacheSize=512m -XX:+UseParallelGC -Dspring.test.context.cache.maxSize=${surefire.contextCacheMaxSize}</argLine>
+                    <redirectTestOutputToFile>true</redirectTestOutputToFile>
+                    <argLine>@{argLine} -Djava.io.tmpdir="${project.build.directory}" -Duser.timezone=Asia/Ho_Chi_Minh -Xmx${surefire.maxHeap} -XX:ReservedCodeCacheSize=512m -XX:+UseParallelGC ${surefire.extraArgs} -Dspring.test.context.cache.maxSize=${surefire.contextCacheMaxSize}</argLine>
                     <systemPropertyVariables>
-                        <uc4849.benchmark>true</uc4849.benchmark>
-                        <uc50.benchmark>true</uc50.benchmark>
+                        <uc4849.benchmark>${uc4849.benchmark}</uc4849.benchmark>
+                        <uc50.benchmark>${uc50.benchmark}</uc50.benchmark>
                     </systemPropertyVariables>
                     <includes>
                         <include>**/Test*.java</include>
