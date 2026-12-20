@@ -161,8 +161,9 @@ export function buildSummary(reportName, title, data) {
   ].join('\n');
 
   const baseDir = 'tests/performance/reports';
+  const { setup_data: _omittedSetupData, ...sanitizedData } = data;
   return {
-    [`${baseDir}/${reportName}-summary.json`]: JSON.stringify(data, null, 2),
+    [`${baseDir}/${reportName}-summary.json`]: JSON.stringify(sanitizedData, null, 2),
     [`${baseDir}/${reportName}-summary.md`]: md,
     stdout:
       `\n=== k6 ${title} ===\n` +
