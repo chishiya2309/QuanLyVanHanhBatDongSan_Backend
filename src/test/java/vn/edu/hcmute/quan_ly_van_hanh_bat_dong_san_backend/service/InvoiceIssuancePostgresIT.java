@@ -1,13 +1,14 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service;
 
 import jakarta.servlet.http.Cookie;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.Mockito.*;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -21,12 +22,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.TestPostgres;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceNotificationTrigger.Channel;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceNotificationTrigger.ChannelAdapter;
-import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.InvoiceNotificationTrigger.DeliveryPayload;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@org.springframework.test.annotation.DirtiesContext
 @SpringBootTest(properties = {
     "spring.flyway.enabled=true",
     "spring.jpa.hibernate.ddl-auto=validate",
@@ -55,33 +56,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(InvoiceIssuancePostgresIT.TestConfig.class)
 class InvoiceIssuancePostgresIT {
-    private static PostgreSQLContainer postgres;
     private static final Instant ORIGIN = Instant.parse("2026-09-01T00:00:00Z");
     private static final LocalDate NOV = LocalDate.parse("2026-11-01");
     private static final LocalDate DEC = LocalDate.parse("2026-12-01");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        String external = System.getenv("UC50_TEST_JDBC_URL");
-        if (external != null && !external.isBlank()) {
-            if (!external.matches("jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost)(?::[0-9]+)?/uc50_test(?:_[A-Za-z0-9]+)?")) {
-                throw new IllegalArgumentException("UC50 integration database must be named uc50_test or uc50_test_<suffix>");
-            }
-            registry.add("spring.datasource.url", () -> external);
-            registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("UC50_TEST_DB_USER", "uc50_test"));
-            registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("UC50_TEST_DB_PASSWORD", ""));
-        } else {
-            postgres = new PostgreSQLContainer("postgres:18-alpine");
-            postgres.start();
-            registry.add("spring.datasource.url", postgres::getJdbcUrl);
-            registry.add("spring.datasource.username", postgres::getUsername);
-            registry.add("spring.datasource.password", postgres::getPassword);
-        }
-    }
-
-    @AfterAll
-    static void stopContainer() {
-        if (postgres != null) postgres.stop();
+        TestPostgres.configure(registry, "UC50");
     }
 
     @Autowired JdbcTemplate jdbc;
@@ -89,7 +70,11 @@ class InvoiceIssuancePostgresIT {
     @Autowired ObjectMapper json;
     @Autowired SessionService sessions;
     @Autowired TestClock clock;
-    @Autowired TestChannelState channelState;
+    private final TestChannelState channelState = new TestChannelState();
+    @MockitoBean(name = "newInvoiceInAppChannelAdapter", enforceOverride = true)
+    ChannelAdapter inApp;
+    @MockitoBean(name = "brevoNewInvoiceEmailChannelAdapter", enforceOverride = true)
+    ChannelAdapter email;
     @Autowired InvoiceNotificationTrigger notificationTrigger;
 
     UUID hostId, hostAccount, customerId, customerAccount, roomId, tenancyId, contractId, periodId;
@@ -99,7 +84,17 @@ class InvoiceIssuancePostgresIT {
     @BeforeEach
     void fixture() {
         clock.now = Instant.parse("2026-11-15T08:00:00Z");
-        channelState.reset();
+        when(inApp.channel()).thenReturn(Channel.IN_APP);
+        when(email.channel()).thenReturn(Channel.EMAIL);
+        doAnswer(call -> {
+            channelState.inAppCalls.incrementAndGet();
+            return null;
+        }).when(inApp).send(any());
+        doAnswer(call -> {
+            channelState.emailCalls.incrementAndGet();
+            if (channelState.failEmail.get()) throw new IllegalStateException("Simulated SMTP outage");
+            return null;
+        }).when(email).send(any());
         jdbc.execute("truncate table accounts cascade");
 
         hostAccount = createAccount("HOST");
@@ -567,9 +562,12 @@ class InvoiceIssuancePostgresIT {
         assertEquals(1, channelState.inAppCalls.get());
         assertEquals(1, channelState.emailCalls.get());
 
-        // Recover EMAIL and advance TestClock past 30s backoff
+        // A recovered channel must still wait until the five-minute retry boundary.
         channelState.failEmail.set(false);
-        clock.now = clock.now.plusSeconds(45);
+        clock.now = clock.now.plusSeconds(299);
+        notificationTrigger.dispatchPendingBatch();
+        assertEquals(1, channelState.emailCalls.get());
+        clock.now = clock.now.plusSeconds(1);
         notificationTrigger.dispatchPendingBatch();
 
         assertEquals("SUCCEEDED", jdbc.queryForObject(
@@ -777,11 +775,7 @@ class InvoiceIssuancePostgresIT {
         final AtomicBoolean failEmail = new AtomicBoolean(false);
         final AtomicInteger inAppCalls = new AtomicInteger();
         final AtomicInteger emailCalls = new AtomicInteger();
-        void reset() {
-            failEmail.set(false);
-            inAppCalls.set(0);
-            emailCalls.set(0);
-        }
+
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -791,32 +785,5 @@ class InvoiceIssuancePostgresIT {
             return new TestClock();
         }
 
-        @Bean
-        TestChannelState testChannelState() {
-            return new TestChannelState();
-        }
-
-        @Bean
-        ChannelAdapter inAppAdapter(TestChannelState state) {
-            return new ChannelAdapter() {
-                @Override public Channel channel() { return Channel.IN_APP; }
-                @Override public void send(DeliveryPayload payload) {
-                    state.inAppCalls.incrementAndGet();
-                }
-            };
-        }
-
-        @Bean
-        ChannelAdapter emailAdapter(TestChannelState state) {
-            return new ChannelAdapter() {
-                @Override public Channel channel() { return Channel.EMAIL; }
-                @Override public void send(DeliveryPayload payload) {
-                    state.emailCalls.incrementAndGet();
-                    if (state.failEmail.get()) {
-                        throw new IllegalStateException("Simulated SMTP outage");
-                    }
-                }
-            };
-        }
     }
 }

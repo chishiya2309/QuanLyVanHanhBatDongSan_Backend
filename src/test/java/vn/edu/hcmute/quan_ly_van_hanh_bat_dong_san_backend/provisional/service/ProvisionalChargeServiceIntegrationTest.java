@@ -14,8 +14,10 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl.InvoiceNotificationOutboxWorker;
 import org.springframework.test.web.servlet.*;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.TestPostgres;
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.provisional.repository.ProvisionalChargeRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionService;
@@ -34,35 +36,25 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@org.springframework.test.annotation.DirtiesContext
 @SpringBootTest(properties={"spring.flyway.enabled=true","spring.jpa.hibernate.ddl-auto=validate",
         "spring.datasource.driver-class-name=org.postgresql.Driver"})
 @AutoConfigureMockMvc
 @Import(ProvisionalChargeServiceIntegrationTest.Config.class)
 class ProvisionalChargeServiceIntegrationTest {
-    static PostgreSQLContainer postgres;
-    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
-        String external=System.getenv("UC39_TEST_JDBC_URL");
-        if(external!=null && !external.isBlank()) {
-            if(!external.matches("jdbc:postgresql://[^/]+/uc39_test(?:_[A-Za-z0-9]+)?"))
-                throw new IllegalArgumentException("UC39 integration database must be named uc39_test or uc39_test_<suffix>");
-            registry.add("spring.datasource.url",()->external);
-            registry.add("spring.datasource.username",()->System.getenv().getOrDefault("UC39_TEST_DB_USER","uc39_test"));
-            registry.add("spring.datasource.password",()->System.getenv().getOrDefault("UC39_TEST_DB_PASSWORD",""));
-        } else {
-            postgres=new PostgreSQLContainer("postgres:18-alpine");
-            postgres.start(); // Missing Docker is a failure, never a skipped integration run.
-            registry.add("spring.datasource.url",postgres::getJdbcUrl);
-            registry.add("spring.datasource.username",postgres::getUsername);
-            registry.add("spring.datasource.password",postgres::getPassword);
-        }
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        TestPostgres.configure(registry, "UC39");
     }
-    @AfterAll static void stop() { if(postgres!=null) postgres.stop(); }
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
     @Autowired SessionService sessions;
     @Autowired ObjectMapper json;
     @Autowired TestClock clock;
     @MockitoSpyBean ProvisionalChargeRepository repository;
+    // The outbox worker runs after commit and can race the next fixture reset.
+    // InvoiceIssuancePostgresIT exercises actual outbox dispatch and retry.
+    @MockitoBean InvoiceNotificationOutboxWorker outboxWorker;
     UUID host,hostAccount,customer,customerAccount,room,tenancy,contract,period;
     Cookie hostCookie,customerCookie;
     static final LocalDate NOV=LocalDate.parse("2026-11-01"),DEC=LocalDate.parse("2026-12-01");

@@ -1,7 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service;
 
 import jakarta.servlet.http.Cookie;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,7 +12,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.TestPostgres;
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.notification.PaymentNotifications;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.SessionService;
@@ -28,35 +27,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
+@org.springframework.test.annotation.DirtiesContext
+@SpringBootTest(properties = {"app.notifications.in-app-cron=-", "spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
     "spring.datasource.driver-class-name=org.postgresql.Driver"})
 @AutoConfigureMockMvc
 class CashPaymentPostgresIT {
-    private static PostgreSQLContainer postgres;
     private static final Instant PAID_AT = Instant.parse("2025-01-01T00:00:00Z");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        String url = System.getenv("UC44_TEST_JDBC_URL");
-        if (url != null && !url.isBlank()) {
-            if (!url.matches("jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost)(?::[0-9]+)?/uc44_test(?:_[A-Za-z0-9]+)?")) {
-                throw new IllegalArgumentException("Use a dedicated local uc44_test database");
-            }
-            registry.add("spring.datasource.url", () -> url);
-            registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("UC44_TEST_DB_USER", "uc44_test"));
-            registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("UC44_TEST_DB_PASSWORD", ""));
-        } else {
-            postgres = new PostgreSQLContainer("postgres:18-alpine");
-            postgres.start();
-            registry.add("spring.datasource.url", postgres::getJdbcUrl);
-            registry.add("spring.datasource.username", postgres::getUsername);
-            registry.add("spring.datasource.password", postgres::getPassword);
-        }
-    }
-
-    @AfterAll
-    static void stopContainer() {
-        if (postgres != null) postgres.stop();
+        TestPostgres.configure(registry, "UC44");
     }
 
     @Autowired JdbcTemplate jdbc;
@@ -109,6 +89,8 @@ class CashPaymentPostgresIT {
 
     @Test
     void partialThenFullWithRetryAndDeferredDelivery() throws Exception {
+        UUID linked = account("CUSTOMER");
+        jdbc.update("update customers set account_id=? where id=?", linked, customer);
         UUID other = source("other");
         mvc.perform(get(path(invoice) + "/cash-payment-context").cookie(hostCookie))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.defaultFundingSourceId").value(cash.toString()));
@@ -130,10 +112,12 @@ class CashPaymentPostgresIT {
         postPayment(invoice, "first", 201, 1000, other).andExpect(status().isConflict());
         assertEquals(200, balance(other));
         assertEquals(800, balance(cash));
+        // UC63 requires a reachable recipient at enqueue time. Simulate losing the link before delivery.
+        assertEquals(3, jdbc.update("update notification_receipts set account_id=null where customer_id=? and account_id=?", customer, linked));
+        jdbc.update("update customers set account_id=null where id=?", customer);
         notifications.dispatchPending();
         assertEquals(0, delivered());
         assertEquals(3, jdbc.queryForObject("select count(*) from notification_delivery_attempts where status='PENDING'", Integer.class));
-        UUID linked = account("CUSTOMER");
         jdbc.update("update customers set account_id=? where id=?", linked, customer);
         jdbc.update("update notification_delivery_attempts set status='RUNNING',lease_until=now()-interval '1 minute'");
         notifications.dispatchPending();
@@ -153,6 +137,7 @@ class CashPaymentPostgresIT {
 
     @Test
     void invalidPaymentAndEnqueueFailureDoNotLeaveFinancialRecords() throws Exception {
+        jdbc.update("update customers set account_id=? where id=?", account("CUSTOMER"), customer);
         postPayment(invoice, "fraction", 1.5, 1000, cash).andExpect(status().isBadRequest());
         postPayment(invoice, "zero", 0, 1000, cash).andExpect(status().isBadRequest());
         postPayment(invoice, "stale", 200, 999, cash).andExpect(status().isConflict());
@@ -392,7 +377,8 @@ class CashPaymentPostgresIT {
         mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
                         .param("fromDate", "2025-01-01").param("toDate", "2025-01-31")
                         .param("financialImpact", "OPERATING_EXPENSE").param("areaId", otherArea.toString()))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         long contribution = 0;
         for (int page = 0; page < 3; page++) {
             var result = mvc.perform(get("/api/v1/cash-ledger").cookie(hostCookie)
@@ -608,15 +594,19 @@ class CashPaymentPostgresIT {
         return Map.of("sourceId", source, "amount", amount, "method", "CASH", "occurredAt", "2025-01-12T00:00:00Z");
     }
 
-    private UUID confirmed(String path, String key, Object request) throws Exception {
+    private UUID confirmed(String path, String key, Map<String, ?> request) throws Exception {
         var response = confirmLedger(path, key, request).andExpect(status().isOk()).andReturn().getResponse();
         return UUID.fromString(json.readTree(response.getContentAsString()).at("/data/entryId").asText());
     }
 
-    private ResultActions confirmLedger(String path, String key, Object request) throws Exception {
+    private ResultActions confirmLedger(String path, String key, Map<String, ?> request) throws Exception {
+        var payload = new java.util.HashMap<String, Object>(request);
+        if ("/manual".equals(path)) {
+            payload.put("confirmOverdraft", true);
+        }
         return mvc.perform(post("/api/v1/cash-ledger" + path).cookie(hostCookie, csrfCookie)
                 .header("Idempotency-Key", key).header("X-CSRF-TOKEN", csrf).contentType("application/json")
-                .content(json.writeValueAsString(request)));
+                .content(json.writeValueAsString(payload)));
     }
 
     private int httpStatus(UUID id, String key, long amount, long expected) throws Exception {
