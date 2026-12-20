@@ -1,5 +1,6 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -25,11 +26,15 @@ public class ConvertDepositToRentalRequest {
 
     @NotNull(message = RentalContractMessages.RENT_REQUIRED)
     @DecimalMin(value = "0.01", message = RentalContractMessages.RENT_REQUIRED)
+    @DecimalMax(value = "999999999999", message = RentalContractMessages.RENT_MAX_EXCEEDED)
     private BigDecimal rent;
 
+    @DecimalMin(value = "0.0", message = RentalContractMessages.DEPOSIT_REQUIRED_NON_NEGATIVE)
+    @DecimalMax(value = "999999999999", message = RentalContractMessages.DEPOSIT_MAX_EXCEEDED)
     private BigDecimal depositRequired;
 
     @Min(value = 1, message = RentalContractMessages.CYCLE_MONTHS_INVALID)
+    @Max(value = 60, message = RentalContractMessages.CYCLE_MONTHS_INVALID)
     @Builder.Default
     private Integer cycleMonths = 1;
 

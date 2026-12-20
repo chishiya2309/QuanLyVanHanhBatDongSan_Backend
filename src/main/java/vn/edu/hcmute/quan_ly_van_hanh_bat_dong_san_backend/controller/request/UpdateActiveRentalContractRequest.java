@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -18,11 +19,13 @@ import java.math.BigDecimal;
 public class UpdateActiveRentalContractRequest {
 
     @DecimalMin(value = "0.0", message = RentalContractMessages.DEPOSIT_REQUIRED_NON_NEGATIVE)
+    @DecimalMax(value = "999999999999", message = RentalContractMessages.DEPOSIT_MAX_EXCEEDED)
     @Schema(description = "Tiền cọc cam kết thỏa thuận lại (VNĐ, >= 0)", example = "5000000")
     private BigDecimal depositRequired;
 
     @Min(value = 1, message = RentalContractMessages.CYCLE_MONTHS_INVALID)
-    @Schema(description = "Chu kỳ thanh toán (số tháng, >= 1)", example = "3")
+    @Max(value = 60, message = RentalContractMessages.CYCLE_MONTHS_INVALID)
+    @Schema(description = "Chu kỳ thanh toán (số tháng, 1-60)", example = "3")
     private Integer cycleMonths;
 
     @Min(value = 1, message = RentalContractMessages.BILLING_ANCHOR_INVALID)

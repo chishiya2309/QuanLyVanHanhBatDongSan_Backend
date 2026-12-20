@@ -1,6 +1,7 @@
 package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
@@ -28,6 +29,7 @@ public class TransferRoomRequest {
     @Schema(description = "Giá thuê hàng tháng thỏa thuận cho phòng mới (VNĐ)", example = "4500000")
     @NotNull(message = RentalContractMessages.RENT_INVALID)
     @DecimalMin(value = "0.01", message = RentalContractMessages.RENT_INVALID)
+    @DecimalMax(value = "999999999999", message = RentalContractMessages.RENT_MAX_EXCEEDED)
     private BigDecimal newRent;
 
     @Schema(description = "Ghi chú bàn giao, lý do chuyển phòng", example = "Khách chuyển sang phòng tầng 3 rộng hơn")

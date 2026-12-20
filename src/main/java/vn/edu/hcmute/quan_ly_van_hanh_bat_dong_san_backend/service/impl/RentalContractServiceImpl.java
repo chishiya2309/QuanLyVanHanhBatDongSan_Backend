@@ -59,6 +59,8 @@ import java.util.UUID;
 @Slf4j
 public class RentalContractServiceImpl implements RentalContractService {
 
+    private static final BigDecimal MAX_MONEY_AMOUNT = new BigDecimal("999999999999");
+
     private final RentalContractRepository rentalContractRepository;
     private final DepositContractRepository depositContractRepository;
     private final RoomRepository roomRepository;
@@ -187,8 +189,14 @@ public class RentalContractServiceImpl implements RentalContractService {
         if (request.getRent() == null || request.getRent().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException(RentalContractMessages.RENT_REQUIRED);
         }
+        if (request.getRent().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.RENT_MAX_EXCEEDED);
+        }
+        if (request.getDepositRequired() != null && request.getDepositRequired().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.DEPOSIT_MAX_EXCEEDED);
+        }
         int cycleMonths = request.getCycleMonths() != null ? request.getCycleMonths() : 1;
-        if (cycleMonths < 1) {
+        if (cycleMonths < 1 || cycleMonths > 60) {
             throw new BadRequestException(RentalContractMessages.CYCLE_MONTHS_INVALID);
         }
         int billingAnchor = request.getBillingAnchor() != null ? request.getBillingAnchor() : 1;
@@ -302,14 +310,23 @@ public class RentalContractServiceImpl implements RentalContractService {
         if (request.getRent() == null || request.getRent().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException(RentalContractMessages.RENT_REQUIRED);
         }
+        if (request.getRent().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.RENT_MAX_EXCEEDED);
+        }
+        if (request.getDepositRequired() != null && request.getDepositRequired().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.DEPOSIT_MAX_EXCEEDED);
+        }
         if (request.getDepositRequired() == null) {
             throw new BadRequestException(RentalContractMessages.DEPOSIT_REQUIRED_MANDATORY);
         }
         if (request.getDepositRequired().compareTo(BigDecimal.ZERO) < 0) {
             throw new BadRequestException(RentalContractMessages.DEPOSIT_REQUIRED_NON_NEGATIVE);
         }
+        if (request.getDepositRequired().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.DEPOSIT_MAX_EXCEEDED);
+        }
         int cycleMonths = request.getCycleMonths() != null ? request.getCycleMonths() : 1;
-        if (cycleMonths < 1) {
+        if (cycleMonths < 1 || cycleMonths > 60) {
             throw new BadRequestException(RentalContractMessages.CYCLE_MONTHS_INVALID);
         }
         int billingAnchor = request.getBillingAnchor() != null
@@ -408,7 +425,10 @@ public class RentalContractServiceImpl implements RentalContractService {
         if (request.getDepositRequired() != null && request.getDepositRequired().compareTo(BigDecimal.ZERO) < 0) {
             throw new BadRequestException(RentalContractMessages.DEPOSIT_REQUIRED_NON_NEGATIVE);
         }
-        if (request.getCycleMonths() != null && request.getCycleMonths() < 1) {
+        if (request.getDepositRequired() != null && request.getDepositRequired().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.DEPOSIT_MAX_EXCEEDED);
+        }
+        if (request.getCycleMonths() != null && (request.getCycleMonths() < 1 || request.getCycleMonths() > 60)) {
             throw new BadRequestException(RentalContractMessages.CYCLE_MONTHS_INVALID);
         }
         if (request.getBillingAnchor() != null && (request.getBillingAnchor() < 1 || request.getBillingAnchor() > 31)) {
@@ -477,6 +497,12 @@ public class RentalContractServiceImpl implements RentalContractService {
         }
         if (request.getRent() == null || request.getRent().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException(RentalContractMessages.RENT_REQUIRED);
+        }
+        if (request.getRent().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.RENT_MAX_EXCEEDED);
+        }
+        if (request.getDepositRequired() != null && request.getDepositRequired().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.DEPOSIT_MAX_EXCEEDED);
         }
 
         Customer customer = customerRepository.findByIdAndHost_Id(request.getCustomerId(), hostId)
@@ -819,6 +845,9 @@ public class RentalContractServiceImpl implements RentalContractService {
         }
         if (request.getNewRent() == null || request.getNewRent().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException(RentalContractMessages.RENT_INVALID);
+        }
+        if (request.getNewRent().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.RENT_MAX_EXCEEDED);
         }
 
         // 1. Khóa bi quan hợp đồng thuê

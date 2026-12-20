@@ -12,6 +12,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountRole;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.RentalContractMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.UpdateActiveRentalContractRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.BadRequestException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ConflictException;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.*;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.Principal;
@@ -136,6 +137,34 @@ class RentalContractActiveUpdateTest {
                 () -> service.updateActiveRentalContract(contractId, req)
         );
         assertEquals(RentalContractMessages.BILLING_CYCLE_LOCKED_BY_INVOICE, ex.getMessage());
+        verify(rentalContractRepository, never()).save(any());
+    }
+
+    @Test
+    void uc27Val005_rejectsBillingCycleExceedingSixtyMonths() {
+        var req = UpdateActiveRentalContractRequest.builder()
+                .cycleMonths(99999)
+                .build();
+
+        BadRequestException ex = assertThrows(
+                BadRequestException.class,
+                () -> service.updateActiveRentalContract(contractId, req)
+        );
+        assertEquals(RentalContractMessages.CYCLE_MONTHS_INVALID, ex.getMessage());
+        verify(rentalContractRepository, never()).save(any());
+    }
+
+    @Test
+    void uc27Val006_rejectsDepositExceedingMaxLimit() {
+        var req = UpdateActiveRentalContractRequest.builder()
+                .depositRequired(new BigDecimal("999999999999999999"))
+                .build();
+
+        BadRequestException ex = assertThrows(
+                BadRequestException.class,
+                () -> service.updateActiveRentalContract(contractId, req)
+        );
+        assertEquals(RentalContractMessages.DEPOSIT_MAX_EXCEEDED, ex.getMessage());
         verify(rentalContractRepository, never()).save(any());
     }
 }

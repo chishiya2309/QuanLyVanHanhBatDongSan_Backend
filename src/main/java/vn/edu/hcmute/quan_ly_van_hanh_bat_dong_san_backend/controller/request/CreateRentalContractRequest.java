@@ -35,18 +35,21 @@ public class CreateRentalContractRequest {
 
     @NotNull(message = RentalContractMessages.RENT_REQUIRED)
     @DecimalMin(value = "0.01", message = RentalContractMessages.RENT_REQUIRED)
+    @DecimalMax(value = "999999999999", message = RentalContractMessages.RENT_MAX_EXCEEDED)
     @Schema(description = "Giá thuê hàng tháng (VNĐ, > 0)", example = "4500000")
     private BigDecimal rent;
 
     @NotNull(message = RentalContractMessages.DEPOSIT_REQUIRED_MANDATORY)
     @DecimalMin(value = "0.0", message = RentalContractMessages.DEPOSIT_REQUIRED_NON_NEGATIVE)
+    @DecimalMax(value = "999999999999", message = RentalContractMessages.DEPOSIT_MAX_EXCEEDED)
     @Schema(description = "Tiền cọc cam kết (VNĐ, >= 0)", example = "4500000")
     private BigDecimal depositRequired;
 
     @NotNull(message = RentalContractMessages.CYCLE_MONTHS_INVALID)
     @Min(value = 1, message = RentalContractMessages.CYCLE_MONTHS_INVALID)
+    @Max(value = 60, message = RentalContractMessages.CYCLE_MONTHS_INVALID)
     @Builder.Default
-    @Schema(description = "Chu kỳ thanh toán (số tháng, >= 1)", example = "1")
+    @Schema(description = "Chu kỳ thanh toán (số tháng, 1-60)", example = "1")
     private Integer cycleMonths = 1;
 
     @Min(value = 1, message = RentalContractMessages.BILLING_ANCHOR_INVALID)
