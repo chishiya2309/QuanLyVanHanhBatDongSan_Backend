@@ -17,21 +17,21 @@ public final class CustomerAccountMessages {
     public static final String ALREADY_HAS_ACCOUNT = "Khách thuê này đã được cấp tài khoản";
     public static final String EMAIL_DUPLICATE = "Email đăng nhập này đã được sử dụng trong hệ thống. Vui lòng chọn email khác";
     public static final String PHONE_DUPLICATE = "Số điện thoại này đã được dùng cho một tài khoản khác trong hệ thống. Vui lòng dùng Email hoặc số điện thoại khác";
-    public static final String CUSTOMER_STALE = "Hồ sơ Customer đã thay đổi. Vui lòng tải lại dữ liệu";
-    public static final String NO_ACCOUNT = "Customer chưa được cấp tài khoản";
-    public static final String ALREADY_LOCKED = "Tài khoản Customer đã bị khóa";
-    public static final String ALREADY_ACTIVE = "Tài khoản Customer đang hoạt động";
+    public static final String CUSTOMER_STALE = "Hồ sơ khách thuê vừa được cập nhật, vui lòng tải lại";
+    public static final String NO_ACCOUNT = "Khách thuê chưa được cấp tài khoản";
+    public static final String ALREADY_LOCKED = "Tài khoản khách thuê đã bị khóa";
+    public static final String ALREADY_ACTIVE = "Tài khoản khách thuê đang hoạt động";
     public static final String WRONG_ROLE = "Lỗi hệ thống khi xử lý tài khoản";
 
-    public static final String DETAIL_SUCCESS = "Lấy thông tin tài khoản Customer thành công";
-    public static final String PROVISION_SUCCESS = "Cấp tài khoản Customer thành công";
-    public static final String LOCK_SUCCESS = "Khóa tài khoản Customer thành công";
-    public static final String UNLOCK_SUCCESS = "Mở khóa tài khoản Customer thành công";
+    public static final String DETAIL_SUCCESS = "Lấy thông tin tài khoản khách thuê thành công";
+    public static final String PROVISION_SUCCESS = "Cấp tài khoản cho khách thuê thành công";
+    public static final String LOCK_SUCCESS = "Khóa tài khoản khách thuê thành công";
+    public static final String UNLOCK_SUCCESS = "Mở khóa tài khoản khách thuê thành công";
 
-    public static final String DETAIL_FAILURE = "Không thể tải thông tin tài khoản Customer";
-    public static final String PROVISION_FAILURE = "Cấp tài khoản Customer không thành công. Vui lòng thử lại sau";
-    public static final String LOCK_FAILURE = "Khóa tài khoản Customer không thành công. Vui lòng thử lại sau";
-    public static final String UNLOCK_FAILURE = "Mở khóa tài khoản Customer không thành công. Vui lòng thử lại sau";
+    public static final String DETAIL_FAILURE = "Không thể tải thông tin tài khoản. Vui lòng thử lại sau";
+    public static final String PROVISION_FAILURE = "Cấp tài khoản không thành công. Vui lòng thử lại sau";
+    public static final String LOCK_FAILURE = "Khóa tài khoản không thành công. Vui lòng thử lại sau";
+    public static final String UNLOCK_FAILURE = "Mở khóa tài khoản không thành công. Vui lòng thử lại sau";
 
     private CustomerAccountMessages() {}
 }
