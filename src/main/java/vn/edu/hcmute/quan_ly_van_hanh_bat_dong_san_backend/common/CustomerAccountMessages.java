@@ -27,11 +27,13 @@ public final class CustomerAccountMessages {
     public static final String PROVISION_SUCCESS = "Cấp tài khoản cho khách thuê thành công";
     public static final String LOCK_SUCCESS = "Khóa tài khoản khách thuê thành công";
     public static final String UNLOCK_SUCCESS = "Mở khóa tài khoản khách thuê thành công";
+    public static final String RESET_PASSWORD_SUCCESS = "Đặt lại mật khẩu tài khoản khách thuê thành công";
 
     public static final String DETAIL_FAILURE = "Không thể tải thông tin tài khoản. Vui lòng thử lại sau";
     public static final String PROVISION_FAILURE = "Cấp tài khoản không thành công. Vui lòng thử lại sau";
     public static final String LOCK_FAILURE = "Khóa tài khoản không thành công. Vui lòng thử lại sau";
     public static final String UNLOCK_FAILURE = "Mở khóa tài khoản không thành công. Vui lòng thử lại sau";
+    public static final String RESET_PASSWORD_FAILURE = "Đặt lại mật khẩu không thành công. Vui lòng thử lại sau";
 
     private CustomerAccountMessages() {}
 }

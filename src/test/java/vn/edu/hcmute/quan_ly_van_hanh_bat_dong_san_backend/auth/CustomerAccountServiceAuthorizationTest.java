@@ -16,6 +16,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.dto.SessionIden
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.AccountRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.AuthSessionRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.CustomerRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.PasswordResetTokenRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl.CustomerAccountServiceImpl;
 
 import java.time.Clock;
@@ -31,10 +32,11 @@ class CustomerAccountServiceAuthorizationTest {
     private final CustomerRepository customers = mock(CustomerRepository.class);
     private final AccountRepository accounts = mock(AccountRepository.class);
     private final AuthSessionRepository sessions = mock(AuthSessionRepository.class);
+    private final PasswordResetTokenRepository resetTokens = mock(PasswordResetTokenRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final Validator validator = mock(Validator.class);
     private final CustomerAccountServiceImpl service = new CustomerAccountServiceImpl(
-            customers, accounts, sessions, encoder, Clock.systemUTC(), validator
+            customers, accounts, sessions, resetTokens, encoder, Clock.systemUTC(), validator
     );
 
     @AfterEach
@@ -82,7 +84,8 @@ class CustomerAccountServiceAuthorizationTest {
                 () -> service.getAccount(id),
                 () -> service.provisionAccount(id, null),
                 () -> service.lockAccount(id),
-                () -> service.unlockAccount(id)
+                () -> service.unlockAccount(id),
+                () -> service.resetPassword(id, null)
         );
     }
 
@@ -90,6 +93,6 @@ class CustomerAccountServiceAuthorizationTest {
         for (var call : calls()) {
             assertEquals(status, assertThrows(CustomerFailure.class, call::run).getStatus());
         }
-        verifyNoInteractions(customers, accounts, sessions);
+        verifyNoInteractions(customers, accounts, sessions, resetTokens);
     }
 }

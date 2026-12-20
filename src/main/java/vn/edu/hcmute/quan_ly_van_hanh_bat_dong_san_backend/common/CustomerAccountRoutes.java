@@ -6,6 +6,7 @@ public final class CustomerAccountRoutes {
     public static final String ACCOUNT_SUBPATH = "/account";
     public static final String LOCK_SUBPATH = "/account/lock";
     public static final String UNLOCK_SUBPATH = "/account/unlock";
+    public static final String RESET_PASSWORD_SUBPATH = "/account/reset-password";
 
     public static String accountUri(UUID customerId) {
         return CustomerRoutes.BASE + "/" + customerId + ACCOUNT_SUBPATH;
@@ -17,6 +18,10 @@ public final class CustomerAccountRoutes {
 
     public static String unlockUri(UUID customerId) {
         return CustomerRoutes.BASE + "/" + customerId + UNLOCK_SUBPATH;
+    }
+
+    public static String resetPasswordUri(UUID customerId) {
+        return CustomerRoutes.BASE + "/" + customerId + RESET_PASSWORD_SUBPATH;
     }
 
     public static boolean isAccountRoute(String path) {

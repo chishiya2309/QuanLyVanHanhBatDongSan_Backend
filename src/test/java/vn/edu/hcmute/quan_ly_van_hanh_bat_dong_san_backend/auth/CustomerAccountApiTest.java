@@ -384,6 +384,12 @@ class CustomerAccountApiTest {
         // Host B cannot unlock Customer A
         write(patch(BASE + "/" + customerOfA + "/account/unlock"), hostB, Map.of())
                 .andExpect(status().isNotFound());
+
+        // Host B cannot reset password of Customer A
+        write(patch(BASE + "/" + customerOfA + "/account/reset-password"), hostB, Map.of(
+                "password", "NewPassword123@",
+                "confirmPassword", "NewPassword123@"
+        )).andExpect(status().isNotFound());
     }
 
     @Test
@@ -403,6 +409,113 @@ class CustomerAccountApiTest {
                 .andExpect(status().isForbidden());
         write(patch(BASE + "/" + customerId + "/account/unlock"), adminCookie, Map.of())
                 .andExpect(status().isForbidden());
+        write(patch(BASE + "/" + customerId + "/account/reset-password"), adminCookie, Map.of(
+                "password", "NewPassword123@",
+                "confirmPassword", "NewPassword123@"
+        )).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void resetPasswordForPhoneAccountRevokesSessionsAndInvalidatesResetTokens() throws Exception {
+        Cookie hostCookie = login(host("owner"));
+        UUID customerId = createCustomer(hostCookie, "Khách thuê SĐT");
+
+        write(post(BASE + "/" + customerId + "/account"), hostCookie, Map.of(
+                "email", "0901234567",
+                "password", "OldPass123@",
+                "confirmPassword", "OldPass123@",
+                "customerVersion", 0
+        )).andExpect(status().isCreated());
+
+        // Customer logs in with phone + old password
+        Cookie customerCookie = loginCustomer("0901234567", "OldPass123@");
+        mvc.perform(get("/api/v1/auth/me").cookie(customerCookie)).andExpect(status().isOk());
+
+        // Seed an unused password reset token for this account
+        UUID accountId = customers.findById(customerId).orElseThrow().getAccount().getId();
+        jdbc.update("insert into password_reset_tokens (id, account_id, token_hash, expires_at, created_at) values (?, ?, ?, ?, ?)",
+                UUID.randomUUID(), accountId, "a".repeat(64),
+                java.sql.Timestamp.from(clock.instant().plusSeconds(3600)),
+                java.sql.Timestamp.from(clock.instant()));
+
+        // Host resets password
+        write(patch(BASE + "/" + customerId + "/account/reset-password"), hostCookie, Map.of(
+                "password", "NewPass456@",
+                "confirmPassword", "NewPass456@"
+        ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(200))
+                .andExpect(jsonPath("$.message").value(RESET_PASSWORD_SUCCESS))
+                .andExpect(jsonPath("$.data.hasAccount").value(true))
+                .andExpect(jsonPath("$.data.loginName").value("0901234567"))
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+
+        // Existing session is immediately revoked
+        mvc.perform(get("/api/v1/auth/me").cookie(customerCookie)).andExpect(status().isUnauthorized());
+
+        // Pending password reset tokens are invalidated
+        Integer unusedTokens = jdbc.queryForObject(
+                "select count(*) from password_reset_tokens where account_id = ? and invalidated_at is null",
+                Integer.class, accountId);
+        assertEquals(0, unusedTokens);
+
+        // Old password fails, new password succeeds
+        write(post("/api/v1/auth/login"), null, Map.of("loginName", "0901234567", "password", "OldPass123@"))
+                .andExpect(status().isUnauthorized());
+        loginCustomer("0901234567", "NewPass456@");
+    }
+
+    @Test
+    void resetPasswordWhenLockedPreservesLockedStatusAndAllowsLoginAfterUnlock() throws Exception {
+        Cookie hostCookie = login(host("owner"));
+        UUID customerId = createCustomer(hostCookie, "Khách bị khóa");
+
+        write(post(BASE + "/" + customerId + "/account"), hostCookie, Map.of(
+                "email", "0909876543",
+                "password", "OldPass123@",
+                "confirmPassword", "OldPass123@",
+                "customerVersion", 0
+        )).andExpect(status().isCreated());
+        write(patch(BASE + "/" + customerId + "/account/lock"), hostCookie, Map.of()).andExpect(status().isOk());
+
+        // Reset password while locked keeps status LOCKED
+        write(patch(BASE + "/" + customerId + "/account/reset-password"), hostCookie, Map.of(
+                "password", "FreshPass789@",
+                "confirmPassword", "FreshPass789@"
+        ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("LOCKED"));
+
+        // Still cannot login while locked
+        write(post("/api/v1/auth/login"), null, Map.of("loginName", "0909876543", "password", "FreshPass789@"))
+                .andExpect(status().isForbidden());
+
+        // Unlock then login with new password works
+        write(patch(BASE + "/" + customerId + "/account/unlock"), hostCookie, Map.of()).andExpect(status().isOk());
+        loginCustomer("0909876543", "FreshPass789@");
+    }
+
+    @Test
+    void resetPasswordRejectsNoAccountAndInvalidPasswords() throws Exception {
+        Cookie hostCookie = login(host("owner"));
+        UUID customerId = createCustomer(hostCookie, "Khách chưa có TK");
+
+        // No account -> 409
+        write(patch(BASE + "/" + customerId + "/account/reset-password"), hostCookie, Map.of(
+                "password", "ValidPass123@",
+                "confirmPassword", "ValidPass123@"
+        ))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(NO_ACCOUNT));
+
+        // Short + mismatch -> 400
+        write(patch(BASE + "/" + customerId + "/account/reset-password"), hostCookie, Map.of(
+                "password", "short",
+                "confirmPassword", "mismatch"
+        ))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.password").value(PASSWORD_TOO_SHORT))
+                .andExpect(jsonPath("$.fieldErrors.confirmPassword").value(PASSWORD_CONFIRMATION_MISMATCH));
     }
 
     @Test
