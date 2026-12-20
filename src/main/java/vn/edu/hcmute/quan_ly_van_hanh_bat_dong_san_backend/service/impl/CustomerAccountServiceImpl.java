@@ -11,6 +11,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.AccountStatus;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.CustomerAccountMessages;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.common.LoginIdentifierNormalizer;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProvisionCustomerAccountRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ResetCustomerAccountPasswordRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CustomerAccountResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.CustomerFailure;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Account;
@@ -19,6 +20,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.model.Host;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.AccountRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.AuthSessionRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.CustomerRepository;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.repository.PasswordResetTokenRepository;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.security.CustomerHostAccess;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.CustomerAccountService;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -39,6 +41,7 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
     private final CustomerRepository customerRepository;
     private final AccountRepository accountRepository;
     private final AuthSessionRepository authSessionRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
     private final Validator validator;
@@ -160,6 +163,49 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
         return CustomerAccountResponse.from(customer);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public CustomerAccountResponse resetPassword(UUID customerId, ResetCustomerAccountPasswordRequest request) {
+        Host host = CustomerHostAccess.requireHost(authSessionRepository, clock);
+        validateResetPasswordRequest(request);
+
+        Customer customer = customerRepository.lockByIdAndHostId(customerId, host.getId())
+                .orElseThrow(() -> new CustomerFailure(HttpStatus.NOT_FOUND, CustomerAccountMessages.NOT_FOUND));
+
+        Account account = customer.getAccount();
+        if (account == null) {
+            throw new CustomerFailure(HttpStatus.CONFLICT, CustomerAccountMessages.NO_ACCOUNT);
+        }
+
+        Account lockedAccount = accountRepository.lockById(account.getId())
+                .orElseThrow(() -> new CustomerFailure(HttpStatus.INTERNAL_SERVER_ERROR, CustomerAccountMessages.WRONG_ROLE));
+
+        if (lockedAccount.getRole() != AccountRole.CUSTOMER) {
+            throw new CustomerFailure(HttpStatus.INTERNAL_SERVER_ERROR, CustomerAccountMessages.WRONG_ROLE);
+        }
+
+        lockedAccount.changePassword(passwordEncoder.encode(request.password()));
+        accountRepository.saveAndFlush(lockedAccount);
+
+        Instant now = clock.instant();
+        authSessionRepository.lockActiveByAccountId(lockedAccount.getId()).forEach(session -> session.revoke(now));
+        authSessionRepository.flush();
+        passwordResetTokenRepository.invalidateAllUnused(lockedAccount.getId(), now);
+
+        return CustomerAccountResponse.from(customer);
+    }
+
+    private void validateResetPasswordRequest(ResetCustomerAccountPasswordRequest request) {
+        if (request == null) {
+            throw CustomerFailure.validation(Map.of());
+        }
+        var errors = new LinkedHashMap<String, String>();
+        validatePasswordFields(request.password(), request.confirmPassword(), errors);
+        if (!errors.isEmpty()) {
+            throw CustomerFailure.validation(errors);
+        }
+    }
+
     private void validateProvisionRequest(ProvisionCustomerAccountRequest request) {
         if (request == null) {
             throw CustomerFailure.validation(Map.of());
@@ -177,7 +223,18 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
             }
         }
 
-        String password = request.password();
+        validatePasswordFields(request.password(), request.confirmPassword(), errors);
+
+        if (request.customerVersion() == null || request.customerVersion() < 0) {
+            errors.put("customerVersion", "Version hồ sơ Customer phải là số nguyên không âm");
+        }
+
+        if (!errors.isEmpty()) {
+            throw CustomerFailure.validation(errors);
+        }
+    }
+
+    private void validatePasswordFields(String password, String confirmPassword, Map<String, String> errors) {
         if (password == null || password.isEmpty()) {
             errors.put("password", CustomerAccountMessages.PASSWORD_REQUIRED);
         } else {
@@ -189,19 +246,10 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
             }
         }
 
-        String confirmPassword = request.confirmPassword();
         if (confirmPassword == null || confirmPassword.isEmpty()) {
             errors.put("confirmPassword", CustomerAccountMessages.CONFIRM_PASSWORD_REQUIRED);
         } else if (password != null && !password.equals(confirmPassword)) {
             errors.put("confirmPassword", CustomerAccountMessages.PASSWORD_CONFIRMATION_MISMATCH);
-        }
-
-        if (request.customerVersion() == null || request.customerVersion() < 0) {
-            errors.put("customerVersion", "Version hồ sơ Customer phải là số nguyên không âm");
-        }
-
-        if (!errors.isEmpty()) {
-            throw CustomerFailure.validation(errors);
         }
     }
 

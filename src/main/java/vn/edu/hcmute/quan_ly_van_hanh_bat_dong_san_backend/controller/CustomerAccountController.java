@@ -13,6 +13,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ProvisionCustomerAccountRequest;
+import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request.ResetCustomerAccountPasswordRequest;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.ApiResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.CustomerAccountResponse;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.exception.ErrorResponse;
@@ -83,5 +84,18 @@ public class CustomerAccountController {
     })
     public ApiResponse<CustomerAccountResponse> unlockAccount(@PathVariable UUID customerId) {
         return new ApiResponse<>(200, UNLOCK_SUCCESS, service.unlockAccount(customerId));
+    }
+
+    @PatchMapping("/reset-password")
+    @Operation(summary = "Đặt lại mật khẩu tài khoản khách thuê", description = "Host cấp mật khẩu mới cho tài khoản khách thuê, thu hồi mọi phiên đăng nhập hiện tại và vô hiệu hóa token reset cũ trong cùng transaction. Giữ nguyên trạng thái ACTIVE/LOCKED. Yêu cầu CSRF.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = RESET_PASSWORD_SUCCESS),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Chưa có tài khoản", content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = RESET_PASSWORD_FAILURE, content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ApiResponse<CustomerAccountResponse> resetPassword(
+            @PathVariable UUID customerId,
+            @RequestBody ResetCustomerAccountPasswordRequest request) {
+        return new ApiResponse<>(200, RESET_PASSWORD_SUCCESS, service.resetPassword(customerId, request));
     }
 }
