@@ -56,7 +56,7 @@ public class SecurityConfig {
         var cors = new CorsConfiguration();
         cors.setAllowedOrigins(List.of(properties.frontendOrigin()));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN", "If-None-Match", "Idempotency-Key"));
+        cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN", "If-None-Match", "Idempotency-Key", "Cache-Control"));
         cors.setExposedHeaders(List.of("ETag"));
         cors.setAllowCredentials(true);
         var source = new UrlBasedCorsConfigurationSource();
