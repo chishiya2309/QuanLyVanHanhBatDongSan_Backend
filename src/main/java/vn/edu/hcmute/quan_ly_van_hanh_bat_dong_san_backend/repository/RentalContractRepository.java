@@ -38,6 +38,31 @@ public interface RentalContractRepository
 
     Page<RentalContract> findAllByCustomer_Id(UUID customerId, Pageable pageable);
 
+    @Query("SELECT DISTINCT rc FROM RentalContract rc " +
+           "JOIN FETCH rc.customer c " +
+           "LEFT JOIN FETCH rc.tenancies t " +
+           "LEFT JOIN FETCH t.room r " +
+           "LEFT JOIN FETCH r.floor f " +
+           "LEFT JOIN FETCH f.building b " +
+           "WHERE rc.host.id = :hostId AND rc.id IN :ids")
+    java.util.List<RentalContract> findOverviewByHostIdAndIdIn(
+            @Param("hostId") UUID hostId,
+            @Param("ids") java.util.Collection<UUID> ids);
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM invoices i
+                JOIN billing_periods bp ON bp.id = i.period_id
+                JOIN room_tenancies rt ON rt.id = bp.tenancy_id
+                WHERE rt.rental_contract_id = :contractId
+                  AND bp.to_date >= :today
+            )
+            """, nativeQuery = true)
+    boolean hasCurrentOrFutureInvoice(
+            @Param("contractId") UUID contractId,
+            @Param("today") LocalDate today);
+
     @Query(value = "SELECT rc FROM RentalContract rc " +
                    "JOIN FETCH rc.customer c " +
                    "WHERE rc.host.id = :hostId AND rc.status = :status " +

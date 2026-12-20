@@ -40,6 +40,12 @@ public class RentalContract extends Contract {
     @Column(name = "billing_anchor", nullable = false)
     private Integer billingAnchor = 1;
 
+    @Column(name = "note", columnDefinition = "TEXT")
+    private String note;
+
+    @Column(name = "contact_info", length = 500)
+    private String contactInfo;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private RentalStatus status = RentalStatus.ACTIVE;
@@ -126,7 +132,8 @@ public class RentalContract extends Contract {
         }
     }
 
-    public void updateActiveDetails(BigDecimal depositRequired, Integer cycleMonths, Integer billingAnchor) {
+    public void updateActiveDetails(BigDecimal depositRequired, Integer cycleMonths, Integer billingAnchor,
+            String note, String contactInfo) {
         if (depositRequired != null) {
             this.depositRequired = depositRequired;
         }
@@ -135,6 +142,14 @@ public class RentalContract extends Contract {
         }
         if (billingAnchor != null) {
             this.billingAnchor = billingAnchor;
+        }
+        if (note != null) {
+            String trimmed = note.trim();
+            this.note = trimmed.isEmpty() ? null : trimmed;
+        }
+        if (contactInfo != null) {
+            String trimmed = contactInfo.trim();
+            this.contactInfo = trimmed.isEmpty() ? null : trimmed;
         }
     }
 }

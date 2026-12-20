@@ -25,6 +25,7 @@ public class RentalContractItemResponse {
     private String roomCode;
     private String roomName;
     private String buildingName;
+    private Integer floorLevel;
     private LocalDate startDate;
     private LocalDate endDate;
     private BigDecimal currentRent;
@@ -52,6 +53,7 @@ public class RentalContractItemResponse {
                 .roomCode(room != null ? room.getCode() : null)
                 .roomName(room != null ? room.getName() : null)
                 .buildingName(building != null ? building.getName() : null)
+                .floorLevel(floor != null ? floor.getLevel() : null)
                 .startDate(rc.getStartDate())
                 .endDate(rc.getEndDate())
                 .currentRent(currentTenancy != null ? currentTenancy.getRent() : null)

@@ -30,6 +30,10 @@ public class RentalContractResponse {
     private BigDecimal depositRequired;
     private Integer cycleMonths;
     private Integer billingAnchor;
+    private String note;
+    private String contactInfo;
+    private Boolean billingCycleLocked;
+    private String billingCycleLockReason;
     private UUID convertedFromDepositId;
     private String convertedFromDepositNumber;
     private ContractParties partySnapshot;
@@ -73,6 +77,8 @@ public class RentalContractResponse {
                 .depositRequired(rc.getDepositRequired())
                 .cycleMonths(rc.getCycleMonths())
                 .billingAnchor(rc.getBillingAnchor())
+                .note(rc.getNote())
+                .contactInfo(rc.getContactInfo())
                 .convertedFromDepositId(deposit != null ? deposit.getId() : null)
                 .convertedFromDepositNumber(deposit != null ? deposit.getContractNumber() : null)
                 .partySnapshot(rc.getPartySnapshot())
