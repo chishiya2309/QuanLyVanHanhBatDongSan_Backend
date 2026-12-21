@@ -2,6 +2,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.impl;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.FileStorageService;
 import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentProofStorageService;
@@ -9,6 +10,7 @@ import vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.service.PaymentProofS
 import java.util.UUID;
 
 @Service
+@Primary
 @ConditionalOnProperty(name = "app.payment-proofs.s3.enabled", havingValue = "false", matchIfMissing = true)
 @RequiredArgsConstructor
 public class LocalPaymentProofStorageServiceImpl implements PaymentProofStorageService {

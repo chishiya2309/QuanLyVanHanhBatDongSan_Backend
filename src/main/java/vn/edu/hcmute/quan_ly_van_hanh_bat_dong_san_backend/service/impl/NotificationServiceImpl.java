@@ -676,12 +676,16 @@ public class NotificationServiceImpl implements NotificationService {
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     public void onPaymentConfirmed(PaymentConfirmedEvent event) {
-        notifyPaymentConfirmed(event);
+        doNotifyPaymentConfirmed(event);
     }
 
     @Override
     @Transactional(propagation = Propagation.REQUIRED)
     public UUID notifyPaymentConfirmed(PaymentConfirmedEvent event) {
+        return doNotifyPaymentConfirmed(event);
+    }
+
+    private UUID doNotifyPaymentConfirmed(PaymentConfirmedEvent event) {
         if (event == null || event.paymentId() == null) {
             return null;
         }
