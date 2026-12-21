@@ -20,6 +20,12 @@ public class RoomResponse {
     @Schema(description = "ID phòng")
     private UUID id;
 
+    @Schema(description = "ID khu vực trực thuộc")
+    private UUID areaId;
+
+    @Schema(description = "Tên khu vực trực thuộc")
+    private String areaName;
+
     @Schema(description = "ID tòa nhà trực thuộc")
     private UUID buildingId;
 
@@ -68,9 +74,12 @@ public class RoomResponse {
         }
         var floor = room.getFloor();
         var building = floor != null ? floor.getBuilding() : null;
+        var propertyArea = building != null ? building.getArea() : null;
 
         return RoomResponse.builder()
                 .id(room.getId())
+                .areaId(propertyArea != null ? propertyArea.getId() : null)
+                .areaName(propertyArea != null ? propertyArea.getName() : null)
                 .buildingId(building != null ? building.getId() : null)
                 .buildingName(building != null ? building.getName() : null)
                 .floorId(floor != null ? floor.getId() : null)
