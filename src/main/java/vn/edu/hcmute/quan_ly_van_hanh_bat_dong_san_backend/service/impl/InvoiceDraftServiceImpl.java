@@ -41,22 +41,27 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
     @Override
     @Transactional
     public void setRentWaiver(UUID period, boolean active, String reason) {
-        if (reason == null || reason.isBlank() || reason.length() > 500) throw bad("Hãy nhập lý do điều chỉnh miễn tiền thuê.");
+        if (reason == null || reason.isBlank() || reason.length() > 500)
+            throw bad("Hãy nhập lý do điều chỉnh miễn tiền thuê.");
         var actor = host();
         var locked = store.lockPeriod(period, actor.hostId());
-        if (locked == null) throw ProvisionalChargeException.missing();
+        if (locked == null)
+            throw ProvisionalChargeException.missing();
         requireOpen(locked);
         UUID invoice = store.findByPeriod(period);
         Calculation previous = null;
         if (invoice != null) {
             var row = store.draftState(invoice);
-            if (!"DRAFT".equals(row.get("lifecycle"))) throw conflict("Hóa đơn đã phát hành.");
+            if (!"DRAFT".equals(row.get("lifecycle")))
+                throw conflict("Hóa đơn đã phát hành.");
             var text = (String) row.get("calculation");
-            if (text != null) previous = readCalculation(text);
+            if (text != null)
+                previous = readCalculation(text);
         }
         var data = source(period, actor).snapshot();
-        if (active && (data.adjustments().stream().anyMatch(adjustment -> Boolean.TRUE.equals(adjustment.rentDiscount()))
-            || manual(previous).stream().anyMatch(line -> line.kind() == Kind.RENT_DISCOUNT)))
+        if (active
+                && (data.adjustments().stream().anyMatch(adjustment -> Boolean.TRUE.equals(adjustment.rentDiscount()))
+                        || manual(previous).stream().anyMatch(line -> line.kind() == Kind.RENT_DISCOUNT)))
             throw conflict("Kỳ đã có khoản giảm trừ tiền thuê.");
         boolean alreadyActive = data.rentWaiver() != null && data.rentWaiver().active();
         if (alreadyActive != active)
@@ -66,7 +71,8 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
     @Override
     @Transactional
     public void configurePaymentTerm(UUID contract, Integer days) {
-        if (days != null && (days < 0)) throw bad("Thời hạn thanh toán không hợp lệ.");
+        if (days != null && (days < 0))
+            throw bad("Thời hạn thanh toán không hợp lệ.");
         if (!store.updatePaymentTerm(contract, host().hostId(), days))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng.");
     }
@@ -85,12 +91,15 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
 
     private BatchItem createForHost(Actor actor, UUID period, LocalDate dueDate, boolean confirmPastDue) {
         var locked = store.lockPeriod(period, actor.hostId());
-        if (locked == null) throw ProvisionalChargeException.missing();
+        if (locked == null)
+            throw ProvisionalChargeException.missing();
         UUID existing = store.findByPeriod(period);
-        if (existing != null) return new BatchItem(period, existing, "EXISTS", "Kỳ đã có hóa đơn.");
+        if (existing != null)
+            return new BatchItem(period, existing, "EXISTS", "Kỳ đã có hóa đơn.");
         requireOpen(locked);
         var details = store.draftDefaults(period, actor.hostId());
-        if (details == null) throw ProvisionalChargeException.invalidContext();
+        if (details == null)
+            throw ProvisionalChargeException.invalidContext();
         LocalDate due = dueDate != null ? dueDate : suggestedDue(details);
         boolean acknowledged = validateDue(due, confirmPastDue);
         var calculated = calculate(period, actor, List.of());
@@ -111,9 +120,11 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         if (calculation != null) {
             var latest = source(state.period(), state.actor());
             stale = !calculation.sourceFingerprint().equals(InvoiceDraftCalculator.fingerprint(latest));
-            if (stale) latest.billingVersions().forEach((key, version) -> {
-                if (!version.equals(calculation.sourceVersions().get(key))) changed.add(key);
-            });
+            if (stale)
+                latest.billingVersions().forEach((key, version) -> {
+                    if (!version.equals(calculation.sourceVersions().get(key)))
+                        changed.add(key);
+                });
         }
         return review(state, state.version(), calculation, state.due(), state.pastDueConfirmed(), stale, changed);
     }
@@ -129,7 +140,7 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         var keys = new TreeSet<>(before.keySet());
         keys.addAll(after.keySet());
         var changes = keys.stream().filter(key -> !sameLine(before.get(key), after.get(key)))
-            .map(key -> new Change(key, before.get(key), after.get(key))).toList();
+                .map(key -> new Change(key, before.get(key), after.get(key))).toList();
         Long delta = null;
         if (previous != null && previous.total() != null && next.total() != null)
             delta = next.total() - previous.total();
@@ -142,25 +153,29 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         var state = load(invoice, true);
         checkVersion(state, version);
         var calculated = calculate(state.period(), state.actor(), manual(state.calculation()));
-        if (!calculated.sourceFingerprint().equals(fingerprint)) throw ProvisionalChargeException.stale();
+        if (!calculated.sourceFingerprint().equals(fingerprint))
+            throw ProvisionalChargeException.stale();
         return save(state, calculated, state.due(), state.pastDueConfirmed(), "RECALCULATE", null);
     }
 
     @Override
     @Transactional
     public Review edit(UUID invoice, long version, LocalDate dueDate, boolean confirmPastDue,
-                       List<ManualLine> manualLines, List<UUID> removeManualLineIds, String reason) {
+            List<ManualLine> manualLines, List<UUID> removeManualLineIds, String reason) {
         var state = load(invoice, true);
         checkVersion(state, version);
         var old = state.calculation();
-        if (old == null) throw conflict("Hãy tính lại hóa đơn nháp trước khi chỉnh sửa.");
+        if (old == null)
+            throw conflict("Hãy tính lại hóa đơn nháp trước khi chỉnh sửa.");
         var requested = editManualLines(old.manualLines(), manualLines, removeManualLineIds, reason);
         boolean changed = !requested.equals(old.manualLines());
-        if (changed && (reason == null || reason.isBlank())) throw bad("Hãy nhập lý do điều chỉnh dòng phí.");
+        if (changed && (reason == null || reason.isBlank()))
+            throw bad("Hãy nhập lý do điều chỉnh dòng phí.");
         var calculated = calculate(state.period(), state.actor(), requested);
-        if (!calculated.sourceFingerprint().equals(old.sourceFingerprint())) throw ProvisionalChargeException.stale();
-        if (changed && calculated.issues().stream().anyMatch(issue ->
-            "NEGATIVE_TOTAL".equals(issue.code()) || "RENT_DISCOUNT_CONFLICT".equals(issue.code()) || issue.source().startsWith("manual:")))
+        if (!calculated.sourceFingerprint().equals(old.sourceFingerprint()))
+            throw ProvisionalChargeException.stale();
+        if (changed && calculated.issues().stream().anyMatch(issue -> "NEGATIVE_TOTAL".equals(issue.code())
+                || "RENT_DISCOUNT_CONFLICT".equals(issue.code()) || issue.source().startsWith("manual:")))
             throw bad("Điều chỉnh thủ công không hợp lệ hoặc làm tổng hóa đơn âm.");
         LocalDate due = dueDate == null ? state.due() : dueDate;
         boolean confirmed = confirmPastDue || Objects.equals(due, state.due()) && state.pastDueConfirmed();
@@ -211,20 +226,21 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         for (UUID period : periods) {
             var details = store.draftDefaults(period, actor.hostId());
             if (details == null) {
-                result.add(new Preflight(period, null, null, null, List.of(), "Không tìm thấy kỳ trong phạm vi quản lý."));
+                result.add(
+                        new Preflight(period, null, null, null, List.of(), "Không tìm thấy kỳ trong phạm vi quản lý."));
                 continue;
             }
             UUID invoice = (UUID) details.get("invoice_id");
             if (invoice != null || !"OPEN".equals(details.get("status"))) {
                 result.add(new Preflight(period, invoice, null, null, List.of(),
-                    invoice == null ? "Kỳ tính tiền đã chốt." : "Kỳ đã có hóa đơn."));
+                        invoice == null ? "Kỳ tính tiền đã chốt." : "Kỳ đã có hóa đơn."));
                 continue;
             }
             try {
                 var calculation = calculator.calculate(source(period, actor), List.of());
                 LocalDate due = suggestedDue(details);
                 String message = due == null ? "Chưa cấu hình thời hạn thanh toán."
-                    : due.isBefore(access.today()) ? "Ngày đến hạn đề xuất đã qua." : null;
+                        : due.isBefore(access.today()) ? "Ngày đến hạn đề xuất đã qua." : null;
                 result.add(new Preflight(period, null, due, calculation.status(), calculation.issues(), message));
             } catch (ProvisionalChargeException error) {
                 result.add(new Preflight(period, null, null, null, List.of(), error.getMessage()));
@@ -237,18 +253,21 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
     @Transactional(readOnly = true)
     public Map<String, Object> defaults(UUID period) {
         var details = store.draftDefaults(period, host().hostId());
-        if (details == null) throw ProvisionalChargeException.missing();
+        if (details == null)
+            throw ProvisionalChargeException.missing();
         return scheduleDetails(details);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<Map<String, Object>> schedule(UUID building, UUID room, LocalDate from, LocalDate to, String status) {
-        if (from != null && to != null && from.isAfter(to)) throw bad("Khoảng ngày lọc không hợp lệ.");
+        if (from != null && to != null && from.isAfter(to))
+            throw bad("Khoảng ngày lọc không hợp lệ.");
         return store.draftSchedule(host().hostId(), building, room, from, to).stream()
-            .map(this::scheduleDetails)
-            .filter(row -> status == null || status.equals(row.get("scheduleStatus")) || status.equals(row.get("calculation_status")))
-            .toList();
+                .map(this::scheduleDetails)
+                .filter(row -> status == null || status.equals(row.get("scheduleStatus"))
+                        || status.equals(row.get("calculation_status")))
+                .toList();
     }
 
     private Map<String, Object> scheduleDetails(Map<String, Object> row) {
@@ -263,8 +282,9 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         row.put("dueDate", row.get("due_date") instanceof Date due ? due.toLocalDate() : null);
         row.put("suggestedDueDate", suggested);
         row.put("suggestedDueDatePast", suggested != null && suggested.isBefore(access.today()));
-        row.put("scheduleStatus", lifecycle != null ? lifecycle : date.isBefore(access.today()) ? "OVERDUE"
-            : date.equals(access.today()) ? "DUE" : "UPCOMING");
+        row.put("scheduleStatus", lifecycle != null ? lifecycle
+                : date.isBefore(access.today()) ? "OVERDUE"
+                        : date.equals(access.today()) ? "DUE" : "UPCOMING");
         return row;
     }
 
@@ -284,17 +304,22 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
     private Draft load(UUID id, boolean lock) {
         var actor = host();
         UUID period = store.scopedPeriod(id, actor.hostId());
-        if (period == null) throw InvoiceQueryServiceImpl.inaccessible(store, id, actor);
+        if (period == null)
+            throw InvoiceQueryServiceImpl.inaccessible(store, id, actor);
         var data = store.period(period, actor.hostId(), lock);
         var row = store.draftState(id);
-        if (data == null || row == null) throw InvoiceQueryServiceImpl.inaccessible(store, id, actor);
-        if (!"DRAFT".equals(row.get("lifecycle"))) throw conflict("Hóa đơn không còn ở trạng thái nháp.");
+        if (data == null || row == null)
+            throw InvoiceQueryServiceImpl.inaccessible(store, id, actor);
+        if (!"DRAFT".equals(row.get("lifecycle")))
+            throw conflict("Hóa đơn không còn ở trạng thái nháp.");
         requireOpen(data);
         var text = (String) row.get("calculation");
-        return new Draft(id, period, actor, (UUID) data.get("room_id"), row, text == null ? null : readCalculation(text));
+        return new Draft(id, period, actor, (UUID) data.get("room_id"), row,
+                text == null ? null : readCalculation(text));
     }
 
-    private Review save(Draft draft, Calculation calculation, LocalDate due, boolean acknowledged, String action, String reason) {
+    private Review save(Draft draft, Calculation calculation, LocalDate due, boolean acknowledged, String action,
+            String reason) {
         String serialized = json.writeValueAsString(calculation);
         store.saveDraft(draft.id(), draft.actor().accountId(), due, acknowledged, serialized);
         var next = new LinkedHashMap<String, Object>();
@@ -303,7 +328,7 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         next.put("pastDueConfirmed", acknowledged);
         next.put("reason", reason);
         store.auditDraft(draft.id(), draft.period(), draft.actor().accountId(), action,
-            "CREATE".equals(action) ? null : auditState(draft), json.writeValueAsString(next));
+                "CREATE".equals(action) ? null : auditState(draft), json.writeValueAsString(next));
         return review(draft, draft.version() + 1, calculation, due, acknowledged, false, List.of());
     }
 
@@ -315,26 +340,29 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         return json.writeValueAsString(state);
     }
 
-    private Review review(Draft draft, long version, Calculation calculation, LocalDate due, boolean acknowledged, boolean stale, List<String> changedSources) {
+    private Review review(Draft draft, long version, Calculation calculation, LocalDate due, boolean acknowledged,
+            boolean stale, List<String> changedSources) {
         boolean mustCalculate = calculation == null || stale;
         boolean pastDue = due != null && due.isBefore(access.today()) && !acknowledged;
         boolean complete = !mustCalculate && calculation.status() == Status.COMPLETE;
         boolean needsPayment = complete && due != null && !pastDue
-            && calculation.total() > 0 && !store.hasPaymentInstructions(draft.room(), draft.actor().hostId());
+                && calculation.total() > 0 && !store.hasPaymentInstructions(draft.room(), draft.actor().hostId());
         boolean ready = complete && due != null && !pastDue && !needsPayment;
         String message = calculation == null ? "Hãy tính lại hóa đơn nháp trước khi phát hành."
-            : stale ? "Dữ liệu nguồn của kỳ đã thay đổi. Hãy xem trước và tính lại."
-            : due == null ? "Hãy bổ sung ngày đến hạn."
-            : pastDue ? "Ngày đến hạn đã qua. Hãy xác nhận hoặc điều chỉnh."
-            : !complete ? "Hãy xử lý các vấn đề tính toán trước khi phát hành."
-            : needsPayment ? "Hãy kiểm tra cấu hình nhận thanh toán của phòng." : null;
+                : stale ? "Dữ liệu nguồn của kỳ đã thay đổi. Hãy xem trước và tính lại."
+                        : due == null ? "Hãy bổ sung ngày đến hạn."
+                                : pastDue ? "Ngày đến hạn đã qua. Hãy xác nhận hoặc điều chỉnh."
+                                        : !complete ? "Hãy xử lý các vấn đề tính toán trước khi phát hành."
+                                                : needsPayment ? "Hãy kiểm tra cấu hình nhận thanh toán của phòng."
+                                                        : null;
         return new Review(version, due, mustCalculate, stale, ready, message, List.copyOf(changedSources), calculation);
     }
 
     private Calculation calculate(UUID period, Actor actor, List<ManualLine> manual) {
         var source = source(period, actor);
         var result = calculator.calculate(source, manual);
-        if (!result.sourceFingerprint().equals(fingerprint(period, actor))) throw ProvisionalChargeException.stale();
+        if (!result.sourceFingerprint().equals(fingerprint(period, actor)))
+            throw ProvisionalChargeException.stale();
         return result;
     }
 
@@ -345,9 +373,13 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
     private Source source(UUID period, Actor actor) {
         var source = sources.snapshot(period, actor.hostId(), null).orElseThrow(ProvisionalChargeException::missing);
         var context = source.snapshot().period();
+        boolean outsideTenancyEnd = context.tenancyTo() != null
+            && ("ACTIVE".equals(context.rentalStatus())
+                ? context.toDate().isAfter(context.tenancyTo())
+                : !context.fromDate().isBefore(context.tenancyTo()));
         if (!actor.hostId().equals(context.roomHostId()) || !actor.hostId().equals(context.customerHostId())
             || context.rentalStatus() == null || context.tenancyFrom() == null || context.fromDate().isBefore(context.tenancyFrom())
-            || context.tenancyTo() != null && context.toDate().isAfter(context.tenancyTo()))
+            || outsideTenancyEnd)
             throw ProvisionalChargeException.invalidContext();
         if (source.snapshot().services().stream().anyMatch(service -> !actor.hostId().equals(service.hostId())
             || !context.roomId().equals(service.roomId()))) throw ProvisionalChargeException.denied();
@@ -356,13 +388,15 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
 
     private Calculation readCalculation(String snapshot) {
         return json.readerFor(Calculation.class)
-            .with(tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(snapshot);
+                .with(tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(snapshot);
     }
 
     private boolean sameLine(Line before, Line after) {
-        if (before == null || after == null) return before == after;
+        if (before == null || after == null)
+            return before == after;
         return json.valueToTree(before).equals((left, right) -> {
-            if (left.isNumber() && right.isNumber()) return left.decimalValue().compareTo(right.decimalValue());
+            if (left.isNumber() && right.isNumber())
+                return left.decimalValue().compareTo(right.decimalValue());
             return left.equals(right) ? 0 : 1;
         }, json.valueToTree(after));
     }
@@ -372,20 +406,23 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
     }
 
     private Map<String, Line> indexed(Calculation calculation) {
-        return calculation == null ? Map.of() : calculation.lines().stream().collect(Collectors.toMap(Line::key, Function.identity()));
+        return calculation == null ? Map.of()
+                : calculation.lines().stream().collect(Collectors.toMap(Line::key, Function.identity()));
     }
 
     private List<ManualLine> editManualLines(List<ManualLine> previous, List<ManualLine> upserts,
-                                             List<UUID> removals, String reason) {
+            List<UUID> removals, String reason) {
         var result = new TreeMap<UUID, ManualLine>();
         previous.forEach(line -> result.put(line.id(), line));
         var removed = removals == null ? Set.<UUID>of() : new HashSet<>(removals);
         for (UUID id : removed) {
-            if (result.remove(id) == null) throw bad("Không tìm thấy dòng thủ công cần xóa.");
+            if (result.remove(id) == null)
+                throw bad("Không tìm thấy dòng thủ công cần xóa.");
         }
         if (upserts != null) {
             for (var line : validateManual(upserts, previous, reason)) {
-                if (removed.contains(line.id())) throw bad("Một dòng không thể vừa cập nhật vừa xóa.");
+                if (removed.contains(line.id()))
+                    throw bad("Một dòng không thể vừa cập nhật vừa xóa.");
                 result.put(line.id(), line);
             }
         }
@@ -399,41 +436,64 @@ public class InvoiceDraftServiceImpl implements InvoiceDraftService {
         for (var line : lines) {
             UUID id = line.id() == null ? UUID.randomUUID() : line.id();
             String lineReason = line.reason() == null || line.reason().isBlank()
-                ? oldReasons.getOrDefault(id, reason) : line.reason();
+                    ? oldReasons.getOrDefault(id, reason)
+                    : line.reason();
             boolean validPair = line.quantity() != null && line.unitPrice() != null
-                && line.quantity().signum() >= 0 && line.unitPrice().signum() >= 0;
+                    && line.quantity().signum() >= 0 && line.unitPrice().signum() >= 0;
             if (!ids.add(id) || line.name() == null || line.name().isBlank() || line.kind() == null
-                || lineReason == null || lineReason.isBlank() || lineReason.length() > 500 || line.name().length() > 255
-                || (line.amount() == null ? !validPair : line.amount().signum() < 0 || line.quantity() != null || line.unitPrice() != null))
+                    || lineReason == null || lineReason.isBlank() || lineReason.length() > 500
+                    || line.name().length() > 255
+                    || (line.amount() == null ? !validPair
+                            : line.amount().signum() < 0 || line.quantity() != null || line.unitPrice() != null))
                 throw bad("Dòng phí thủ công không hợp lệ.");
-            result.add(new ManualLine(id, line.name(), line.kind(), line.quantity(), line.unitPrice(), line.amount(), lineReason));
+            result.add(new ManualLine(id, line.name(), line.kind(), line.quantity(), line.unitPrice(), line.amount(),
+                    lineReason));
         }
         return result.stream().sorted(Comparator.comparing(ManualLine::id)).toList();
     }
 
     private boolean validateDue(LocalDate due, boolean confirmed) {
-        if (due == null) return false;
-        if (due.getYear() < 1 || due.getYear() > 9999) throw bad("Ngày đến hạn không hợp lệ.");
+        if (due == null)
+            return false;
+        if (due.getYear() < 1 || due.getYear() > 9999)
+            throw bad("Ngày đến hạn không hợp lệ.");
         return confirmed && due.isBefore(access.today());
     }
 
     private void checkVersion(Draft state, long version) {
-        if (state.version() != version) throw conflict("Hóa đơn đã thay đổi. Hãy tải lại dữ liệu.");
+        if (state.version() != version)
+            throw conflict("Hóa đơn đã thay đổi. Hãy tải lại dữ liệu.");
     }
 
     private void requireOpen(Map<String, Object> period) {
-        if (!"OPEN".equals(period.get("status"))) throw conflict("Kỳ tính tiền đã chốt.");
+        if (!"OPEN".equals(period.get("status")))
+            throw conflict("Kỳ tính tiền đã chốt.");
     }
 
-    private Actor host() { return access.require(AccountRole.HOST); }
+    private Actor host() {
+        return access.require(AccountRole.HOST);
+    }
 
-    private ResponseStatusException bad(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
+    private ResponseStatusException bad(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
 
-    private ResponseStatusException conflict(String message) { return new ResponseStatusException(HttpStatus.CONFLICT, message); }
+    private ResponseStatusException conflict(String message) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, message);
+    }
 
-    private record Draft(UUID id, UUID period, Actor actor, UUID room, Map<String, Object> row, Calculation calculation) {
-        long version() { return ((Number) row.get("version")).longValue(); }
-        LocalDate due() { return row.get("due_date") instanceof Date date ? date.toLocalDate() : null; }
-        boolean pastDueConfirmed() { return Boolean.TRUE.equals(row.get("draft_past_due_confirmed")); }
+    private record Draft(UUID id, UUID period, Actor actor, UUID room, Map<String, Object> row,
+            Calculation calculation) {
+        long version() {
+            return ((Number) row.get("version")).longValue();
+        }
+
+        LocalDate due() {
+            return row.get("due_date") instanceof Date date ? date.toLocalDate() : null;
+        }
+
+        boolean pastDueConfirmed() {
+            return Boolean.TRUE.equals(row.get("draft_past_due_confirmed"));
+        }
     }
 }
