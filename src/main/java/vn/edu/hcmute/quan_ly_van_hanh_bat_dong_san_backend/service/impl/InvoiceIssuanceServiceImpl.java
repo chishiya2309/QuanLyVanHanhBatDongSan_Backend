@@ -810,7 +810,10 @@ public class InvoiceIssuanceServiceImpl implements InvoiceIssuanceService {
                 && ctx.getToDate() != null
                 && ctx.getFromDate().isBefore(ctx.getToDate())
                 && !ctx.getFromDate().isBefore(ctx.getTenancyFrom())
-                && (ctx.getTenancyTo() == null || !ctx.getToDate().isAfter(ctx.getTenancyTo()));
+                && (ctx.getTenancyTo() == null
+                    || ("ACTIVE".equals(ctx.getRentalStatus())
+                        ? !ctx.getToDate().isAfter(ctx.getTenancyTo())
+                        : ctx.getFromDate().isBefore(ctx.getTenancyTo())));
     }
 
     private Readiness evaluateDraftReadiness(IssuanceContext ctx, InvoiceDraftService.Review review) {
