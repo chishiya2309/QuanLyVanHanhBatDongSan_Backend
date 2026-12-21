@@ -18,7 +18,7 @@ class FlywayMigrationDiscoveryTest {
                                 .load().info().all();
 
         var expected = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "11.1",
-                "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51");
+                "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52");
         assertEquals(expected,
                 Arrays.stream(migrations).map(migration -> migration.getVersion().toString()).toList());
         assertEquals("JDBC", migrations[10].getType().name());
@@ -58,5 +58,6 @@ class FlywayMigrationDiscoveryTest {
         assertEquals("V49__auto_draft_meter_requirements.sql", migrations[49].getScript());
         assertEquals("V50__floor_version.sql", migrations[50].getScript());
         assertEquals("V51__rental_contract_note_and_contact.sql", migrations[51].getScript());
+        assertEquals("V52__allow_seal_terminated_tenancy_period.sql", migrations[52].getScript());
     }
 }
