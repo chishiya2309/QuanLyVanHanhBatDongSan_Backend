@@ -11,8 +11,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 public class MockBankingProvider implements BankingProvider, BankingProvider.Cleanup {
-    public static final String NAME = "MOCK";
-    public static final String MODE = "MOCK";
+    public static final String PROVIDER_NAME = "MOCK";
+    public static final String PROVIDER_MODE = "MOCK";
     public static final String ROUTE = "/api/v1/uc41/mock";
 
     private final Set<String> supportedBanks;
@@ -32,8 +32,8 @@ public class MockBankingProvider implements BankingProvider, BankingProvider.Cle
         this.revocationAvailable = revocationAvailable;
     }
 
-    @Override public String name() { return NAME; }
-    @Override public String mode() { return MODE; }
+    @Override public String name() { return PROVIDER_NAME; }
+    @Override public String mode() { return PROVIDER_MODE; }
     @Override public String connectionMethod() { return "SIMULATED_LINK"; }
 
     @Override
