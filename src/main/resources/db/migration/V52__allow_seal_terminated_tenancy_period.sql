@@ -6,7 +6,10 @@ BEGIN
    RAISE EXCEPTION 'UC37: sealed period is immutable' USING ERRCODE='23514';
  END IF;
  SELECT * INTO t FROM room_tenancies WHERE id=NEW.tenancy_id;
- SELECT host_id, status INTO owner_id, contract_status FROM contracts WHERE id=t.rental_contract_id;
+ SELECT c.host_id, rc.status INTO owner_id, contract_status
+ FROM contracts c
+ LEFT JOIN rental_contracts rc ON rc.id = c.id
+ WHERE c.id = t.rental_contract_id;
  SELECT a.host_id INTO room_owner FROM rooms r JOIN floors f ON f.id=r.floor_id JOIN buildings b ON b.id=f.building_id JOIN areas a ON a.id=b.area_id WHERE r.id=t.room_id;
  IF owner_id IS DISTINCT FROM room_owner
     OR NEW.from_date < t.from_date
