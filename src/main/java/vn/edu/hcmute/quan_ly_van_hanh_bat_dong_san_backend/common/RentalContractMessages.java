@@ -63,6 +63,8 @@ public final class RentalContractMessages {
     public static final String TERMINATE_ENDED_AT_REQUIRED = "Vui lòng chọn ngày kết thúc thực tế";
     public static final String TERMINATE_ENDED_AT_INVALID = "Ngày kết thúc không hợp lệ (phải từ ngày nhận phòng đến hiện tại)";
     public static final String DEDUCTION_AMOUNT_INVALID = "Số tiền khấu trừ hoặc công nợ không được âm";
+    public static final String DEBT_MAX_EXCEEDED = "Công nợ tồn đọng không được vượt quá 999.999.999.999 VNĐ";
+    public static final String DEDUCTION_MAX_EXCEEDED = "Chi phí khấu trừ không được vượt quá 999.999.999.999 VNĐ";
     public static final String DEDUCTION_REASON_REQUIRED = "Vui lòng nhập diễn giải lý do khấu trừ khi có phát sinh chi phí bồi thường";
     public static final String TERMINATION_RECORD_NOT_FOUND = "Không tìm thấy biên bản thanh lý của hợp đồng này";
 

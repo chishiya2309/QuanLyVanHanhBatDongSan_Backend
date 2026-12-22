@@ -1388,6 +1388,30 @@ class RentalContractServiceTest {
         }
 
         @Test
+        @DisplayName("TC-UC31-05b: Lỗi khi công nợ hoặc khấu trừ vượt giới hạn 999.999.999.999 VNĐ")
+        void testTerminateRentalContract_ExceedsMaxMoneyAmount() {
+                UUID contractId = UUID.randomUUID();
+                TerminateRentalContractRequest debtReq = new TerminateRentalContractRequest();
+                debtReq.setEndedAt(LocalDate.now());
+                debtReq.setReason("Lý do");
+                debtReq.setDebtRemaining(new BigDecimal("1000000000000"));
+
+                BadRequestException debtEx = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, debtReq));
+                assertEquals(RentalContractMessages.DEBT_MAX_EXCEEDED, debtEx.getMessage());
+
+                TerminateRentalContractRequest deductionReq = new TerminateRentalContractRequest();
+                deductionReq.setEndedAt(LocalDate.now());
+                deductionReq.setReason("Lý do");
+                deductionReq.setDeductionAmount(new BigDecimal("1000000000000"));
+                deductionReq.setDeductionReason("Hư hại lớn");
+
+                BadRequestException deductionEx = assertThrows(BadRequestException.class,
+                                () -> service.terminateRentalContract(contractId, deductionReq));
+                assertEquals(RentalContractMessages.DEDUCTION_MAX_EXCEEDED, deductionEx.getMessage());
+        }
+
+        @Test
         @DisplayName("TC-UC31-06: Lỗi khi có tiền khấu trừ nhưng không nhập lý do khấu trừ")
         void testTerminateRentalContract_DeductionWithoutReason() {
                 UUID contractId = UUID.randomUUID();
