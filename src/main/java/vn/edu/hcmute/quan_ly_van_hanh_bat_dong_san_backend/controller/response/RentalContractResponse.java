@@ -28,12 +28,15 @@ public class RentalContractResponse {
     private LocalDate startDate;
     private LocalDate endDate;
     private BigDecimal depositRequired;
+    private BigDecimal depositHeld;
     private Integer cycleMonths;
     private Integer billingAnchor;
     private String note;
     private String contactInfo;
     private Boolean billingCycleLocked;
     private String billingCycleLockReason;
+    private BigDecimal outstandingDebt;
+    private List<UnpaidInvoiceSummaryResponse> unpaidInvoices;
     private UUID convertedFromDepositId;
     private String convertedFromDepositNumber;
     private ContractParties partySnapshot;

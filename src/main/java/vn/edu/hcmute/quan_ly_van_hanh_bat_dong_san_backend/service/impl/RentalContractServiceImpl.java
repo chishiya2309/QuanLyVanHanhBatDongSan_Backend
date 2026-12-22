@@ -76,6 +76,7 @@ public class RentalContractServiceImpl implements RentalContractService {
     private final TerminationRecordRepository terminationRecordRepository;
     private final SettlementFinanceSyncService settlementFinanceSyncService;
     private final CashLedgerService cashLedgerService;
+    private final DashboardDebtRepository dashboardDebtRepository;
 
     @Autowired
     public RentalContractServiceImpl(
@@ -92,7 +93,8 @@ public class RentalContractServiceImpl implements RentalContractService {
             RoomTenancyRepository roomTenancyRepository,
             TerminationRecordRepository terminationRecordRepository,
             SettlementFinanceSyncService settlementFinanceSyncService,
-            @Nullable CashLedgerService cashLedgerService) {
+            @Nullable CashLedgerService cashLedgerService,
+            @Nullable DashboardDebtRepository dashboardDebtRepository) {
         this.rentalContractRepository = rentalContractRepository;
         this.depositContractRepository = depositContractRepository;
         this.roomRepository = roomRepository;
@@ -107,6 +109,27 @@ public class RentalContractServiceImpl implements RentalContractService {
         this.terminationRecordRepository = terminationRecordRepository;
         this.settlementFinanceSyncService = settlementFinanceSyncService;
         this.cashLedgerService = cashLedgerService;
+        this.dashboardDebtRepository = dashboardDebtRepository;
+    }
+
+    public RentalContractServiceImpl(
+            RentalContractRepository rentalContractRepository,
+            DepositContractRepository depositContractRepository,
+            RoomRepository roomRepository,
+            ContractRepository contractRepository,
+            AccountRepository accountRepository,
+            RoomStateSyncService roomStateSyncService,
+            HostRepository hostRepository,
+            CustomerRepository customerRepository,
+            RoomOccupancyChecker roomOccupancyChecker,
+            AmendmentRepository amendmentRepository,
+            RoomTenancyRepository roomTenancyRepository,
+            TerminationRecordRepository terminationRecordRepository,
+            SettlementFinanceSyncService settlementFinanceSyncService,
+            @Nullable CashLedgerService cashLedgerService) {
+        this(rentalContractRepository, depositContractRepository, roomRepository, contractRepository, accountRepository,
+                roomStateSyncService, hostRepository, customerRepository, roomOccupancyChecker, amendmentRepository,
+                roomTenancyRepository, terminationRecordRepository, settlementFinanceSyncService, cashLedgerService, null);
     }
 
     public RentalContractServiceImpl(
@@ -561,6 +584,20 @@ public class RentalContractServiceImpl implements RentalContractService {
         } else {
             response.setBillingCycleLocked(false);
         }
+
+        if (dashboardDebtRepository != null && contract.getHost() != null) {
+            UUID contractHostId = contract.getHost().getId();
+            var debtSummary = dashboardDebtRepository.summarizeContractDebt(contractHostId, contract.getId());
+            response.setOutstandingDebt(debtSummary.totalDebt());
+            response.setUnpaidInvoices(debtSummary.unpaidInvoices());
+            UUID depositId = contract.getConvertedFrom() != null ? contract.getConvertedFrom().getId() : null;
+            response.setDepositHeld(dashboardDebtRepository.calculateActualDepositHeld(
+                    contractHostId, contract.getId(), depositId));
+        } else {
+            response.setOutstandingDebt(BigDecimal.ZERO);
+            response.setUnpaidInvoices(List.of());
+            response.setDepositHeld(contract.getDepositRequired() != null ? contract.getDepositRequired() : BigDecimal.ZERO);
+        }
         return response;
     }
 
@@ -1013,8 +1050,9 @@ public class RentalContractServiceImpl implements RentalContractService {
             throw new ConflictException("Không tìm thấy lượt ở hiện tại phù hợp để thanh lý hợp đồng");
         }
 
-        // 4. Validate ngày kết thúc thực tế: từ fromDate đến hiện tại
-        if (request.getEndedAt().isBefore(currentTenancy.getFromDate()) || request.getEndedAt().isAfter(LocalDate.now())) {
+        // 4. Validate ngày kết thúc thực tế: từ fromDate đến hiện tại (giờ Việt Nam)
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (request.getEndedAt().isBefore(currentTenancy.getFromDate()) || request.getEndedAt().isAfter(today)) {
             throw new BadRequestException(RentalContractMessages.TERMINATE_ENDED_AT_INVALID);
         }
 
@@ -1022,9 +1060,22 @@ public class RentalContractServiceImpl implements RentalContractService {
         Room room = roomRepository.findByIdAndHostIdForUpdate(currentTenancy.getRoom().getId(), hostId)
                 .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.ROOM_NOT_FOUND));
 
-        // 6. Tính toán công nợ và hoàn cọc
-        BigDecimal depositHeld = contract.getDepositRequired() != null ? contract.getDepositRequired() : BigDecimal.ZERO;
-        BigDecimal debt = request.getDebtRemaining() != null ? request.getDebtRemaining() : BigDecimal.ZERO;
+        // 6. Tính toán công nợ và hoàn cọc (UC31_FUNC_006: ưu tiên tiền cọc thực thu từ Sổ thu chi)
+        BigDecimal depositHeld;
+        if (dashboardDebtRepository != null) {
+            UUID depositId = contract.getConvertedFrom() != null ? contract.getConvertedFrom().getId() : null;
+            depositHeld = dashboardDebtRepository.calculateActualDepositHeld(hostId, contract.getId(), depositId);
+        } else {
+            depositHeld = contract.getDepositRequired() != null ? contract.getDepositRequired() : BigDecimal.ZERO;
+        }
+        BigDecimal debt;
+        if (request.getDebtRemaining() != null) {
+            debt = request.getDebtRemaining();
+        } else if (dashboardDebtRepository != null) {
+            debt = dashboardDebtRepository.summarizeContractDebt(hostId, contract.getId()).totalDebt();
+        } else {
+            debt = BigDecimal.ZERO;
+        }
         BigDecimal deduction = request.getDeductionAmount() != null ? request.getDeductionAmount() : BigDecimal.ZERO;
         BigDecimal refundDue = depositHeld.subtract(debt).subtract(deduction);
 
