@@ -25,9 +25,8 @@ public class TerminateRentalContractRequest {
 
     @DecimalMin(value = "0.0", message = "Công nợ tồn đọng không được âm")
     @DecimalMax(value = "999999999999", message = "Công nợ tồn đọng không được vượt quá 999.999.999.999 VNĐ")
-    @Schema(description = "Tổng công nợ tiền phòng và dịch vụ chưa thanh toán", example = "500000")
-    @Builder.Default
-    private BigDecimal debtRemaining = BigDecimal.ZERO;
+    @Schema(description = "Tổng công nợ tiền phòng và dịch vụ chưa thanh toán (để trống sẽ tự trích xuất từ hóa đơn chưa thanh toán)", example = "500000")
+    private BigDecimal debtRemaining;
 
     @DecimalMin(value = "0.0", message = "Chi phí khấu trừ không được âm")
     @DecimalMax(value = "999999999999", message = "Chi phí khấu trừ không được vượt quá 999.999.999.999 VNĐ")

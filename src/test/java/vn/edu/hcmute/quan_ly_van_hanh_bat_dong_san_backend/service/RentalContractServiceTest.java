@@ -1412,6 +1412,192 @@ class RentalContractServiceTest {
         }
 
         @Test
+        @DisplayName("UC31_FUNC_005: getRentalContractDetail và terminateRentalContract trích xuất đúng tổng công nợ 3.150.000 VNĐ")
+        void testTerminateRentalContract_UC31_FUNC_005_AutoExtractDebtFromInvoices() {
+                DashboardDebtRepository debtRepo = mock(DashboardDebtRepository.class);
+                RentalContractServiceImpl svcWithDebt = new RentalContractServiceImpl(
+                                rentalContractRepository,
+                                depositContractRepository,
+                                roomRepository,
+                                contractRepository,
+                                accountRepository,
+                                roomStateSyncService,
+                                hostRepository,
+                                customerRepository,
+                                roomOccupancyChecker,
+                                amendmentRepository,
+                                roomTenancyRepository,
+                                terminationRecordRepository,
+                                settlementFinanceSyncService,
+                                null,
+                                debtRepo);
+
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setContractNumber("HDT-2026-005");
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.now().minusMonths(4));
+                rc.setEndDate(LocalDate.now().plusMonths(8));
+                rc.setDepositRequired(new BigDecimal("4500000"));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.now().minusMonths(4));
+                currentTenancy.setToDate(rc.getEndDate());
+                rc.addTenancy(currentTenancy);
+
+                var unpaidList = List.of(
+                                vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.UnpaidInvoiceSummaryResponse.builder()
+                                                .invoiceId(UUID.randomUUID())
+                                                .invoiceNumber("INV-002")
+                                                .totalAmount(new BigDecimal("4500000"))
+                                                .paidAmount(new BigDecimal("2000000"))
+                                                .remainingAmount(new BigDecimal("2500000"))
+                                                .paymentStatus("PARTIALLY_PAID")
+                                                .build(),
+                                vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.response.UnpaidInvoiceSummaryResponse.builder()
+                                                .invoiceId(UUID.randomUUID())
+                                                .invoiceNumber("INV-003")
+                                                .totalAmount(new BigDecimal("650000"))
+                                                .paidAmount(BigDecimal.ZERO)
+                                                .remainingAmount(new BigDecimal("650000"))
+                                                .paymentStatus("UNPAID")
+                                                .build());
+                when(debtRepo.summarizeContractDebt(hostId, contractId))
+                                .thenReturn(new DashboardDebtRepository.ContractDebtSummary(
+                                                new BigDecimal("3150000"), unpaidList));
+                when(debtRepo.calculateActualDepositHeld(hostId, contractId, null))
+                                .thenReturn(new BigDecimal("4500000"));
+
+                when(rentalContractRepository.findByIdAndHost_Id(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                var detail = svcWithDebt.getRentalContractDetail(contractId);
+                assertEquals(new BigDecimal("3150000"), detail.getOutstandingDebt());
+                assertEquals(2, detail.getUnpaidInvoices().size());
+                assertEquals(new BigDecimal("4500000"), detail.getDepositHeld());
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(terminationRecordRepository.save(any(TerminationRecord.class)))
+                                .thenAnswer(invocation -> invocation.getArgument(0));
+
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("Thanh lý quyết toán theo công nợ hóa đơn");
+                req.setDebtRemaining(null);
+                req.setDeductionAmount(BigDecimal.ZERO);
+
+                TerminationRecordResponse response = svcWithDebt.terminateRentalContract(contractId, req);
+                assertEquals(new BigDecimal("3150000"), response.getDebtRemaining());
+                assertEquals(new BigDecimal("1350000"), response.getRefundDue());
+        }
+
+        @Test
+        @DisplayName("UC31_FUNC_006: Tiền cọc đang giữ (depositHeld) lấy đúng số tiền ĐÃ THU thực tế (2tr thay vì 5tr cam kết)")
+        void testTerminateRentalContract_UC31_FUNC_006_ActualDepositHeld() {
+                DashboardDebtRepository debtRepo = mock(DashboardDebtRepository.class);
+                RentalContractServiceImpl svcWithDebt = new RentalContractServiceImpl(
+                                rentalContractRepository, depositContractRepository, roomRepository, contractRepository,
+                                accountRepository, roomStateSyncService, hostRepository, customerRepository,
+                                roomOccupancyChecker, amendmentRepository, roomTenancyRepository,
+                                terminationRecordRepository, settlementFinanceSyncService, null, debtRepo);
+
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setContractNumber("HDT-2026-006");
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(LocalDate.now().minusMonths(3));
+                rc.setEndDate(LocalDate.now().plusMonths(9));
+                rc.setDepositRequired(new BigDecimal("5000000"));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(LocalDate.now().minusMonths(3));
+                currentTenancy.setToDate(rc.getEndDate());
+                rc.addTenancy(currentTenancy);
+
+                when(debtRepo.summarizeContractDebt(hostId, contractId))
+                                .thenReturn(DashboardDebtRepository.ContractDebtSummary.empty());
+                when(debtRepo.calculateActualDepositHeld(hostId, contractId, null))
+                                .thenReturn(new BigDecimal("2000000"));
+                when(rentalContractRepository.findByIdAndHost_Id(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(terminationRecordRepository.save(any(TerminationRecord.class)))
+                                .thenAnswer(invocation -> invocation.getArgument(0));
+
+                var detail = svcWithDebt.getRentalContractDetail(contractId);
+                assertEquals(new BigDecimal("2000000"), detail.getDepositHeld());
+
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(LocalDate.now());
+                req.setReason("Thanh lý hoàn đúng cọc thực thu");
+                req.setDebtRemaining(BigDecimal.ZERO);
+                req.setDeductionAmount(BigDecimal.ZERO);
+
+                TerminationRecordResponse response = svcWithDebt.terminateRentalContract(contractId, req);
+                assertEquals(new BigDecimal("2000000"), response.getDepositHeld());
+                assertEquals(new BigDecimal("2000000"), response.getRefundDue());
+        }
+
+        @Test
+        @DisplayName("UC31_FUNC_007 & 008 & 009: Cho phép endedAt lùi quá khứ hoặc vượt endDate dự kiến và ghi đúng lý do RoomStateRecord")
+        void testTerminateRentalContract_UC31_FUNC_007_008_009() {
+                UUID contractId = UUID.randomUUID();
+                LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setContractNumber("HD-2026-888");
+                rc.setHost(host);
+                rc.setStatus(RentalStatus.ACTIVE);
+                rc.setStartDate(today.minusMonths(12));
+                rc.setEndDate(today.minusDays(19)); // đã quá endDate dự kiến (UC31_FUNC_008)
+                rc.setDepositRequired(new BigDecimal("3000000"));
+
+                RoomTenancy currentTenancy = new RoomTenancy();
+                currentTenancy.setId(UUID.randomUUID());
+                currentTenancy.setRoom(room);
+                currentTenancy.setFromDate(today.minusMonths(12));
+                currentTenancy.setToDate(rc.getEndDate());
+                rc.addTenancy(currentTenancy);
+
+                when(rentalContractRepository.findByIdAndHost_IdForUpdate(contractId, hostId))
+                                .thenReturn(Optional.of(rc));
+                when(roomRepository.findByIdAndHostIdForUpdate(room.getId(), hostId))
+                                .thenReturn(Optional.of(room));
+                when(terminationRecordRepository.save(any(TerminationRecord.class)))
+                                .thenAnswer(invocation -> invocation.getArgument(0));
+
+                LocalDate endedAt = today.minusDays(3); // lùi về 3 ngày trước (UC31_FUNC_007) nhưng vẫn > endDate (UC31_FUNC_008)
+                TerminateRentalContractRequest req = new TerminateRentalContractRequest();
+                req.setEndedAt(endedAt);
+                req.setReason("Khách bàn giao phòng");
+                req.setDebtRemaining(BigDecimal.ZERO);
+                req.setDeductionAmount(BigDecimal.ZERO);
+
+                TerminationRecordResponse response = service.terminateRentalContract(contractId, req);
+                assertEquals(endedAt, response.getEndedAt());
+                assertEquals(endedAt, currentTenancy.getToDate());
+                verify(roomStateSyncService).syncRoomState(
+                                eq(room),
+                                eq(RoomStatus.OCCUPIED),
+                                eq(RoomStatus.VACANT),
+                                org.mockito.ArgumentMatchers.startsWith("Thanh lý hợp đồng thuê HD-2026-888"),
+                                any());
+        }
+
+        @Test
         @DisplayName("TC-UC31-06: Lỗi khi có tiền khấu trừ nhưng không nhập lý do khấu trừ")
         void testTerminateRentalContract_DeductionWithoutReason() {
                 UUID contractId = UUID.randomUUID();
