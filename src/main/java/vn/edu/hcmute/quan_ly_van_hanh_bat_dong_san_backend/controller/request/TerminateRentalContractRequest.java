@@ -2,6 +2,7 @@ package vn.edu.hcmute.quan_ly_van_hanh_bat_dong_san_backend.controller.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -23,11 +24,13 @@ public class TerminateRentalContractRequest {
     private LocalDate endedAt;
 
     @DecimalMin(value = "0.0", message = "Công nợ tồn đọng không được âm")
+    @DecimalMax(value = "999999999999", message = "Công nợ tồn đọng không được vượt quá 999.999.999.999 VNĐ")
     @Schema(description = "Tổng công nợ tiền phòng và dịch vụ chưa thanh toán", example = "500000")
     @Builder.Default
     private BigDecimal debtRemaining = BigDecimal.ZERO;
 
     @DecimalMin(value = "0.0", message = "Chi phí khấu trừ không được âm")
+    @DecimalMax(value = "999999999999", message = "Chi phí khấu trừ không được vượt quá 999.999.999.999 VNĐ")
     @Schema(description = "Chi phí khấu trừ bồi thường hư hại tài sản hoặc dọn dẹp", example = "200000")
     @Builder.Default
     private BigDecimal deductionAmount = BigDecimal.ZERO;

@@ -981,8 +981,14 @@ public class RentalContractServiceImpl implements RentalContractService {
         if (request.getDebtRemaining() != null && request.getDebtRemaining().compareTo(BigDecimal.ZERO) < 0) {
             throw new BadRequestException(RentalContractMessages.DEDUCTION_AMOUNT_INVALID);
         }
+        if (request.getDebtRemaining() != null && request.getDebtRemaining().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.DEBT_MAX_EXCEEDED);
+        }
         if (request.getDeductionAmount() != null && request.getDeductionAmount().compareTo(BigDecimal.ZERO) < 0) {
             throw new BadRequestException(RentalContractMessages.DEDUCTION_AMOUNT_INVALID);
+        }
+        if (request.getDeductionAmount() != null && request.getDeductionAmount().compareTo(MAX_MONEY_AMOUNT) > 0) {
+            throw new BadRequestException(RentalContractMessages.DEDUCTION_MAX_EXCEEDED);
         }
         if (request.getDeductionAmount() != null && request.getDeductionAmount().compareTo(BigDecimal.ZERO) > 0) {
             if (request.getDeductionReason() == null || request.getDeductionReason().trim().isBlank()) {
