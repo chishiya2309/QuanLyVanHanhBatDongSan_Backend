@@ -257,7 +257,7 @@ public class RentalContractController {
         }
 
         @GetMapping("/{id}/termination-record")
-        @PreAuthorize("hasRole('HOST')")
+        @PreAuthorize("hasAnyRole('HOST', 'CUSTOMER')")
         @Operation(summary = "Xem biên bản thanh lý hợp đồng thuê (UC31)", description = "Lấy thông tin biên bản thanh lý và quyết toán tài chính của hợp đồng đã thanh lý")
         public ResponseEntity<ApiResponse<TerminationRecordResponse>> getTerminationRecord(
                         @PathVariable("id") UUID id) {

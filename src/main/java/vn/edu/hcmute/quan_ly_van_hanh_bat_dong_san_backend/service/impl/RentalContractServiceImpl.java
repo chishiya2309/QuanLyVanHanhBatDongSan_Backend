@@ -1140,10 +1140,31 @@ public class RentalContractServiceImpl implements RentalContractService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public TerminationRecordResponse getTerminationRecord(UUID id) {
-        UUID hostId = getCurrentHostId();
-        RentalContract contract = rentalContractRepository.findByIdAndHost_Id(id, hostId)
-                .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        SessionIdentity identity = getCurrentSessionIdentity();
+        Principal principal = identity.principal();
+        if (principal == null) {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
+
+        if (principal.role() == AccountRole.HOST) {
+            UUID hostId = principal.hostId();
+            if (hostId == null) {
+                throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+            }
+            rentalContractRepository.findByIdAndHost_Id(id, hostId)
+                    .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        } else if (principal.role() == AccountRole.CUSTOMER) {
+            UUID customerId = principal.customerId();
+            if (customerId == null) {
+                throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+            }
+            rentalContractRepository.findByIdAndCustomer_Id(id, customerId)
+                    .orElseThrow(() -> new ResourceNotFoundException(RentalContractMessages.CONTRACT_NOT_FOUND));
+        } else {
+            throw new AuthFailure(HttpStatus.FORBIDDEN, RentalContractMessages.FORBIDDEN);
+        }
 
         if (terminationRecordRepository == null) {
             throw new ResourceNotFoundException(RentalContractMessages.TERMINATION_RECORD_NOT_FOUND);
