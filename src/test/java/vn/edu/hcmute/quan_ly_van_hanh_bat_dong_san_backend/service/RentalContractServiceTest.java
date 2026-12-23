@@ -1724,4 +1724,75 @@ class RentalContractServiceTest {
                                 () -> service.getTerminationRecord(contractId));
                 assertEquals(RentalContractMessages.TERMINATION_RECORD_NOT_FOUND, ex.getMessage());
         }
+
+        @Test
+        @DisplayName("TC-UC31-11: Customer xem biên bản thanh lý hợp đồng của chính mình")
+        void testGetTerminationRecord_CustomerSuccess() {
+                UUID customerId = customer.getId();
+                Principal customerPrincipal = new Principal(UUID.randomUUID(), AccountRole.CUSTOMER, null, customerId);
+                SessionIdentity customerIdentity = new SessionIdentity(UUID.randomUUID(), customerPrincipal, "sess-cust");
+                SecurityContextHolder.getContext().setAuthentication(
+                                new UsernamePasswordAuthenticationToken(customerIdentity, null, List.of()));
+
+                UUID contractId = UUID.randomUUID();
+                RentalContract rc = new RentalContract();
+                rc.setId(contractId);
+                rc.setHost(host);
+                rc.setCustomer(customer);
+                rc.setContractNumber("HDT-20261220-2736");
+                rc.setStatus(RentalStatus.TERMINATED);
+
+                TerminationRecord record = TerminationRecord.builder()
+                                .id(UUID.randomUUID())
+                                .rentalContract(rc)
+                                .endedAt(LocalDate.now())
+                                .depositHeld(new BigDecimal("3000000"))
+                                .debtRemaining(new BigDecimal("500000"))
+                                .deductionAmount(BigDecimal.ZERO)
+                                .refundDue(new BigDecimal("2500000"))
+                                .reason("Hết hạn hợp đồng")
+                                .status(SettlementStatus.CONFIRMED)
+                                .recordedAt(java.time.Instant.now())
+                                .createdBy(null)
+                                .build();
+
+                when(rentalContractRepository.findByIdAndCustomer_Id(contractId, customerId))
+                                .thenReturn(Optional.of(rc));
+                when(terminationRecordRepository.findByRentalContract_Id(contractId))
+                                .thenReturn(Optional.of(record));
+
+                TerminationRecordResponse response = service.getTerminationRecord(contractId);
+
+                assertNotNull(response);
+                assertEquals("HDT-20261220-2736", response.getContractNumber());
+                assertEquals(new BigDecimal("2500000"), response.getRefundDue());
+                assertNull(response.getCreatedByName());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-12: Customer không thể xem biên bản thanh lý của hợp đồng khác")
+        void testGetTerminationRecord_CustomerForbiddenOtherContract() {
+                UUID otherCustomerId = UUID.randomUUID();
+                Principal customerPrincipal = new Principal(UUID.randomUUID(), AccountRole.CUSTOMER, null, otherCustomerId);
+                SessionIdentity customerIdentity = new SessionIdentity(UUID.randomUUID(), customerPrincipal, "sess-cust2");
+                SecurityContextHolder.getContext().setAuthentication(
+                                new UsernamePasswordAuthenticationToken(customerIdentity, null, List.of()));
+
+                UUID contractId = UUID.randomUUID();
+                when(rentalContractRepository.findByIdAndCustomer_Id(contractId, otherCustomerId))
+                                .thenReturn(Optional.empty());
+
+                ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                                () -> service.getTerminationRecord(contractId));
+                assertEquals(RentalContractMessages.CONTRACT_NOT_FOUND, ex.getMessage());
+        }
+
+        @Test
+        @DisplayName("TC-UC31-13: getTerminationRecord phải có @Transactional(readOnly = true) để tránh LazyInitializationException")
+        void testGetTerminationRecord_HasReadOnlyTransactional() throws NoSuchMethodException {
+                var method = RentalContractServiceImpl.class.getMethod("getTerminationRecord", UUID.class);
+                var tx = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+                assertNotNull(tx, "getTerminationRecord must be annotated with @Transactional");
+                assertTrue(tx.readOnly(), "getTerminationRecord should use readOnly = true");
+        }
 }
