@@ -73,7 +73,7 @@ pipeline {
                 // Tối ưu bộ nhớ JVM cho Maven trên EC2 t3.xlarge (4 vCPU, 16 GB RAM); giữ JIT C2 để chạy bộ test dài nhanh hơn
                 JAVA_TOOL_OPTIONS  = '-Xmx2048m -XX:ReservedCodeCacheSize=512m'
                 PROFILE_S3_ENABLED = 'false'
-                PROFILE_S3_BUCKET  = 'rentops-storage-76yme4'
+                PROFILE_S3_BUCKET  = 'rentops-storage-1v5fqp'
                 PROFILE_S3_REGION  = 'ap-southeast-1'
                 PROFILE_S3_URL_TTL = '10m'
                 BREVO_API_KEY      = 'dummy-key'
