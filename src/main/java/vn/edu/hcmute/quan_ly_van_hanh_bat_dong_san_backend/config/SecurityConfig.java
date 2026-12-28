@@ -103,6 +103,9 @@ public class SecurityConfig {
                 .requestCache(config -> config.requestCache(new NullRequestCache()))
                 .exceptionHandling(config -> config.authenticationEntryPoint(errors).accessDeniedHandler(errors))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/actuator/prometheus", "/actuator/health")
+                        .access((_, context) -> new org.springframework.security.authorization.AuthorizationDecision(
+                                context.getRequest().getHeader("X-Forwarded-For") == null))
                         .requestMatchers(SecurityConfig::bankHubIngress).permitAll()
                         .requestMatchers("/api/v1/public/pay/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
