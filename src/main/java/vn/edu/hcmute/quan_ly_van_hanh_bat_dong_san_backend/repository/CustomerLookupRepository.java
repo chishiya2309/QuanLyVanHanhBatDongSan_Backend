@@ -43,6 +43,8 @@ public class CustomerLookupRepository {
         String sql = """
                 select cast(r.id as varchar) as room_id, r.code as room_code, r.name as room_name, r.area as room_area,
                     f.name as floor_name, b.name as building_name, b.address as building_address,
+                    k.contract_number as contract_number, t.rent as rent, rc.deposit_required as deposit_required,
+                    rc.start_date as start_date, rc.end_date as end_date,
                     case
                         when c.host_id<>:hostId or k.host_id<>:hostId or a.host_id<>:hostId then 'FORBIDDEN'
                         when t.id is null or t.from_date is null or t.to_date<t.from_date
@@ -64,6 +66,21 @@ public class CustomerLookupRepository {
         return entities.createNativeQuery(sql, Tuple.class)
                 .setParameter("accountId", accountId).setParameter("customerId", customerId)
                 .setParameter("hostId", hostId).setParameter("today", today).getResultList();
+    }
+
+    public List<Tuple> currentRoomAssets(Collection<UUID> roomIds, UUID hostId) {
+        if (roomIds == null || roomIds.isEmpty()) return List.of();
+        String sql = """
+                select cast(ap.room_id as varchar) as room_id, ast.name as asset_name, ast.condition as asset_condition
+                from asset_placements ap
+                join assets ast on ast.id = ap.asset_id
+                where ap.room_id in (:roomIds) and ap.to_at is null and ast.host_id = :hostId
+                order by ast.name
+                """;
+        return entities.createNativeQuery(sql, Tuple.class)
+                .setParameter("roomIds", roomIds)
+                .setParameter("hostId", hostId)
+                .getResultList();
     }
 
     public void requireRoom(UUID hostId, UUID roomId) {

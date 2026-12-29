@@ -14,8 +14,18 @@ public record CustomerRentalProfileResponse(Profile profile, List<RentedRoom> ro
     public record Profile(String fullName, String phone, String email, IdentityType identityType,
                           String identityNo, LocalDate birthDate, String address) {}
 
+    public record RoomAsset(String name, String condition) {}
+
     public record RentedRoom(String code, String name, BigDecimal area, String floor,
-                             String buildingName, String buildingAddress) {}
+                             String buildingName, String buildingAddress,
+                             String contractNumber, BigDecimal rent, BigDecimal depositRequired,
+                             LocalDate startDate, LocalDate endDate, List<RoomAsset> assets) {
+        public RentedRoom(String code, String name, BigDecimal area, String floor,
+                          String buildingName, String buildingAddress) {
+            this(code, name, area, floor, buildingName, buildingAddress,
+                    null, null, null, null, null, List.of());
+        }
+    }
 
     public enum RoomsStatus {
         LOADED(null),
